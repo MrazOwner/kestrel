@@ -201,7 +201,7 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
     (void)rest;
   }
   if (step.kind == StepKind::split || step.kind == StepKind::disorder ||
-      step.kind == StepKind::ipfrag) {
+      step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec) {
     step.at = std::string(token);
     return {};
   }
@@ -256,6 +256,10 @@ Result<Step> parse_step(Cursor& cursor, DoError& error) {
     step.kind = StepKind::dup;
   } else if (name == "seqovl") {
     step.kind = StepKind::seqovl;
+  } else if (name == "tlsrec") {
+    step.kind = StepKind::tlsrec;
+  } else if (name == "oob") {
+    step.kind = StepKind::oob;
   } else if (name == "drop") {
     step.kind = StepKind::drop;
   } else if (name == "accept") {

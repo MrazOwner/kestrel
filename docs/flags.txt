@@ -18,8 +18,8 @@ step:drop|done|4|—|терминальный: дропнуть поток|src/e
 step:accept|done|4|—|терминальный: пропустить без десинка|src/engine/engine_steps.cc
 step:ttl|done|6|ttl=N|переписать hop limit реального пакета без fake|src/desync/desync_ttl.cc
 step:seqovl|done|6|overlap=N, pattern=hex|prefix-сегмент с seq-N и decoy-байтами + реальный payload|src/desync/desync_seqovl.cc
-step:oob|planned|6|at=..., byte|1 байт через URG (out-of-band)|src/desync/desync_flags.cc
-step:tlsrec|planned|6|at=...|переупаковка ClientHello в 2 TLS-записи|src/l7/l7_tls_rec.cc
+step:oob|done|6|pattern=hex|1 байт вне окна через URG (DPI видит, сервер отбрасывает)|src/engine/engine_steps.cc
+step:tlsrec|done|6|at=...|ClientHello разрезается на 2 валидные TLS-записи|src/l7/l7_tls_rec.cc
 step:wssize|planned|6|size, wscale|уменьшить окно и спрятать сертификат|src/desync/desync_window.cc
 step:mss|planned|6|mss=N|MSS clamp|src/desync/desync_window.cc
 step:dup|done|6|repeats=N|N копий: N-1 с TTL=1 (DPI видит, сервер нет), последняя нормальная|src/desync/desync_dup.cc
@@ -31,9 +31,9 @@ fool:ttl|done|4|ttl=1..32|hop-limit кламп (никогда не единст
 fool:badsum|done|4|—|битая L4-чексумма|src/desync/desync_checksum.cc
 fool:badseq|done|4|increment=10000|out-of-window sequence|src/desync/desync_seq.cc
 fool:md5sig|done|4|—|TCP MD5 option (kind 19) с рандомным дайджестом|src/desync/desync_md5.cc
-fool:datanoack|planned|6|—|снять ACK с fake-данных|src/desync/desync_fake.cc
-fool:ts|planned|6|increment|манипуляция TCP timestamps|src/desync/desync_fake.cc
-fool:badack|planned|6|increment|неверный ACK|src/desync/desync_seq.cc
+fool:datanoack|done|6|—|снять ACK-флаг у fake|src/desync/desync_fake.cc
+fool:ts|done|6|increment=600000|TCP timestamp назад (PAWS-дроп у сервера)|src/desync/desync_fake.cc
+fool:badack|done|6|increment=10000|сдвиг ack_seq назад|src/desync/desync_fake.cc
 fool:ipid|done|6|—|мимикрия IPv4 ID по seq клиента|src/desync/desync_ipopt.cc
 fool:hopbyhop|done|6|—|IPv6 hop-by-hop заголовок перед TCP|src/desync/desync_ipopt.cc
 fool:hopbyhop2|done|6|—|два IPv6 extension-заголовка (hop-by-hop + dest opts)|src/desync/desync_ipopt.cc
@@ -46,7 +46,7 @@ fakeopt:dupsid|done|6|—|сохранить реальный SessionID (по у
 fakeopt:padencap|planned|6|bytes|padding внутри ECH/CH|src/l7/l7_tls_build.cc
 fakeopt:sni|done|6|sni=host|подмена SNI в fake, собранном из реального CH|src/l7/l7_tls_build.cc
 fakeopt:tcp-flags|planned|6|set=..., unset=...|явные TCP-флаги на fake|src/desync/desync_flags.cc
-fakeopt:fakedsplit-pattern|planned|6|hex|payload-паттерн для fakedsplit|src/desync/desync_blob.cc
+fakeopt:fakedsplit-pattern|done|6|pattern=hex|кастомный payload fake (pattern-байты)|src/engine/engine_pipeline.cc
 
 # --- классы DPI: выбор набора fooling по поведению провайдера ----------------
 dpi:checksum-aware|planned|6|—|DPI валидирует чексумму: badsum выключается|src/desync/desync_fooling.cc

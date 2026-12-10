@@ -4,6 +4,31 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.13.0] - 2026-12-10
+
+### Добавлено (фаза 6e: оставшиеся техники)
+
+- `step:tlsrec`: ClientHello режется на две валидные TLS-записи (пересчёт обеих
+  длин, seq второго сегмента сдвинут на +5 байт заголовка); реальный TLS-стек
+  принимает поток — проверяется netns-стендом.
+- `step:oob`: 1 байт вне окна (`seq = seq-1`) с флагом URG и urgent pointer;
+  сервер отбрасывает старый байт, поток остаётся валидным.
+- Слои fake: `ts` (TCP timestamp назад на 600000 — PAWS-дроп у сервера),
+  `datanoack` (снять ACK), `badack` (сдвиг ack_seq на -10000);
+  `fakeopt:fakedsplit-pattern` — кастомный hex-payload fake (`pattern=`).
+- `pkt_tcp`: парсинг TSval/TSecr, сборка urgent pointer; `BuildSpec.urgent`.
+- Новый netns-стенд `techniques`: три конфига подряд на loopback —
+  tlsrec (сервер собирает исходный handshake из двух записей), oob (поток
+  совпадает побайтно), fake (на проводе нет ACK-флага и есть TS-опция, сервер
+  получает реальный ClientHello).
+- Тестов 181 (+8), ctest 12 наборов.
+
+### Изменено
+
+- `docs/flags.txt`: `tlsrec`, `oob`, `ts`, `datanoack`, `badack`,
+  `fakedsplit-pattern` → done; осталось 11 planned (`wssize`, `mss`, `tamper`,
+  `quic-block`, `delay`, `padencap`, `tcp-flags`, 4 класса DPI).
+
 ## [0.12.0] - 2026-12-10
 
 ### Добавлено (фаза 6d: fake из реального ClientHello)

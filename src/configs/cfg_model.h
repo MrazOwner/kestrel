@@ -26,6 +26,9 @@ enum class Fooling : std::uint8_t {
   ipid = 4,
   hopbyhop = 5,
   hopbyhop2 = 6,
+  ts = 7,
+  datanoack = 8,
+  badack = 9,
 };
 
 enum class StepKind : std::uint8_t {
@@ -38,6 +41,8 @@ enum class StepKind : std::uint8_t {
   ipfrag = 6,
   dup = 7,
   seqovl = 8,
+  tlsrec = 9,
+  oob = 10,
 };
 
 struct Step {

@@ -77,14 +77,39 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     spec.seq = apply_badseq(tcp->seq);
     append_layer(layers, "badseq");
   }
+  if (params.datanoack) {
+    spec.flags = static_cast<std::uint16_t>(spec.flags & ~0x0010u);
+    append_layer(layers, "datanoack");
+  }
+  if (params.badack) {
+    spec.ack = tcp->ack - 10'000u;
+    append_layer(layers, "badack");
+  }
 
-  // Declared before the build spec: spec.tcp_options is a span over this array.
-  std::array<std::uint8_t, k_md5_option_len> md5_option{};
+  // TCP options: timestamp (PAWS) and/or MD5, in one contiguous buffer.
+  std::vector<std::uint8_t> options;
+  if (params.ts) {
+    options.push_back(8);   // kind: timestamp
+    options.push_back(10);  // length
+    const std::uint32_t tsval =
+        tcp->has_timestamps ? static_cast<std::uint32_t>(tcp->tsval - 600'000u) : 1u;
+    const std::uint32_t tsecr = tcp->has_timestamps ? tcp->tsecr : 0u;
+    options.push_back(static_cast<std::uint8_t>(tsval >> 24u));
+    options.push_back(static_cast<std::uint8_t>((tsval >> 16u) & 0xFFu));
+    options.push_back(static_cast<std::uint8_t>((tsval >> 8u) & 0xFFu));
+    options.push_back(static_cast<std::uint8_t>(tsval & 0xFFu));
+    options.push_back(static_cast<std::uint8_t>(tsecr >> 24u));
+    options.push_back(static_cast<std::uint8_t>((tsecr >> 16u) & 0xFFu));
+    options.push_back(static_cast<std::uint8_t>((tsecr >> 8u) & 0xFFu));
+    options.push_back(static_cast<std::uint8_t>(tsecr & 0xFFu));
+    append_layer(layers, "ts");
+  }
   if (params.md5sig) {
-    md5_option = build_md5_option();
-    spec.tcp_options = md5_option;
+    const auto md5_option = build_md5_option();
+    options.insert(options.end(), md5_option.begin(), md5_option.end());
     append_layer(layers, "md5sig");
   }
+  spec.tcp_options = options;
 
   std::vector<std::uint8_t> payload;
   if (params.real_ch) {
@@ -97,6 +122,12 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     }
     payload = *built;
     append_layer(layers, "real-ch");
+  } else if (!params.pattern.empty()) {
+    payload = params.pattern;
+    if (payload.size() > 1400) {
+      payload.resize(1400);
+    }
+    append_layer(layers, "pattern");
   } else {
     const std::string fake_sni = sni.empty() ? std::string("www.example.com") : std::string(sni);
     payload = tls_client_hello(fake_sni);

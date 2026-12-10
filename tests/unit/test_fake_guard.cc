@@ -255,3 +255,60 @@ TEST(fake_guard_adds_two_ipv6_extension_headers) {
   CHECK_EQ(kestrel::bytes::load_be16(fake->bytes.data() + 4),
            static_cast<std::uint16_t>(fake->bytes.size() - 40));
 }
+
+TEST(fake_guard_ts_layer_adds_old_timestamp_option) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  kestrel::desync::FakeParams params;
+  params.ts = true;
+  const auto fake = kestrel::desync::make_fake(*view, params, "ts.example", 8);
+  CHECK(fake.has_value());
+  CHECK(fake->layers.find("ts") != std::string::npos);
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(fake_view->l4_bytes(), fake_view->l3_len - fake_view->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK(tcp->has_timestamps);
+  CHECK_EQ(tcp->tsval, 1u);  // original has no timestamp: sentinel old value
+}
+
+TEST(fake_guard_datanoack_and_badack_shift_the_header) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  const auto orig_tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
+  CHECK(orig_tcp.has_value());
+
+  kestrel::desync::FakeParams params;
+  params.datanoack = true;
+  params.badack = true;
+  const auto fake = kestrel::desync::make_fake(*view, params, "ack.example", 8);
+  CHECK(fake.has_value());
+  CHECK(fake->layers.find("datanoack") != std::string::npos);
+  CHECK(fake->layers.find("badack") != std::string::npos);
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(fake_view->l4_bytes(), fake_view->l3_len - fake_view->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK(!kestrel::pkt::has_flag(tcp->flags, kestrel::pkt::TcpFlag::ack));
+  CHECK_EQ(tcp->ack, orig_tcp->ack - 10'000u);
+}
+
+TEST(fake_guard_uses_custom_pattern_payload) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  kestrel::desync::FakeParams params;
+  params.pattern = {0xAA, 0xBB, 0xCC};
+  const auto fake = kestrel::desync::make_fake(*view, params, "pattern.example", 8);
+  CHECK(fake.has_value());
+  CHECK(fake->layers.find("pattern") != std::string::npos);
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  CHECK_EQ(fake_view->payload_len, 3u);
+  CHECK_EQ(fake_view->payload()[0], static_cast<std::uint8_t>(0xAA));
+  CHECK_EQ(fake_view->payload()[2], static_cast<std::uint8_t>(0xCC));
+}

@@ -72,6 +72,8 @@ Result<TcpInfo> tcp_parse(std::span<const std::uint8_t> l4, std::size_t ip_paylo
       info.mss = bytes::load_be16(l4.data() + offset + 2);
     } else if (kind == k_opt_timestamps && length == 10) {
       info.has_timestamps = true;
+      info.tsval = bytes::load_be32(l4.data() + offset + 2);
+      info.tsecr = bytes::load_be32(l4.data() + offset + 6);
     } else if (kind == k_opt_md5) {
       info.has_md5 = true;
     }

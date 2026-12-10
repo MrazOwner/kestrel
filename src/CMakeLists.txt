@@ -30,6 +30,7 @@ add_library(
   l7/l7_tls.cc
   l7/l7_tls_ch.cc
   l7/l7_tls_build.cc
+  l7/l7_tls_rec.cc
   l7/l7_http.cc
   l7/l7_reasm.cc
   split/split.cc

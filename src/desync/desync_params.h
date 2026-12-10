@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace kestrel::desync {
 
@@ -17,8 +18,13 @@ struct FakeParams {
   bool hopbyhop2{false};
   // Fake payload source: template blob or the captured real ClientHello.
   bool real_ch{false};
-  std::string sni;     // server_name value for the real-ch fake
-  bool dupsid{false};  // keep the real SessionID
+  std::string sni;        // server_name value for the real-ch fake
+  bool dupsid{false};     // keep the real SessionID
+  bool ts{false};         // add an old TCP timestamp (PAWS drop)
+  bool datanoack{false};  // strip the ACK flag
+  bool badack{false};     // shift ack_seq backwards
+  // Custom payload bytes (fakeopt:fakedsplit-pattern); empty = normal source.
+  std::vector<std::uint8_t> pattern;
 };
 
 }  // namespace kestrel::desync

@@ -117,6 +117,8 @@ src/l7/l7_tls_build.cc|done||
 src/l7/l7_tls_build.h|done||
 src/l7/l7_tls_ch.cc|done||
 src/l7/l7_tls_ch.h|done||
+src/l7/l7_tls_rec.cc|done||
+src/l7/l7_tls_rec.h|done||
 src/log/log.cc|done||
 src/log/log.h|done||
 src/log/log_event.cc|done||
@@ -179,14 +181,12 @@ src/app/netmon.h|planned|6|
 src/app/ctl_proto.h|merged|5|protocol is line-based text inside ctl.cc
 src/app/state_lock.cc|planned|6|single-instance flock, phase 6
 src/app/state_lock.h|planned|6|
-src/desync/desync_flags.cc|planned|5|
-src/desync/desync_flags.h|planned|5|
+src/desync/desync_flags.cc|merged|6|oob lives in engine_steps (URG byte)
+src/desync/desync_flags.h|merged|6|oob lives in engine_steps (URG byte)
 src/desync/desync_window.cc|planned|5|
 src/desync/desync_window.h|planned|5|
 src/desync/desync_fooling.cc|planned|5|DPI class -> fooling set
 src/desync/desync_fooling.h|planned|5|
-src/l7/l7_tls_rec.cc|planned|5|tlsrec technique
-src/l7/l7_tls_rec.h|planned|5|
 src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink
 src/nfqueue/ctview.h|planned|6|
 src/crypto/sha256.cc|planned|7|QUIC

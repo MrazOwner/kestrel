@@ -9,10 +9,12 @@ namespace kestrel::cfg {
 namespace {
 
 constexpr std::array<std::string_view, 3> k_l7_names = {"any", "tls", "http"};
-constexpr std::array<std::string_view, 7> k_fooling_names = {
-    "ttl", "badsum", "badseq", "md5sig", "ipid", "hopbyhop", "hopbyhop2"};
-constexpr std::array<std::string_view, 9> k_step_names = {
-    "split", "fake", "disorder", "ttl", "drop", "accept", "ipfrag", "dup", "seqovl"};
+constexpr std::array<std::string_view, 10> k_fooling_names = {
+    "ttl",      "badsum",    "badseq", "md5sig",    "ipid",
+    "hopbyhop", "hopbyhop2", "ts",     "datanoack", "badack"};
+constexpr std::array<std::string_view, 11> k_step_names = {"split",  "fake",   "disorder", "ttl",
+                                                           "drop",   "accept", "ipfrag",   "dup",
+                                                           "seqovl", "tlsrec", "oob"};
 
 }  // namespace
 

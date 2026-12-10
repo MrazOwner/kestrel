@@ -64,6 +64,21 @@ def main() -> int:
         if dst_port != dport:
             continue
         tcphl = (frame[tcp + 12] >> 4) * 4
+        has_ts = False
+        option = 20
+        while option + 1 < tcphl:
+            kind = frame[tcp + option]
+            if kind == 0:
+                break
+            if kind == 1:
+                option += 1
+                continue
+            length = frame[tcp + option + 1]
+            if length < 2 or option + length > tcphl:
+                break
+            if kind == 8 and length == 10:
+                has_ts = True
+            option += length
         payload = frame[tcp + tcphl : offset + total]
         if not payload:
             continue
@@ -73,6 +88,8 @@ def main() -> int:
                 "sport": sport,
                 "ttl": frame[offset + 8],
                 "flags": frame[tcp + 13],
+                "ack": struct.unpack("!I", frame[tcp + 8 : tcp + 12])[0],
+                "has_ts": has_ts,
                 "payload_len": len(payload),
                 "tls": payload[:3].startswith(b"\x16\x03"),
                 "payload_hex": payload[:256].hex(),

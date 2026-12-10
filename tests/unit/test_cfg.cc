@@ -114,7 +114,7 @@ TEST(cfg_dump_json_has_schema_version) {
 TEST(cfg_schema_json_mentions_fields) {
   const std::string schema = kestrel::cfg::schema_json();
   CHECK(schema.find("\"table\"") != std::string::npos);
-  CHECK(schema.find("\"split|disorder|ipfrag|fake|ttl|dup|seqovl|drop|accept\"") !=
+  CHECK(schema.find("\"split|disorder|ipfrag|tlsrec|oob|fake|ttl|dup|seqovl|drop|accept\"") !=
         std::string::npos);
 }
 
@@ -131,6 +131,36 @@ TEST(cfg_accepts_new_fake_layers) {
   const std::string dumped = kestrel::cfg::dump_text(compiled->cfg);
   CHECK(dumped.find("ipid") != std::string::npos);
   CHECK(dumped.find("hopbyhop2") != std::string::npos);
+}
+
+TEST(cfg_accepts_tlsrec_oob_and_new_fooling) {
+  auto config = default_config();
+  kestrel::cfg::Step tlsrec;
+  tlsrec.kind = kestrel::cfg::StepKind::tlsrec;
+  tlsrec.at = "sni";
+  config.strategies[0].steps = {tlsrec};
+  CHECK(kestrel::cfg::compile(config).has_value());
+  config.strategies[0].steps[0].at.clear();
+  const auto no_at = kestrel::cfg::compile(config);
+  CHECK(!no_at.has_value());
+  CHECK(no_at.error().message.find(".at") != std::string::npos);
+
+  kestrel::cfg::Step oob;
+  oob.kind = kestrel::cfg::StepKind::oob;
+  oob.pattern = "41";
+  config.strategies[0].steps = {oob};
+  CHECK(kestrel::cfg::compile(config).has_value());
+  config.strategies[0].steps[0].pattern = "zz";
+  CHECK(!kestrel::cfg::compile(config).has_value());
+
+  kestrel::cfg::Step fake;
+  fake.kind = kestrel::cfg::StepKind::fake;
+  fake.fool = {kestrel::cfg::Fooling::ts, kestrel::cfg::Fooling::datanoack,
+               kestrel::cfg::Fooling::badack};
+  config.strategies[0].steps = {fake};
+  CHECK(kestrel::cfg::compile(config).has_value());
+  const std::string dumped = kestrel::cfg::dump_text(config);
+  CHECK(dumped.find("datanoack") != std::string::npos);
 }
 
 TEST(cfg_accepts_ipfrag_step_and_requires_position) {

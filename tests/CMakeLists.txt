@@ -14,6 +14,7 @@ add_executable(
   unit/test_pkt_flow.cc
   unit/test_l7_tls.cc
   unit/test_l7_tls_build.cc
+  unit/test_l7_tls_rec.cc
   unit/test_l7_reasm.cc
   unit/test_engine_match.cc
   unit/test_engine_flow.cc
@@ -113,6 +114,18 @@ add_test(
 )
 set_tests_properties(
   netns_fake_real_ch
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 180
+)
+
+add_test(
+  NAME netns_techniques
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/techniques.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_techniques
   PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     SKIP_RETURN_CODE 77

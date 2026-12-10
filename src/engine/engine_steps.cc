@@ -9,12 +9,47 @@
 #include "desync/desync_dup.h"
 #include "desync/desync_seqovl.h"
 #include "desync/desync_ttl.h"
+#include "l7/l7_tls_rec.h"
+#include "packets/pkt_build.h"
+#include "packets/pkt_ipv4.h"
+#include "packets/pkt_ipv6.h"
+#include "packets/pkt_tcp.h"
 #include "split/split.h"
 #include "util/str.h"
 
 namespace kestrel::engine {
 
 namespace {
+
+Result<std::vector<std::uint8_t>> build_segment(const pkt::PktView& view, const pkt::TcpInfo& tcp,
+                                                std::uint32_t seq,
+                                                std::span<const std::uint8_t> payload,
+                                                std::uint16_t flags, std::uint16_t urgent = 0) {
+  pkt::BuildSpec spec;
+  spec.version = view.version;
+  if (view.version == pkt::IpVersion::v4) {
+    const auto src = pkt::ipv4_src(view.bytes);
+    const auto dst = pkt::ipv4_dst(view.bytes);
+    std::copy(src.begin(), src.end(), spec.src.begin());
+    std::copy(dst.begin(), dst.end(), spec.dst.begin());
+  } else {
+    const auto src = pkt::ipv6_src(view.bytes);
+    const auto dst = pkt::ipv6_dst(view.bytes);
+    std::copy(src.begin(), src.end(), spec.src.begin());
+    std::copy(dst.begin(), dst.end(), spec.dst.begin());
+  }
+  spec.ttl = view.ttl;
+  spec.ip_id = view.ip_id;
+  spec.sport = tcp.src_port;
+  spec.dport = tcp.dst_port;
+  spec.seq = seq;
+  spec.ack = tcp.ack;
+  spec.flags = flags;
+  spec.window = tcp.window;
+  spec.urgent = urgent;
+  spec.payload = payload;
+  return pkt::build_tcp(spec);
+}
 
 bool from_split_plan(const split::Plan& source, PendingPlan& plan) {
   plan.emissions.clear();
@@ -110,6 +145,67 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         plan.reason = "seqovl=" + str::from_u64(step.overlap) +
                       " parts=" + str::from_u64(built.emissions.size());
         break;
+      }
+      case cfg::StepKind::tlsrec: {
+        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
+        if (!offset.has_value()) {
+          plan.reason = "tlsrec position '" + step.at + "' does not resolve";
+          return false;
+        }
+        const auto split = l7::split_tls_record(first_packet.payload(), *offset);
+        if (!split) {
+          plan.reason = split.error().message;
+          return false;
+        }
+        const auto tcp =
+            pkt::tcp_parse(first_packet.l4_bytes(), first_packet.l3_len - first_packet.l4_offset);
+        if (!tcp) {
+          plan.reason = tcp.error().message;
+          return false;
+        }
+        constexpr unsigned k_drop_mask = 0x001u | 0x002u | 0x004u | 0x020u;
+        const unsigned kept = static_cast<unsigned>(tcp->flags) & ~k_drop_mask;
+        const std::uint16_t flags = static_cast<std::uint16_t>(kept | 0x0010u);
+        const auto first = build_segment(first_packet, *tcp, tcp->seq, split->first, flags);
+        const auto second =
+            build_segment(first_packet, *tcp, tcp->seq + static_cast<std::uint32_t>(*offset),
+                          split->second, flags);
+        if (!first || !second) {
+          plan.reason = "tlsrec: cannot build a segment";
+          return false;
+        }
+        plan.emissions = {Emission{*first}, Emission{*second}};
+        plan.reason = "tlsrec@" + str::from_u64(*offset) + " parts=2";
+        return true;
+      }
+      case cfg::StepKind::oob: {
+        const auto tcp =
+            pkt::tcp_parse(first_packet.l4_bytes(), first_packet.l3_len - first_packet.l4_offset);
+        if (!tcp) {
+          plan.reason = tcp.error().message;
+          return false;
+        }
+        std::uint8_t urgent_byte = 0;
+        if (!step.pattern.empty()) {
+          const auto pattern = str::parse_hex(step.pattern);
+          if (!pattern.has_value() || pattern->empty()) {
+            plan.reason = "oob: invalid pattern hex";
+            return false;
+          }
+          urgent_byte = pattern->front();
+        }
+        const std::array<std::uint8_t, 1> urgent_data = {urgent_byte};
+        const auto oob_packet =
+            build_segment(first_packet, *tcp, tcp->seq - 1u, urgent_data, 0x0030u, 1);
+        const auto real_packet =
+            build_segment(first_packet, *tcp, tcp->seq, first_packet.payload(), 0x0018u);
+        if (!oob_packet || !real_packet) {
+          plan.reason = "oob: cannot build a segment";
+          return false;
+        }
+        plan.emissions = {Emission{*oob_packet}, Emission{*real_packet}};
+        plan.reason = "oob=1";
+        return true;
       }
       default:
         continue;  // drop/accept are terminal flow decisions, not structural

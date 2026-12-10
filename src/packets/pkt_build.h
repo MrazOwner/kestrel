@@ -25,6 +25,7 @@ struct BuildSpec {
   std::uint32_t ack{0};
   std::uint16_t flags{0x18};  // PSH|ACK
   std::uint16_t window{65535};
+  std::uint16_t urgent{0};  // TCP urgent pointer (URG flag)
   std::span<const std::uint8_t> payload{};
   std::span<const std::uint8_t> tcp_options{};  // raw bytes, padded to 4
 };

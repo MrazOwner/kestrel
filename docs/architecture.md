@@ -1,7 +1,8 @@
 # Kestrel — архитектура
 
 **Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика,
-фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl, фаза 6c — конфиг v2 (ADR-7), фаза 6d — fake из реального ClientHello:
+фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl, фаза 6c — конфиг v2 (ADR-7), фаза 6d — fake из реального ClientHello,
+фаза 6e — оставшиеся техники (tlsrec/oob/ts/datanoack/badack/pattern):
 скелет, pass-through, пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake +
 fake_guard + shield + детектор утечки, компилируемый профиль, per-host fallback,
 reason codes, `kestrel explain`, ctl-сокет (`status`/`dump`), аннотированный
@@ -12,7 +13,11 @@ pcapng и blackbox-кольцо, IPv4+IPv6-фрагментация, слои `i
 `[strategy.<name>]` с DSL `do`, `--config`/`--do`, компиляция списков в ноль
 аллокаций, обратимый dump, ADR-7; fake `source=real-ch`: копия реального
 ClientHello с рандомизацией ClientRandom/SessionID и подменой SNI с пересчётом всех
-длин (`l7_tls_build`), `fakeopt:dupsid`, `fakeopt:sni`. Инвариант «фейк не принимается сервером» проверяется
+длин (`l7_tls_build`), `fakeopt:dupsid`, `fakeopt:sni`; техники `tlsrec` (две
+валидные TLS-записи), `oob` (URG-байт вне окна), слои `ts`/`datanoack`/`badack`,
+`fakeopt:fakedsplit-pattern` (кастомный payload fake); netns-стенд `techniques`
+проверяет, что сервер получает валидный ClientHello/поток, а на проводе видны
+ожидаемые мутации. Инвариант «фейк не принимается сервером» проверяется
 трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
 Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».
@@ -412,7 +417,7 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 | 3 | l7 TLS + reasm + flow-трекер + HOLD/replay | CH из 3 сегментов собирается и десинкается |
 | 4 | split + fake + guard + shield + leak-детектор + autottl | `fake-not-delivered` зелёный |
 | 5 | engine: match/strategy/fallback/backoff, seq-range ретрансмиты; capture/blackbox/dump/explain | реальный сайт открывается по профилю |
-| 6 | IPv6-фрагментация, `ipid`/`hopbyhop`, ответный фильтр, ECH/no-SNI fallback, `probe`, техники `ttl`/`dup`/`seqovl`/`oob`/`tlsrec`/`wssize`/`mss`, fake-опции | объяснимо, что не так и почему |
+| 6 | IPv6-фрагментация, `ipid`/`hopbyhop`, ответный фильтр, ECH/no-SNI fallback, `probe`, техники `ttl`/`dup`/`seqovl`/`oob`/`tlsrec`, fake-опции + `ts`/`datanoack`/`badack`; осталось `wssize`/`mss` | объяснимо, что не так и почему |
 | 7 | QUIC (крипто, fake Initial, `quic_block`), IPv6-специфика | QUIC-стратегии в профиле |
 | 8 | автоподбор, autohostlist, полировка systemd/доков | работает без ручного тюнинга |
 

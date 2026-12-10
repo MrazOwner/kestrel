@@ -5,10 +5,12 @@
 #include "configs/cfg_model.h"
 #include "engine/engine_plan.h"
 #include "engine/engine_steps.h"
+#include "l7/l7_tls_rec.h"
 #include "packets/pkt.h"
 #include "packets/pkt_build.h"
 #include "packets/pkt_tcp.h"
 #include "test_framework.h"
+#include "tls_test_util.h"
 
 namespace {
 
@@ -130,4 +132,65 @@ TEST(engine_steps_seqovl_prefixes_the_payload) {
   CHECK_EQ(real_tcp->seq, 1000u);
   CHECK_EQ(real->payload_len, payload.size());
   CHECK(plan.reason.find("seqovl=4") != std::string::npos);
+}
+
+TEST(engine_steps_tlsrec_emits_two_valid_records) {
+  const auto record = kestrel::testutil::build_client_hello("tlsrec.example");
+  auto spec = step_spec(0);
+  spec.payload = record;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  auto tlsrec_step = step(kestrel::cfg::StepKind::tlsrec);
+  tlsrec_step.at = "abs:60";
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({tlsrec_step}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 2u);
+  const auto first = kestrel::pkt::parse(plan.emissions[0].bytes);
+  const auto second = kestrel::pkt::parse(plan.emissions[1].bytes);
+  CHECK(first.has_value());
+  CHECK(second.has_value());
+  CHECK_EQ(first->payload_len, 60u);
+  CHECK_EQ(second->payload_len, record.size() - 60u + 5u);
+  const auto first_tcp =
+      kestrel::pkt::tcp_parse(first->l4_bytes(), first->l3_len - first->l4_offset);
+  const auto second_tcp =
+      kestrel::pkt::tcp_parse(second->l4_bytes(), second->l3_len - second->l4_offset);
+  CHECK(first_tcp.has_value());
+  CHECK(second_tcp.has_value());
+  CHECK_EQ(second_tcp->seq, first_tcp->seq + 60u);
+  CHECK(plan.reason.find("tlsrec@60") != std::string::npos);
+}
+
+TEST(engine_steps_oob_emits_urgent_out_of_window_byte) {
+  auto spec = step_spec(0);
+  const std::vector<std::uint8_t> payload = {0x16, 0x03, 0x01, 0x00, 0x10};
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  auto oob_step = step(kestrel::cfg::StepKind::oob);
+  oob_step.pattern = "41";
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({oob_step}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 2u);
+
+  const auto urgent = kestrel::pkt::parse(plan.emissions[0].bytes);
+  CHECK(urgent.has_value());
+  const auto urgent_tcp =
+      kestrel::pkt::tcp_parse(urgent->l4_bytes(), urgent->l3_len - urgent->l4_offset);
+  CHECK(urgent_tcp.has_value());
+  CHECK_EQ(urgent_tcp->seq, 999u);
+  CHECK_EQ(urgent->payload_len, 1u);
+  CHECK(kestrel::pkt::has_flag(urgent_tcp->flags, kestrel::pkt::TcpFlag::urg));
+  CHECK_EQ(urgent->payload()[0], static_cast<std::uint8_t>(0x41));
+
+  const auto real = kestrel::pkt::parse(plan.emissions[1].bytes);
+  CHECK(real.has_value());
+  CHECK_EQ(real->payload_len, payload.size());
+  CHECK(plan.reason.find("oob") != std::string::npos);
 }

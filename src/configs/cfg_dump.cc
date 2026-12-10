@@ -239,12 +239,12 @@ std::string schema_json() {
     "do": "pipeline DSL: step(args) -> step(args) -> ..."
   },
   "step_fields": {
-    "do": "split|disorder|ipfrag|fake|ttl|dup|seqovl|drop|accept",
+    "do": "split|disorder|ipfrag|tlsrec|oob|fake|ttl|dup|seqovl|drop|accept",
     "at": "position: abs:N|sni|host|sni+N|sni-N|host+N|host-N (split/disorder/ipfrag)",
     "ttl": "u8, 0..32; 0 means inherit the global fake_ttl (fake/ttl)",
-    "fool": "ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2 joined with +",
+    "fool": "ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2|ts|datanoack|badack joined with +",
     "overlap": "u16, 1..1024 (seqovl)",
-    "pattern": "hex prefix payload (seqovl)",
+    "pattern": "hex payload (seqovl prefix, fake/oob byte)",
     "repeats": "u8, 0..16 (fake/dup copies)",
     "sni": "fake SNI override (source=real-ch, stage 2)",
     "source": "blob | real-ch",

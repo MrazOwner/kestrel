@@ -38,6 +38,8 @@ struct TcpInfo {
   std::size_t payload_len{0};
   bool has_mss{false};
   bool has_timestamps{false};
+  std::uint32_t tsval{0};
+  std::uint32_t tsecr{0};
   bool has_md5{false};
   std::uint16_t mss{0};
 };

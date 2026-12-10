@@ -132,7 +132,7 @@ Result<bool> validate(const Config& config) {
       const std::string kind = std::string(to_string(step.kind));
 
       const bool needs_position = step.kind == StepKind::split || step.kind == StepKind::disorder ||
-                                  step.kind == StepKind::ipfrag;
+                                  step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec;
       if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
       }
@@ -165,8 +165,12 @@ Result<bool> validate(const Config& config) {
       if (step.dupsid && step.source != "real-ch") {
         return fail(Err::config, where + ".dupsid: requires source=real-ch");
       }
-      if (!step.pattern.empty() && step.kind != StepKind::seqovl) {
-        return fail(Err::config, where + ".pattern: only used by 'seqovl'");
+      if (!step.pattern.empty() && step.kind != StepKind::seqovl && step.kind != StepKind::fake &&
+          step.kind != StepKind::oob) {
+        return fail(Err::config, where + ".pattern: only used by seqovl/fake/oob");
+      }
+      if (!step.pattern.empty() && !str::parse_hex(step.pattern).has_value()) {
+        return fail(Err::config, where + ".pattern: invalid hex string");
       }
       if (step.sni.size() > 255) {
         return fail(Err::config, where + ".sni: longer than 255 bytes");

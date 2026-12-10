@@ -12,7 +12,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 (ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox); фаза 6a — IPv6-фрагментация,
 слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect; фаза 6b — техники
 `ttl`, `dup`, `seqovl` и `fakeopt:repeats`; фаза 6d — fake из реального ClientHello
-(`source=real-ch`, `sni`, `dupsid`). Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+(`source=real-ch`, `sni`, `dupsid`); фаза 6e — `tlsrec`, `oob`, `ts`/`datanoack`/`badack`,
+`fakedsplit-pattern`. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
 реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
@@ -165,6 +166,9 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 | fake | `source=real-ch` | fake из перехваченного ClientHello (JA3/JA4-совместимо) |
 | fake | `sni=...` | подмена SNI в real-ch fake с пересчётом длин |
 | fake | `dupsid` | сохранить реальный SessionID |
+| шаг | `tlsrec` | ClientHello → две валидные TLS-записи |
+| шаг | `oob` | URG-байт вне окна (DPI видит, сервер отбрасывает) |
+| слой | `ts` / `datanoack` / `badack` | timestamp назад / снять ACK / сдвинуть ack_seq |
 
 **Запланировано:** фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
 `datanoack`/`ts`/`badack`, опции fake (`delay`, `source=real-ch`, `dupsid`,

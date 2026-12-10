@@ -302,10 +302,19 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           fake_params.ipid = fake_params.ipid || fooling == cfg::Fooling::ipid;
           fake_params.hopbyhop = fake_params.hopbyhop || fooling == cfg::Fooling::hopbyhop;
           fake_params.hopbyhop2 = fake_params.hopbyhop2 || fooling == cfg::Fooling::hopbyhop2;
+          fake_params.ts = fake_params.ts || fooling == cfg::Fooling::ts;
+          fake_params.datanoack = fake_params.datanoack || fooling == cfg::Fooling::datanoack;
+          fake_params.badack = fake_params.badack || fooling == cfg::Fooling::badack;
         }
         fake_params.real_ch = fake_step->source == "real-ch";
         fake_params.sni = fake_step->sni;
         fake_params.dupsid = fake_step->dupsid;
+        if (!fake_step->pattern.empty() && !fake_params.real_ch) {
+          const auto pattern = str::parse_hex(fake_step->pattern);
+          if (pattern.has_value()) {
+            fake_params.pattern = *pattern;
+          }
+        }
         const auto fake = desync::make_fake(*first_view, fake_params, flow.host, config_->fake_ttl,
                                             flow.reasm.bytes());
         if (fake.has_value()) {

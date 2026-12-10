@@ -76,6 +76,7 @@ void write_tcp_header(std::vector<std::uint8_t>& out, std::size_t l4_offset, con
   bytes::store_be16(header + 2, spec.dport);
   bytes::store_be32(header + 4, spec.seq);
   bytes::store_be32(header + 8, spec.ack);
+  bytes::store_be16(header + 18, spec.urgent);
   const std::size_t data_offset = (k_tcp_min_header + options_len) / 4u;
   header[12] = static_cast<std::uint8_t>(static_cast<std::size_t>(data_offset) << 4u);
   header[13] = static_cast<std::uint8_t>(spec.flags & 0xFFu);
