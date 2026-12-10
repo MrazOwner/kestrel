@@ -1,0 +1,5 @@
+name: ipv4_tcp_tls_clienthello
+action: tls
+packet: 45 00 00 75 00 0a 40 00 40 06 26 77 0a 00 00 01 0a 00 00 02 c7 38 01 bb 00 00 07 d0 00 00 00 01 50 18 ff ff 6b 0f 00 00 16 03 01 00 48 01 00 00 44 03 03 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 5a 00 00 04 13 01 13 02 01 00 00 17 00 00 00 13 00 11 00 00 0e 67 6f 6c 64 65 6e 2e 65 78 61 6d 70 6c 65
+expect: sni=golden.example
+expect: tls_status=ok

@@ -4,8 +4,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <unordered_map>
 
 #include "configs/cfg_model.h"
+#include "packets/pkt.h"
 #include "util/result.h"
 
 namespace kestrel::nfq {
@@ -14,10 +16,18 @@ struct NfqStats {
   std::uint64_t egress_seen{0};
   std::uint64_t ingress_seen{0};
   std::uint64_t accepted{0};
+  std::uint64_t dropped{0};
+  std::uint64_t held{0};
   std::uint64_t parsed{0};
   std::uint64_t malformed{0};
   std::uint64_t truncated{0};
 };
+
+enum class Verdict : std::uint8_t { accept = 0, drop = 1, hold = 2 };
+
+// Called from the netlink callback for every parsable packet. Returning `hold`
+// leaves the packet queued in the kernel until accept(id) is called.
+using Decider = Verdict (*)(void* user, const pkt::PktView& view, std::uint32_t id, bool egress);
 
 // Owns one netlink handle and both queues (egress + ingress). One file
 // descriptor serves both queues, so a single poll loop is enough.
@@ -36,7 +46,9 @@ class Nfq {
   // Binds config.queues.out and config.queues.in. Phase 1 accepts every packet:
   // the engine hooks in later phases.
   [[nodiscard]] static Result<std::unique_ptr<Nfq>> open(const cfg::Config& config,
-                                                         std::uint32_t queue_maxlen);
+                                                         std::uint32_t queue_maxlen,
+                                                         Decider decider = nullptr,
+                                                         void* user = nullptr);
 
   [[nodiscard]] int fd() const;
   [[nodiscard]] const NfqStats& stats() const {
@@ -46,11 +58,22 @@ class Nfq {
   // Drains everything currently readable. Call when poll reports POLLIN.
   [[nodiscard]] Result<void> handle_readable();
 
+  // Releases one held packet (ACCEPT verdict).
+  [[nodiscard]] Result<void> accept(std::uint32_t id);
+
+  // Releases all held packets (shutdown path).
+  void release_all();
+
+  [[nodiscard]] std::size_t held_count() const {
+    return held_.size();
+  }
+
  private:
   Nfq() = default;
 
   static int callback(nfq_q_handle* queue, nfgenmsg* message, nfq_data* data, void* user);
   void on_packet(nfq_q_handle* queue, nfq_data* data);
+  void verdict_accept(nfq_q_handle* queue, std::uint32_t id);
 
   Result<void> bind_queue(nfq_q_handle** slot, std::uint16_t number, std::uint32_t maxlen);
   void release();
@@ -61,6 +84,10 @@ class Nfq {
   NfqStats stats_{};
   bool trace_enabled_{false};
   unsigned trace_remaining_{0};
+  Decider decider_{nullptr};
+  void* user_{nullptr};
+  std::unordered_map<std::uint32_t, nfq_q_handle*> held_;
+  bool hold_overflow_warned_{false};
 };
 
 // Checks that both configured queue numbers can be bound. Used by `kestrel

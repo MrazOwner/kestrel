@@ -57,6 +57,9 @@ std::string dump_text(const Config& config) {
     append_key(out, "name", strategy.name);
     append_key(out, "dports", dports_text(strategy.dports));
     append_key(out, "l7", to_string(strategy.l7));
+    if (!strategy.hosts.empty()) {
+      append_key(out, "hosts", str::join(strategy.hosts, ","));
+    }
     for (const Step& step : strategy.steps) {
       out.append("\n[[strategy.step]]\n");
       append_key(out, "do", to_string(step.kind));
@@ -112,7 +115,20 @@ std::string dump_json(const Config& config) {
     }
     out.append("],\n      \"l7\": \"");
     out.append(to_string(strategy.l7));
-    out.append("\",\n      \"steps\": [");
+    out.append("\"");
+    if (!strategy.hosts.empty()) {
+      out.append(",\n      \"hosts\": [");
+      for (std::size_t h = 0; h < strategy.hosts.size(); ++h) {
+        if (h != 0) {
+          out.append(", ");
+        }
+        out.push_back('"');
+        out.append(log::json_escape(strategy.hosts[h]));
+        out.push_back('"');
+      }
+      out.push_back(']');
+    }
+    out.append(",\n      \"steps\": [");
     for (std::size_t s = 0; s < strategy.steps.size(); ++s) {
       const Step& step = strategy.steps[s];
       if (s != 0) {
@@ -168,6 +184,7 @@ std::string schema_json() {
     "name": "string, unique, non-empty",
     "dports": "array of u16, 1..65535",
     "l7": "any|tls|http",
+    "hosts": "array of host patterns (exact or parent domain), empty means any",
     "steps": "array of step objects, non-empty; drop/accept may only be the last step"
   },
   "step_fields": {

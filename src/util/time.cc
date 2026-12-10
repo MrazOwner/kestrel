@@ -6,6 +6,12 @@
 
 namespace kestrel::time {
 
+std::uint64_t monotonic_ms() {
+  const auto now = std::chrono::steady_clock::now().time_since_epoch();
+  return static_cast<std::uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+}
+
 std::string rfc3339_now() {
   using std::chrono::system_clock;
   const auto now = system_clock::now();

@@ -43,6 +43,9 @@ struct Strategy {
   std::string name;
   std::vector<std::uint16_t> dports;
   L7 l7{L7::any};
+  // Host patterns: exact or parent-domain match ("example.com" also matches
+  // "cdn.example.com"). Empty means "any host".
+  std::vector<std::string> hosts;
   std::vector<Step> steps;
 };
 

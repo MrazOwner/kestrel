@@ -22,6 +22,12 @@ add_library(
   packets/pkt_flow.cc
   packets/pkt_build.cc
   packets/pkt_rewrite.cc
+  l7/l7.cc
+  l7/l7_tls.cc
+  l7/l7_reasm.cc
+  engine/engine_flow.cc
+  engine/engine_match.cc
+  engine/engine_pipeline.cc
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
   nfqueue/nfq.cc

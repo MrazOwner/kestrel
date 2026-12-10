@@ -1,0 +1,72 @@
+#pragma once
+
+#include <cstdint>
+#include <vector>
+
+#include "configs/cfg_model.h"
+#include "engine/engine_flow.h"
+#include "engine/engine_match.h"
+#include "packets/pkt.h"
+
+namespace kestrel::engine {
+
+enum class Verdict : std::uint8_t { accept = 0, drop = 1, hold = 2 };
+
+struct PipelineOptions {
+  // Holding costs latency, so the wait is short; a real ClientHello arrives
+  // within a few segments back-to-back.
+  std::uint64_t hold_timeout_ms{200};
+  std::uint64_t flow_ttl_ms{60'000};
+};
+
+struct PipelineStats {
+  std::uint64_t packets{0};
+  std::uint64_t held{0};
+  std::uint64_t released{0};
+  std::uint64_t hello_ok{0};
+  std::uint64_t hello_malformed{0};
+  std::uint64_t hold_timeouts{0};
+  std::uint64_t gap_aborts{0};
+  std::uint64_t strategies_matched{0};
+  std::uint64_t flows_created{0};
+};
+
+// Phase 3 decision path: classify the first payload of an outgoing TCP flow,
+// reassemble a split ClientHello (HOLD + release), pick a strategy by SNI and
+// host patterns. It never modifies packets: decisions are ACCEPT or HOLD.
+class Pipeline {
+ public:
+  explicit Pipeline(const cfg::Config& config, PipelineOptions options = {});
+
+  [[nodiscard]] Verdict on_packet(const pkt::PktView& view, std::uint32_t id, bool egress);
+
+  // Releases flows whose HOLD deadline passed; call periodically from the loop.
+  void expire(std::uint64_t now_ms);
+
+  // Moves out nfqueue ids that must now be accepted.
+  [[nodiscard]] std::vector<std::uint32_t> take_releases();
+
+  // Releases everything (shutdown or fatal error).
+  void release_all();
+
+  [[nodiscard]] const PipelineStats& stats() const {
+    return stats_;
+  }
+  [[nodiscard]] std::size_t flow_count() const {
+    return flows_.size();
+  }
+
+ private:
+  void decide(FlowState& flow, std::uint16_t dport);
+  void release_flow(FlowState& flow);
+  void abort_flow(FlowState& flow);
+
+  const cfg::Config& config_;
+  PipelineOptions options_;
+  FlowTable flows_;
+  std::vector<std::uint32_t> releases_;
+  PipelineStats stats_;
+  std::uint64_t last_expire_ms_{0};
+};
+
+}  // namespace kestrel::engine

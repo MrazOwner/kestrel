@@ -1,0 +1,176 @@
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "configs/cfg_defaults.h"
+#include "engine/engine_pipeline.h"
+#include "packets/pkt.h"
+#include "packets/pkt_build.h"
+#include "test_framework.h"
+#include "tls_test_util.h"
+#include "util/time.h"
+
+namespace {
+
+struct FlowHarness {
+  kestrel::cfg::Config config;
+  kestrel::engine::Pipeline pipeline;
+  std::uint16_t sport{50000};
+  std::uint32_t seq{1000};
+
+  explicit FlowHarness(kestrel::cfg::Config cfg = kestrel::cfg::make_default())
+      : config(std::move(cfg)), pipeline(config) {}
+
+  kestrel::engine::Verdict feed(const std::vector<std::uint8_t>& chunk, std::uint32_t id) {
+    kestrel::pkt::BuildSpec spec;
+    spec.version = kestrel::pkt::IpVersion::v4;
+    spec.src = {10, 0, 0, 1};
+    spec.dst = {10, 0, 0, 2};
+    spec.sport = sport;
+    spec.dport = 443;
+    spec.seq = seq;
+    spec.ack = 1;
+    spec.flags = 0x18;
+    spec.payload = chunk;
+    const auto packet = kestrel::pkt::build_tcp(spec);
+    CHECK(packet.has_value());
+    const auto view = kestrel::pkt::parse(*packet);
+    CHECK(view.has_value());
+    seq += static_cast<std::uint32_t>(chunk.size());
+    return pipeline.on_packet(*view, id, /*egress=*/true);
+  }
+};
+
+std::vector<std::uint8_t> slice(const std::vector<std::uint8_t>& data, std::size_t offset,
+                                std::size_t length) {
+  return std::vector<std::uint8_t>(data.begin() + static_cast<std::ptrdiff_t>(offset),
+                                   data.begin() + static_cast<std::ptrdiff_t>(offset + length));
+}
+
+void expect_accept(kestrel::engine::Verdict verdict) {
+  CHECK(verdict == kestrel::engine::Verdict::accept);
+}
+
+}  // namespace
+
+TEST(pipeline_holds_and_reassembles_split_client_hello) {
+  const auto hello = kestrel::testutil::build_client_hello("split.example");
+  FlowHarness harness;
+  const std::size_t first = hello.size() / 3;
+  const std::size_t second = 2 * hello.size() / 3;
+
+  CHECK(harness.feed(slice(hello, 0, first), 1) == kestrel::engine::Verdict::hold);
+  CHECK(harness.feed(slice(hello, first, second - first), 2) == kestrel::engine::Verdict::hold);
+  expect_accept(harness.feed(slice(hello, second, hello.size() - second), 3));
+
+  const auto stats = harness.pipeline.stats();
+  CHECK_EQ(stats.held, 2u);
+  CHECK_EQ(stats.hello_ok, 1u);
+  CHECK_EQ(stats.strategies_matched, 1u);
+  CHECK_EQ(stats.released, 2u);
+
+  const auto releases = harness.pipeline.take_releases();
+  CHECK_EQ(releases.size(), 2u);
+  CHECK_EQ(releases[0], 1u);
+  CHECK_EQ(releases[1], 2u);
+  CHECK(harness.pipeline.take_releases().empty());
+}
+
+TEST(pipeline_handles_client_hello_in_one_packet) {
+  const auto hello = kestrel::testutil::build_client_hello("single.example");
+  FlowHarness harness;
+  expect_accept(harness.feed(hello, 7));
+  const auto stats = harness.pipeline.stats();
+  CHECK_EQ(stats.held, 0u);
+  CHECK_EQ(stats.hello_ok, 1u);
+  CHECK(harness.pipeline.take_releases().empty());
+}
+
+TEST(pipeline_releases_held_packets_on_timeout) {
+  const auto hello = kestrel::testutil::build_client_hello("slow.example", 512);
+  FlowHarness harness;
+  const std::size_t first = hello.size() / 2;
+  CHECK(harness.feed(slice(hello, 0, first), 10) == kestrel::engine::Verdict::hold);
+  CHECK_EQ(harness.pipeline.stats().held, 1u);
+
+  harness.pipeline.expire(kestrel::time::monotonic_ms() + 5000);
+  CHECK_EQ(harness.pipeline.stats().hold_timeouts, 1u);
+  const auto releases = harness.pipeline.take_releases();
+  CHECK_EQ(releases.size(), 1u);
+  CHECK_EQ(releases[0], 10u);
+}
+
+TEST(pipeline_aborts_on_gap) {
+  const auto hello = kestrel::testutil::build_client_hello("gap.example", 512);
+  FlowHarness harness;
+  const std::size_t first = hello.size() / 3;
+  CHECK(harness.feed(slice(hello, 0, first), 20) == kestrel::engine::Verdict::hold);
+  // Skip a chunk: a real sequence gap must abort the flow, not hang.
+  harness.seq += 500;
+  expect_accept(harness.feed(slice(hello, 2 * first, first), 21));
+  CHECK_EQ(harness.pipeline.stats().gap_aborts, 1u);
+  const auto releases = harness.pipeline.take_releases();
+  CHECK_EQ(releases.size(), 1u);
+  CHECK_EQ(releases[0], 20u);
+}
+
+TEST(pipeline_passes_through_non_tls_payload) {
+  const std::string request = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n";
+  const std::vector<std::uint8_t> payload(request.begin(), request.end());
+  FlowHarness harness;
+
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies[0].l7 = kestrel::cfg::L7::http;
+  FlowHarness http_harness(std::move(config));
+  expect_accept(http_harness.feed(payload, 30));
+  CHECK_EQ(http_harness.pipeline.stats().strategies_matched, 1u);
+
+  const std::vector<std::uint8_t> binary = {0xde, 0xad, 0xbe, 0xef, 0x00, 0x01};
+  FlowHarness plain;
+  expect_accept(plain.feed(binary, 31));
+  CHECK_EQ(plain.pipeline.stats().held, 0u);
+}
+
+TEST(pipeline_aborts_malformed_client_hello) {
+  auto hello = kestrel::testutil::build_client_hello("broken.example");
+  // Corrupt the handshake length so the record and handshake disagree.
+  hello[6] = 0x7F;
+  hello[7] = 0xFF;
+  hello[8] = 0xFF;
+
+  FlowHarness harness;
+  expect_accept(harness.feed(hello, 40));
+  CHECK_EQ(harness.pipeline.stats().hello_malformed, 1u);
+  CHECK(harness.pipeline.take_releases().empty());
+}
+
+TEST(pipeline_matches_strategy_by_sni) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies[0].hosts = {"example.com"};
+  config.strategies[0].name = "for-example";
+
+  FlowHarness matching(std::move(config));
+  const auto hello = kestrel::testutil::build_client_hello("cdn.example.com");
+  expect_accept(matching.feed(hello, 50));
+  CHECK_EQ(matching.pipeline.stats().strategies_matched, 1u);
+
+  kestrel::cfg::Config other_config = kestrel::cfg::make_default();
+  other_config.strategies[0].hosts = {"example.com"};
+  FlowHarness non_matching(std::move(other_config));
+  const auto other_hello = kestrel::testutil::build_client_hello("other.org");
+  expect_accept(non_matching.feed(other_hello, 51));
+  CHECK_EQ(non_matching.pipeline.stats().strategies_matched, 0u);
+}
+
+TEST(pipeline_release_all_at_shutdown) {
+  const auto hello = kestrel::testutil::build_client_hello("shutdown.example", 1024);
+  FlowHarness harness;
+  const std::size_t first = hello.size() / 4;
+  CHECK(harness.feed(slice(hello, 0, first), 60) == kestrel::engine::Verdict::hold);
+  CHECK(harness.feed(slice(hello, first, first), 61) == kestrel::engine::Verdict::hold);
+
+  harness.pipeline.release_all();
+  const auto releases = harness.pipeline.take_releases();
+  CHECK_EQ(releases.size(), 2u);
+}

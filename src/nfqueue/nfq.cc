@@ -25,6 +25,7 @@ namespace {
 // adds attributes on top, so the read buffer must be comfortably larger.
 constexpr std::size_t k_read_buffer = std::size_t{256} * 1024;
 constexpr int k_receive_buffer = 4 * 1024 * 1024;
+constexpr std::size_t k_max_held = 8192;
 
 std::string errno_text(int code) {
   return std::strerror(code);
@@ -61,8 +62,11 @@ void Nfq::release() {
   }
 }
 
-Result<std::unique_ptr<Nfq>> Nfq::open(const cfg::Config& config, std::uint32_t queue_maxlen) {
+Result<std::unique_ptr<Nfq>> Nfq::open(const cfg::Config& config, std::uint32_t queue_maxlen,
+                                       Decider decider, void* user) {
   auto nfq = std::unique_ptr<Nfq>(new Nfq());
+  nfq->decider_ = decider;
+  nfq->user_ = user;
   nfq->handle_ = nfq_open();
   if (nfq->handle_ == nullptr) {
     return fail(Err::nfqueue,
@@ -149,16 +153,16 @@ void Nfq::on_packet(nfq_q_handle* queue, nfq_data* data) {
   } else {
     ++stats_.ingress_seen;
   }
-  ++stats_.accepted;
 
-  // Parse every intercepted packet. Real traffic validates the parser; in
-  // phase 2 the verdict stays ACCEPT (the engine decides from phase 3 on).
-  if (payload_length > 0) {
-    const auto parsed = pkt::parse(
-        std::span<const std::uint8_t>(payload, static_cast<std::size_t>(payload_length)));
-    if (parsed) {
-      ++stats_.parsed;
-    } else if (parsed.error().message.find("exceeds the captured buffer") != std::string::npos) {
+  if (payload_length <= 0) {
+    verdict_accept(queue, id);
+    return;
+  }
+
+  const auto parsed =
+      pkt::parse(std::span<const std::uint8_t>(payload, static_cast<std::size_t>(payload_length)));
+  if (!parsed) {
+    if (parsed.error().message.find("exceeds the captured buffer") != std::string::npos) {
       // nfqueue cannot copy a whole ~64 KiB GSO aggregate: the netlink payload
       // is a few bytes short. This affects only bulk data, never the first
       // packets we desync, so it is counted separately from malformed traffic.
@@ -174,29 +178,75 @@ void Nfq::on_packet(nfq_q_handle* queue, nfq_data* data) {
                   "cannot parse a queued packet: " + parsed.error().message);
       }
     }
-    if (trace_remaining_ > 0) {
-      --trace_remaining_;
-      const std::uint32_t skb_info = nfq_get_skbinfo(data);
-      const std::string version_text =
-          parsed ? std::string(parsed->version == pkt::IpVersion::v4 ? "v4" : "v6")
-                 : std::string("?");
-      const std::string proto_field =
-          parsed ? std::string(proto_text(parsed->protocol)) : std::string("?");
-      const std::string payload_text =
-          parsed ? str::from_u64(parsed->payload_len) : std::string("?");
-      log_trace(
-          log::Sub::pkt, log::Event::packet_trace, "queued packet",
-          {{"dir", std::string(from_egress ? "out" : "in")},
-           {"len", str::from_u64(static_cast<std::uint64_t>(payload_length))},
-           {"version", version_text},
-           {"proto", proto_field},
-           {"payload_len", payload_text},
-           {"gso", std::string((skb_info & NFQA_SKB_GSO) != 0 ? "1" : "0")},
-           {"csum_partial", std::string((skb_info & NFQA_SKB_CSUMNOTREADY) != 0 ? "1" : "0")}});
-    }
+    verdict_accept(queue, id);
+    return;
+  }
+  ++stats_.parsed;
+
+  if (trace_remaining_ > 0) {
+    --trace_remaining_;
+    const std::uint32_t skb_info = nfq_get_skbinfo(data);
+    const std::string version_text = parsed->version == pkt::IpVersion::v4 ? "v4" : "v6";
+    const std::string proto_field(proto_text(parsed->protocol));
+    log_trace(log::Sub::pkt, log::Event::packet_trace, "queued packet",
+              {{"dir", std::string(from_egress ? "out" : "in")},
+               {"len", str::from_u64(static_cast<std::uint64_t>(payload_length))},
+               {"version", version_text},
+               {"proto", proto_field},
+               {"payload_len", str::from_u64(parsed->payload_len)},
+               {"gso", std::string((skb_info & NFQA_SKB_GSO) != 0 ? "1" : "0")},
+               {"csum_partial", std::string((skb_info & NFQA_SKB_CSUMNOTREADY) != 0 ? "1" : "0")}});
   }
 
+  const Verdict verdict =
+      decider_ != nullptr ? decider_(user_, *parsed, id, from_egress) : Verdict::accept;
+
+  switch (verdict) {
+    case Verdict::accept:
+      verdict_accept(queue, id);
+      return;
+    case Verdict::drop:
+      nfq_set_verdict(queue, id, NF_DROP, 0, nullptr);
+      ++stats_.dropped;
+      return;
+    case Verdict::hold:
+      if (held_.size() >= k_max_held) {
+        if (!hold_overflow_warned_) {
+          hold_overflow_warned_ = true;
+          log_warn(log::Sub::nfq, log::Event::nfq_error,
+                   "too many held packets, accepting new ones",
+                   {{"limit", str::from_u64(k_max_held)}});
+        }
+        verdict_accept(queue, id);
+        return;
+      }
+      held_.emplace(id, queue);
+      ++stats_.held;
+      return;
+  }
+}
+
+void Nfq::verdict_accept(nfq_q_handle* queue, std::uint32_t id) {
   nfq_set_verdict(queue, id, NF_ACCEPT, 0, nullptr);
+  ++stats_.accepted;
+}
+
+Result<void> Nfq::accept(std::uint32_t id) {
+  const auto position = held_.find(id);
+  if (position == held_.end()) {
+    return fail(Err::runtime, "nfqueue: unknown held packet id " + str::from_u64(id));
+  }
+  verdict_accept(position->second, id);
+  held_.erase(position);
+  return {};
+}
+
+void Nfq::release_all() {
+  for (const auto& [id, queue] : held_) {
+    nfq_set_verdict(queue, id, NF_ACCEPT, 0, nullptr);
+    ++stats_.accepted;
+  }
+  held_.clear();
 }
 
 Result<void> Nfq::handle_readable() {

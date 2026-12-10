@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "l7/l7_tls.h"
 #include "packets/pkt.h"
 
 namespace {
@@ -109,7 +110,45 @@ std::string proto_name(kestrel::pkt::L4Proto proto) {
   return "other";
 }
 
+bool check_tls_case(const Case& test_case) {
+  const auto parsed = kestrel::pkt::parse(test_case.packet);
+  if (!parsed) {
+    std::printf("  %s: packet does not parse\n", test_case.name.c_str());
+    return false;
+  }
+  if (parsed->l4 != kestrel::pkt::L4Proto::tcp) {
+    std::printf("  %s: expected TCP\n", test_case.name.c_str());
+    return false;
+  }
+  const auto hello = kestrel::l7::parse_client_hello(parsed->payload());
+  bool ok = true;
+  for (const auto& [key, expected] : test_case.expectations) {
+    std::string actual;
+    if (key == "sni") {
+      actual = hello.sni;
+    } else if (key == "tls_status") {
+      actual =
+          hello.status == kestrel::l7::HelloStatus::ok
+              ? "ok"
+              : (hello.status == kestrel::l7::HelloStatus::need_more ? "need_more" : "malformed");
+    } else {
+      std::printf("  %s: unknown expectation '%s'\n", test_case.name.c_str(), key.c_str());
+      ok = false;
+      continue;
+    }
+    if (actual != expected) {
+      std::printf("  %s: %s expected '%s', got '%s'\n", test_case.name.c_str(), key.c_str(),
+                  expected.c_str(), actual.c_str());
+      ok = false;
+    }
+  }
+  return ok;
+}
+
 bool check_case(const Case& test_case) {
+  if (test_case.action == "tls") {
+    return check_tls_case(test_case);
+  }
   const auto parsed = kestrel::pkt::parse(test_case.packet);
   const auto error_expected = test_case.expectations.find("expect_error");
   if (error_expected != test_case.expectations.end()) {

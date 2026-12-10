@@ -93,6 +93,18 @@ def udp_datagram(
     return segment[:6] + struct.pack("!H", value) + segment[8:]
 
 
+def client_hello(server_name: str) -> bytes:
+    name = server_name.encode()
+    sni_list = b"\x00" + struct.pack("!H", len(name)) + name
+    extensions = struct.pack("!HH", 0, len(sni_list) + 2) + struct.pack("!H", len(sni_list)) + sni_list
+    body = b"\x03\x03" + b"\x5a" * 32 + b"\x00"
+    body += struct.pack("!H", 4) + b"\x13\x01\x13\x02"
+    body += b"\x01\x00"
+    body += struct.pack("!H", len(extensions)) + extensions
+    handshake = b"\x01" + struct.pack("!I", len(body))[1:] + body
+    return b"\x16\x03\x01" + struct.pack("!H", len(handshake)) + handshake
+
+
 def hexdump(data: bytes) -> str:
     return " ".join(f"{byte:02x}" for byte in data)
 
@@ -149,13 +161,23 @@ def main() -> int:
         {"version": "v4", "proto": "udp", "payload_len": str(len(dns_payload))},
     )
 
-    # 5. Malformed: total length far beyond the buffer.
+    # 5. IPv4 TCP carrying a real ClientHello; the golden runner parses L7.
+    hello = client_hello("golden.example")
+    tcp = tcp_segment(src4, dst4, 51000, 443, 2000, 1, 0x18, hello)
+    write_case(
+        "ipv4_tcp_tls_clienthello",
+        "tls",
+        ipv4_header(src4, dst4, 6, len(tcp), 64, 10) + tcp,
+        {"sni": "golden.example", "tls_status": "ok"},
+    )
+
+    # 6. Malformed: total length far beyond the buffer.
     tcp = tcp_segment(src4, dst4, 40000, 443, 1000, 0, 0x02, b"")
     broken = bytearray(ipv4_header(src4, dst4, 6, len(tcp), 64, 4) + tcp)
     broken[2:4] = struct.pack("!H", 1000)
     write_case("malformed_total_length", "parse", bytes(broken), {"expect_error": "1"})
 
-    # 6. Malformed: header length below the minimum.
+    # 7. Malformed: header length below the minimum.
     tcp = tcp_segment(src4, dst4, 40000, 443, 1000, 0, 0x02, b"")
     broken = bytearray(ipv4_header(src4, dst4, 6, len(tcp), 64, 5) + tcp)
     broken[0] = 0x42

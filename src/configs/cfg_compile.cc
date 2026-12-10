@@ -67,6 +67,21 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, path("strategies", s, ".dports") + ": port 0 is not valid");
       }
     }
+    for (std::size_t h = 0; h < strategy.hosts.size(); ++h) {
+      const std::string& host = strategy.hosts[h];
+      const std::string where = path(path("strategies", s, ".hosts"), h);
+      if (host.empty()) {
+        return fail(Err::config, where + ": must not be empty");
+      }
+      if (host.size() > 255) {
+        return fail(Err::config, where + ": longer than 255 characters");
+      }
+      for (const char symbol : host) {
+        if (symbol == ' ' || symbol == '\t') {
+          return fail(Err::config, where + ": whitespace is not allowed");
+        }
+      }
+    }
     if (strategy.steps.empty()) {
       return fail(Err::config, path("strategies", s, ".steps") + ": must not be empty");
     }

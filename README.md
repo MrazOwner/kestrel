@@ -7,10 +7,10 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
 
-**Статус:** фазы 0–2 завершены. Перехват работает в режиме pass-through (правила
-nftables + две NFQUEUE-очереди, вердикты ACCEPT), есть слой пакетов: разбор L3/L4,
-сборка пакетов с нуля, полный пересчёт контрольных сумм, flow-ключи, golden-тесты.
-Десинка ещё нет — это фазы 3–5.
+**Статус:** фазы 0–3 завершены. Перехват работает в режиме pass-through, есть слой
+пакетов (разбор/сборка/чексуммы) и L7: разбор TLS ClientHello и HTTP, реассемблинг
+ClientHello из нескольких сегментов, HOLD/replay задержанных пакетов, выбор
+стратегии по SNI/Host. Мутаций пакетов ещё нет — это фазы 4–5.
 
 ## Что уже работает
 
@@ -27,6 +27,12 @@ nftables + две NFQUEUE-очереди, вердикты ACCEPT), есть с�
   полный пересчёт IPv4/L4-чексумм после мутаций; flow-ключи и печать для логов.
 - Golden-тесты на воспроизводимых hex-фикстурах (`tools/mkfixtures.py`) и netns-проба
   GSO: подтверждено, что ядро отдаёт агрегированные супер-пакеты, парсер их держит.
+- L7: TLS record/handshake разбор, SNI и ECH, HTTP Host; bounded-реассемблинг
+  ClientHello с учётом GSO-агрегатов и ретрансмитов.
+- Engine: таблица потоков (LRU/TTL), матчинг стратегий по L7/порту/host-паттернам,
+  HOLD-очередь nfqueue с release по готовности ClientHello или таймауту 200 мс.
+- Netns-тест: ClientHello, размазанный по нескольким сегментам (MSS 400), склеивается,
+  SNI извлекается, стратегия выбирается, сервер получает все байты.
 - Netns-тесты без root: pass-through, GSO-проба, crash-cleanup (kill -9 не blackhole'ит трафик).
 - systemd-пакетинг: unit с hardening, sysusers/tmpfiles, install/uninstall.
 - CLI с субкомандами и стабильными exit codes (см. ниже).
@@ -93,10 +99,10 @@ src/log/        уровни, события, форматтеры, sink'и, rin
 src/util/       базовые примитивы: result, bytes, str, time, checksum, rand, …
 src/nfqueue/    nftables-транзакции, nfq-очереди, raw_emit, shield  (фаза 1+)
 src/packets/    L3/L4: разбор, сборка, пересчёт, flow                (фаза 2, готово)
-src/l7/         TLS/HTTP парсеры, reassembly                        (фаза 3)
+src/l7/         TLS/HTTP парсеры, reassembly                        (фаза 3, готово)
 src/split/      геометрия разрезов                                  (фаза 4)
 src/desync/     техники + fake_guard                                (фаза 4)
-src/engine/     матчинг, стратегии, план, fallback, explain         (фаза 5)
+src/engine/     потоки, матчинг, pipeline/HOLD (фаза 3), стратегии (фаза 5)
 src/nfqueue/    nfq, nftables, raw_emit, shield, stats              (фаза 1)
 src/capture/    black box, pcapng, аннотации                        (фаза 5)
 tests/          unit, golden, netns (без root), integration, fuzz, soak, bench
@@ -118,9 +124,9 @@ tools/          sizecheck, layering, blobgen, pcapdiff
 
 ## Дорожная карта
 
-Фазы 0–2 закрыты: скелет, pass-through nftables/NFQUEUE и слой пакетов с golden-тестами.
-Далее фаза 3 — L7 (TLS ClientHello), реассемблинг и per-flow состояние;
-фазы 4–8 — см. [docs/architecture.md](docs/architecture.md) §15.
+Фазы 0–3 закрыты: скелет, pass-through, пакеты и L7 с HOLD/replay.
+Далее фаза 4 — split и fake (мутации через DROP+RAW), затем фаза 5 — стратегии
+и fallback; фазы 6–8 — см. [docs/architecture.md](docs/architecture.md) §15.
 
 ## Установка под systemd
 
@@ -130,5 +136,5 @@ tools/          sizecheck, layering, blobgen, pcapdiff
 
 ## Чего пока нет
 
-Десинка (фазы 3–5: L7, split, fake), QUIC (фаза 7), автоподбора стратегий
+Десинка (фазы 4–5: split, fake, стратегии/fallback), QUIC (фаза 7), автоподбора стратегий
 (фаза 8), Windows и non-systemd init-систем (сознательно вне v1).
