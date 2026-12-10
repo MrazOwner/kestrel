@@ -299,8 +299,15 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           fake_params.badsum = fake_params.badsum || fooling == cfg::Fooling::badsum;
           fake_params.badseq = fake_params.badseq || fooling == cfg::Fooling::badseq;
           fake_params.md5sig = fake_params.md5sig || fooling == cfg::Fooling::md5sig;
+          fake_params.ipid = fake_params.ipid || fooling == cfg::Fooling::ipid;
+          fake_params.hopbyhop = fake_params.hopbyhop || fooling == cfg::Fooling::hopbyhop;
+          fake_params.hopbyhop2 = fake_params.hopbyhop2 || fooling == cfg::Fooling::hopbyhop2;
         }
-        const auto fake = desync::make_fake(*first_view, fake_params, flow.host, config_->fake_ttl);
+        fake_params.real_ch = fake_step->source == "real-ch";
+        fake_params.sni = fake_step->sni;
+        fake_params.dupsid = fake_step->dupsid;
+        const auto fake = desync::make_fake(*first_view, fake_params, flow.host, config_->fake_ttl,
+                                            flow.reasm.bytes());
         if (fake.has_value()) {
           const std::size_t copies =
               fake_step->repeats == 0 ? 1 : static_cast<std::size_t>(fake_step->repeats);

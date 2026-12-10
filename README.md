@@ -11,7 +11,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 (профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика
 (ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox); фаза 6a — IPv6-фрагментация,
 слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect; фаза 6b — техники
-`ttl`, `dup`, `seqovl` и `fakeopt:repeats`. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+`ttl`, `dup`, `seqovl` и `fakeopt:repeats`; фаза 6d — fake из реального ClientHello
+(`source=real-ch`, `sni`, `dupsid`). Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
 реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
@@ -161,6 +162,9 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 | слой | `badsum` | битая L4-чексумма |
 | слой | `badseq` | out-of-window sequence |
 | слой | `md5sig` | TCP MD5 option (kind 19) |
+| fake | `source=real-ch` | fake из перехваченного ClientHello (JA3/JA4-совместимо) |
+| fake | `sni=...` | подмена SNI в real-ch fake с пересчётом длин |
+| fake | `dupsid` | сохранить реальный SessionID |
 
 **Запланировано:** фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
 `datanoack`/`ts`/`badack`, опции fake (`delay`, `source=real-ch`, `dupsid`,

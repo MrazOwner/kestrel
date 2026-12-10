@@ -4,6 +4,32 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.12.0] - 2026-12-10
+
+### Добавлено (фаза 6d: fake из реального ClientHello)
+
+- `l7/l7_tls_build.cc`: сборка fake ClientHello из перехваченного:
+  ClientRandom всегда рандомизируется, SessionID — если не `dupsid`; SNI
+  подменяется с пересчётом Record/Handshake/Extensions/SNI-длин и жёсткой
+  проверкой границ; результат повторно валидируется парсером. ECH-расширение
+  сохраняется, при отсутствии SNI-расширения фейк не строится.
+- `fake` step: `source="blob"|"real-ch"`, `sni="host"`, `dupsid`; real-ch fake
+  получает полный reassembled ClientHello из потока; слой `real-ch` в логах.
+- Валидация: `source/sni/dupsid` только у `fake`; `sni`/`dupsid` требуют
+  `source=real-ch`; `fake_ttl`/fooling-слои работают как раньше (guard гарантирует
+  server-drop слой).
+- Новый netns-стенд `fake-real-ch`: daemon из v2-конфига собирает fake из реального
+  CH с `sni=fake.example`, AF_PACKET показывает в фейке SNI `fake.example`, сервер
+  фейк не получает, реальный поток доставляется split-сегментами.
+- Захват в тестах теперь сохраняет payload-hex; верификатор парсит ClientHello SNI.
+- Тестов 173 (+6), ctest 11 наборов.
+
+### Изменено
+
+- `docs/flags.txt`: `fakeopt:source`, `fakeopt:dupsid`, `fakeopt:sni` → done;
+  осталось 17 planned.
+- ADR-7: ограничение real-ch снято (реализовано), текст обновлён.
+
 ## [0.11.0] - 2026-12-10
 
 ### Добавлено (фаза 6c: конфиг v2, ADR-7)

@@ -41,9 +41,10 @@ fool:hopbyhop2|done|6|—|два IPv6 extension-заголовка (hop-by-hop +
 # --- опции построения fake (появятся вместе с параметрами шага) --------------
 fakeopt:repeats|done|6|repeats=N|повторить fake N раз|src/engine/engine_pipeline.cc
 fakeopt:delay|planned|6|us=N|задержка перед реальными байтами|src/engine/engine_steps.cc
-fakeopt:source|planned|6|blob,real-ch|фейк из шаблона или из настоящего ClientHello|src/l7/l7_tls_build.cc
-fakeopt:dupsid|planned|6|—|подставить session id реального CH|src/l7/l7_tls_build.cc
+fakeopt:source|done|6|blob,real-ch|фейк из шаблона или из реального ClientHello (JA3/JA4-совместимо)|src/l7/l7_tls_build.cc
+fakeopt:dupsid|done|6|—|сохранить реальный SessionID (по умолчанию рандомизируется)|src/l7/l7_tls_build.cc
 fakeopt:padencap|planned|6|bytes|padding внутри ECH/CH|src/l7/l7_tls_build.cc
+fakeopt:sni|done|6|sni=host|подмена SNI в fake, собранном из реального CH|src/l7/l7_tls_build.cc
 fakeopt:tcp-flags|planned|6|set=..., unset=...|явные TCP-флаги на fake|src/desync/desync_flags.cc
 fakeopt:fakedsplit-pattern|planned|6|hex|payload-паттерн для fakedsplit|src/desync/desync_blob.cc
 

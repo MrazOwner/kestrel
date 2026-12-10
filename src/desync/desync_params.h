@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 namespace kestrel::desync {
 
@@ -14,6 +15,10 @@ struct FakeParams {
   bool ipid{false};
   bool hopbyhop{false};
   bool hopbyhop2{false};
+  // Fake payload source: template blob or the captured real ClientHello.
+  bool real_ch{false};
+  std::string sni;     // server_name value for the real-ch fake
+  bool dupsid{false};  // keep the real SessionID
 };
 
 }  // namespace kestrel::desync

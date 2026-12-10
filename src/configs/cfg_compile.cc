@@ -155,9 +155,9 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config,
                     where + ".source: expected blob|real-ch, got '" + step.source + "'");
       }
-      if (step.source == "real-ch") {
-        return fail(Err::config,
-                    where + ".source=real-ch is not implemented yet (stage 2 of the config work)");
+      if ((step.source == "real-ch" || step.dupsid || !step.sni.empty()) &&
+          step.kind != StepKind::fake) {
+        return fail(Err::config, where + ".source/sni/dupsid: only used by 'fake'");
       }
       if (!step.sni.empty() && step.source != "real-ch") {
         return fail(Err::config, where + ".sni: requires source=real-ch");

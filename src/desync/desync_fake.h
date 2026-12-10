@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +28,7 @@ struct ApprovedFake {
 // gate that guarantees a server-drop layer exists.
 [[nodiscard]] Result<ApprovedFake> build_fake(const pkt::PktView& original,
                                               const FakeParams& params, std::string_view sni,
-                                              std::uint8_t default_ttl);
+                                              std::uint8_t default_ttl,
+                                              std::span<const std::uint8_t> real_ch = {});
 
 }  // namespace kestrel::desync

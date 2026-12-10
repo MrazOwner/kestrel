@@ -97,7 +97,8 @@ ADR не нужен на багфиксы, рефакторинг без сме�
 **Следствия.** Меняется контракт (ломающее изменение, обосновано ADR); `config
 check|print|default` печатают v2 и `dump_text` обратим парсером
 (`load(print(load(x))) == load(x)`); golden-фикстуры — `tests/fixtures/config/`;
-`fakeopt:source=real-ch`, `sni`, `dupsid` принимаются синтаксисом, но валидация
-временно отклоняет `real-ch` до реализации этапа 2 (с явным сообщением).
+`fakeopt:source=real-ch`, `sni`, `dupsid` реализованы в фазе 6d: fake собирается
+из реального ClientHello с рандомизацией ClientRandom/SessionID и подменой SNI
+(`l7/l7_tls_build.cc`); при отсутствии SNI-расширения фейк не строится.
 `reload` по SIGHUP перечитывает конфиг и список-файлы (реализуется вместе с ctl
 в следующем шаге).

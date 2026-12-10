@@ -10,8 +10,9 @@
 namespace kestrel::desync {
 
 Result<ApprovedFake> make_fake(const pkt::PktView& original, const FakeParams& params,
-                               std::string_view sni, std::uint8_t default_ttl) {
-  auto fake = build_fake(original, params, sni, default_ttl);
+                               std::string_view sni, std::uint8_t default_ttl,
+                               std::span<const std::uint8_t> real_ch) {
+  auto fake = build_fake(original, params, sni, default_ttl, real_ch);
   if (!fake) {
     return fake;
   }

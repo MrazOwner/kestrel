@@ -74,7 +74,8 @@ def main() -> int:
                 "ttl": frame[offset + 8],
                 "flags": frame[tcp + 13],
                 "payload_len": len(payload),
-                "tls": payload[:3] == b"\x16\x03\x01",
+                "tls": payload[:3].startswith(b"\x16\x03"),
+                "payload_hex": payload[:256].hex(),
                 "checksum_ok": tcp_checksum_ok(frame, offset, ihl, total),
             }
         )

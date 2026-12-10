@@ -13,6 +13,7 @@
 #include "desync/desync_md5.h"
 #include "desync/desync_seq.h"
 #include "desync/desync_ttl.h"
+#include "l7/l7_tls_build.h"
 #include "packets/pkt_build.h"
 #include "packets/pkt_ipv4.h"
 #include "packets/pkt_ipv6.h"
@@ -34,7 +35,8 @@ void append_layer(std::string& layers, std::string_view layer) {
 }  // namespace
 
 Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& params,
-                                std::string_view sni, std::uint8_t default_ttl) {
+                                std::string_view sni, std::uint8_t default_ttl,
+                                std::span<const std::uint8_t> real_ch) {
   if (original.l4 != pkt::L4Proto::tcp) {
     return fail(Err::runtime, "fake: original packet is not TCP");
   }
@@ -84,9 +86,22 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     append_layer(layers, "md5sig");
   }
 
-  const std::string fake_sni = sni.empty() ? std::string("www.example.com") : std::string(sni);
-  const std::vector<std::uint8_t> blob = tls_client_hello(fake_sni);
-  spec.payload = blob;
+  std::vector<std::uint8_t> payload;
+  if (params.real_ch) {
+    if (real_ch.empty()) {
+      return fail(Err::runtime, "fake: source=real-ch needs the captured ClientHello");
+    }
+    const auto built = l7::build_fake_client_hello(real_ch, params.sni, params.dupsid);
+    if (!built) {
+      return std::unexpected(built.error());
+    }
+    payload = *built;
+    append_layer(layers, "real-ch");
+  } else {
+    const std::string fake_sni = sni.empty() ? std::string("www.example.com") : std::string(sni);
+    payload = tls_client_hello(fake_sni);
+  }
+  spec.payload = payload;
 
   auto packet = pkt::build_tcp(spec);
   if (!packet) {
@@ -108,7 +123,7 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
   ApprovedFake approved;
   approved.bytes = std::move(*packet);
   approved.seq = spec.seq;
-  approved.payload_len = blob.size();
+  approved.payload_len = payload.size();
   approved.ttl = spec.ttl;
   approved.layers = std::move(layers);
   return approved;

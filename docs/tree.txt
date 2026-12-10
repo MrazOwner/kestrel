@@ -113,6 +113,8 @@ src/l7/l7_reasm.cc|done||
 src/l7/l7_reasm.h|done||
 src/l7/l7_tls.cc|done||
 src/l7/l7_tls.h|done||
+src/l7/l7_tls_build.cc|done||
+src/l7/l7_tls_build.h|done||
 src/l7/l7_tls_ch.cc|done||
 src/l7/l7_tls_ch.h|done||
 src/log/log.cc|done||
@@ -183,8 +185,6 @@ src/desync/desync_window.cc|planned|5|
 src/desync/desync_window.h|planned|5|
 src/desync/desync_fooling.cc|planned|5|DPI class -> fooling set
 src/desync/desync_fooling.h|planned|5|
-src/l7/l7_tls_build.cc|planned|5|fake from a real ClientHello
-src/l7/l7_tls_build.h|planned|5|
 src/l7/l7_tls_rec.cc|planned|5|tlsrec technique
 src/l7/l7_tls_rec.h|planned|5|
 src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink

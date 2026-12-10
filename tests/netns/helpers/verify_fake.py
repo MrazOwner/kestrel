@@ -15,8 +15,48 @@ def load_json(path: pathlib.Path) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def parse_client_hello_sni(payload: bytes) -> str | None:
+    """Minimal TLS ClientHello parser: returns the SNI or None."""
+    if len(payload) < 9 or payload[0] != 0x16:
+        return None
+    record_len = int.from_bytes(payload[3:5], "big")
+    if len(payload) < 5 + record_len or payload[5] != 1:
+        return None
+    body = payload[9 : 5 + record_len]
+    if len(body) < 2 + 32 + 1:
+        return None
+    offset = 2 + 32
+    session_len = body[offset]
+    offset += 1 + session_len
+    if offset + 2 > len(body):
+        return None
+    cipher_len = int.from_bytes(body[offset : offset + 2], "big")
+    offset += 2 + cipher_len
+    if offset + 1 > len(body):
+        return None
+    offset += 1 + body[offset]
+    if offset + 2 > len(body):
+        return None
+    extensions_len = int.from_bytes(body[offset : offset + 2], "big")
+    offset += 2
+    end = min(offset + extensions_len, len(body))
+    while offset + 4 <= end:
+        ext_type = int.from_bytes(body[offset : offset + 2], "big")
+        ext_len = int.from_bytes(body[offset + 2 : offset + 4], "big")
+        offset += 4
+        if offset + ext_len > end:
+            return None
+        if ext_type == 0 and ext_len >= 5:
+            name_len = int.from_bytes(body[offset + 3 : offset + 5], "big")
+            name = body[offset + 5 : offset + 5 + name_len]
+            return name.decode("ascii", "replace")
+        offset += ext_len
+    return None
+
+
 def main() -> int:
     work = pathlib.Path(sys.argv[1])
+    expected_fake_sni = sys.argv[2] if len(sys.argv) > 2 else None
     errors: list[str] = []
 
     client_capture = load_json(work / "client-capture.json")
@@ -39,6 +79,20 @@ def main() -> int:
     if split_segments and min(record["ttl"] for record in split_segments) <= 1:
         errors.append("real split segments must keep the original TTL")
 
+    log = (work / "daemon.log").read_text(encoding="utf-8")
+    log_preview = log
+    if expected_fake_sni is not None:
+        fake_snis = [
+            parse_client_hello_sni(bytes.fromhex(record["payload_hex"]))
+            for record in fake_records
+        ]
+        if expected_fake_sni not in fake_snis:
+            errors.append(
+                f"fake ClientHello SNI is {fake_snis}, expected '{expected_fake_sni}'"
+            )
+        if "real-ch" not in log_preview:
+            errors.append("daemon log has no real-ch fake layer")
+
     leaked = [record for record in server_capture if record["tls"] and not record["checksum_ok"]]
     if leaked:
         errors.append(f"fake reached the server side: {len(leaked)} broken-checksum packets")
@@ -53,7 +107,6 @@ def main() -> int:
     if split_bytes != len(sent) // 2:
         errors.append(f"split segments cover {split_bytes} bytes, hello is {len(sent) // 2}")
 
-    log = (work / "daemon.log").read_text(encoding="utf-8")
     for needle in (
         "fakes_armed=1",
         "fake_leaks=0",
