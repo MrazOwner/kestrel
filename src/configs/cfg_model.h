@@ -26,7 +26,8 @@ enum class StepKind : std::uint8_t {
   disorder = 2,
   ttl = 3,
   drop = 4,
-  accept = 5
+  accept = 5,
+  ipfrag = 6,
 };
 
 struct Step {

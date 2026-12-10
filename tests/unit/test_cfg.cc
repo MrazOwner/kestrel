@@ -116,7 +116,21 @@ TEST(cfg_dump_json_has_schema_version) {
 TEST(cfg_schema_json_mentions_fields) {
   const std::string schema = kestrel::cfg::schema_json();
   CHECK(schema.find("\"table\"") != std::string::npos);
-  CHECK(schema.find("\"split|fake|disorder|ttl|drop|accept\"") != std::string::npos);
+  CHECK(schema.find("\"split|fake|disorder|ttl|drop|accept|ipfrag\"") != std::string::npos);
+}
+
+TEST(cfg_accepts_ipfrag_step_and_requires_position) {
+  auto config = default_config();
+  kestrel::cfg::Step ipfrag;
+  ipfrag.kind = kestrel::cfg::StepKind::ipfrag;
+  ipfrag.at = "sni+0";
+  config.strategies[0].steps = {ipfrag};
+  CHECK(kestrel::cfg::compile(config).has_value());
+
+  config.strategies[0].steps[0].at.clear();
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(!compiled.has_value());
+  CHECK(compiled.error().message.find(".at") != std::string::npos);
 }
 
 TEST(cfg_cli_overrides_are_applied) {

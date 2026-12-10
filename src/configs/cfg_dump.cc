@@ -188,7 +188,7 @@ std::string schema_json() {
     "steps": "array of step objects, non-empty; drop/accept may only be the last step"
   },
   "step_fields": {
-    "do": "split|fake|disorder|ttl|drop|accept",
+    "do": "split|fake|disorder|ttl|drop|accept|ipfrag",
     "at": "position specifier, required for split and disorder",
     "fake_ttl": "u8, 1..32",
     "fool": "array of ttl|badsum|badseq|md5sig"

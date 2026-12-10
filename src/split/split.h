@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -14,7 +13,13 @@ namespace kestrel::split {
 
 enum class Order : std::uint8_t { forward = 0, disorder = 1 };
 
-[[nodiscard]] std::string_view to_string(Order order);
+// Structural techniques supported by this module. A strategy step maps to one
+// of these; the actual packet construction lives in the matching source file.
+enum class Technique : std::uint8_t {
+  tcp_split = 0,
+  tcp_disorder = 1,
+  ip_fragments = 2,
+};
 
 struct Emission {
   std::vector<std::uint8_t> bytes;
@@ -27,6 +32,15 @@ struct Plan {
   std::size_t payload_len{0};
 };
 
+// One payload slice of a replacement stream.
+struct Chunk {
+  std::size_t offset{0};
+  std::size_t length{0};
+};
+
+[[nodiscard]] std::string_view to_string(Order order);
+[[nodiscard]] std::string_view to_string(Technique technique);
+
 // Resolves a position spec relative to the TCP payload:
 //   abs:N | sni | host | sni+N | sni-N | host+N | host-N
 // `sni_offset` is the SNI offset inside the payload (nullopt when the ClientHello
@@ -35,11 +49,24 @@ struct Plan {
                                                           std::optional<std::size_t> sni_offset,
                                                           std::size_t payload_len);
 
-// Builds replacement packets for one outgoing TCP data packet. The caller must
+// Concatenates chunk lists in the requested wire order (disorder sends the
+// second part first).
+[[nodiscard]] std::vector<Chunk> order_chunks(const std::vector<Chunk>& first,
+                                              const std::vector<Chunk>& second, Order order);
+
+// Builds replacement TCP segments for one outgoing data packet. The caller must
 // DROP the original: emissions cover the same bytes in the same sequence space.
-// Payload parts larger than `max_segment` are chunked so no raw packet exceeds a
-// typical MTU (the engine sends each emission as-is).
+// Parts larger than `max_segment` are chunked so no raw packet exceeds the MTU.
 [[nodiscard]] Result<Plan> plan_tcp_split(const pkt::PktView& view, std::size_t split_offset,
                                           Order order, std::size_t max_segment = 1400);
+
+// Builds two IPv4 fragments covering the original packet. The split point is
+// aligned down to an 8-byte boundary; IPv6 fragmentation is a separate phase.
+[[nodiscard]] Result<Plan> plan_ip_fragments(const pkt::PktView& view, std::size_t split_offset,
+                                             Order order);
+
+// Dispatches to the technique-specific builder.
+[[nodiscard]] Result<Plan> plan(const pkt::PktView& view, Technique technique,
+                                std::size_t split_offset, Order order);
 
 }  // namespace kestrel::split

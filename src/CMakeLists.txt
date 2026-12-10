@@ -15,7 +15,7 @@ add_library(
   configs/cfg_cli.cc
   configs/cfg_dump.cc
   configs/cfg_compile.cc
-  packets/pkt.cc
+  packets/pkt_parse.cc
   packets/pkt_ipv4.cc
   packets/pkt_ipv6.cc
   packets/pkt_tcp.cc
@@ -25,9 +25,20 @@ add_library(
   packets/pkt_rewrite.cc
   l7/l7.cc
   l7/l7_tls.cc
+  l7/l7_tls_ch.cc
+  l7/l7_http.cc
   l7/l7_reasm.cc
   split/split.cc
+  split/split_offsets.cc
+  split/split_tcp.cc
+  split/split_disorder.cc
+  split/split_ip.cc
   desync/desync_blob.cc
+  desync/desync_ttl.cc
+  desync/desync_seq.cc
+  desync/desync_checksum.cc
+  desync/desync_md5.cc
+  desync/desync_fake.cc
   desync/fake_guard.cc
   engine/engine_flow.cc
   engine/engine_match.cc
@@ -37,7 +48,9 @@ add_library(
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
   nfqueue/nfq.cc
-  nfqueue/queue_stats.cc
+  nfqueue/nfq_loop.cc
+  nfqueue/nfq_verdict.cc
+  nfqueue/nfq_queue_stats.cc
   nfqueue/raw_emit.cc
   app/caps.cc
   app/signals.cc

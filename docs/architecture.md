@@ -151,6 +151,8 @@ source и умрёт. В postrouting мы видим уже NAT-нутый 5-tup
 
 ### 6.3. Что ядро делает само, а что обязан я
 
+- **ipfrag (фаза 4c):** IPv4-фрагментация реализована (`split_ip`), граница кратна
+  8 байтам; IPv6-фрагментация — фаза 6.
 - **GSO (проверено стендом, фаза 2):** без `NFQA_CFG_F_GSO` ядро на этом тракте отдаёт
   **агрегированные супер-пакеты** (наблюдались 32 КБ и 47 КБ с одним skb/id), а не
   MSS-сегменты. Значит «1 пакет = 1 план» неверно, дедуп фейков и state — по flow.
@@ -267,8 +269,9 @@ IP/host**: агрессивные повторы провоцируют бан I
   Неизвестный ключ — WARN, неизвестное значение enum — ERR.
 - Golden-конфиги (`tests/fixtures/config/`) + property `load(print(load(x))) == load(x)`.
 - `kestrel config check|print|default|schema --json` — генерируется из модели.
-- Стратегия — данные, закрытый словарь `do={split,fake,disorder,ttl,seqovl,dup,drop,accept}`;
-  новая техника = новое значение, не новый формат.
+- Стратегия — данные, закрытый словарь `do={split,disorder,ipfrag,fake,ttl,drop,accept}`;
+  новая техника = новое значение, не новый формат. `fake_ttl = 0` у шага означает
+  «наследовать глобальный `fake_ttl`» (диапазон 1..32).
 
 ---
 
@@ -320,95 +323,38 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 
 ## 13. Структура файлов
 
-```
-kestrel/
-├── CMakeLists.txt · CMakePresets.json · .clang-format · .clang-tidy · .editorconfig · .gitignore
-├── README.md · CHANGELOG.md
-├── docs/
-│   ├── architecture.md          # этот файл
-│   ├── strategy.md              # формат профилей и семантика шагов
-│   ├── config.md                # генерируется из схемы
-│   ├── reasoning.md             # reason codes → что делать
-│   ├── log-events.md            # каталог событий
-│   ├── troubleshooting.md       # status → explain → capture → dump
-│   ├── testing.md · systemd.md
-│   └── decisions/               # ADR-0001… (каждое изменение контракта)
-├── packaging/
-│   ├── systemd/kestrel.service
-│   ├── sysusers/kestrel.conf · tmpfiles/kestrel.conf
-│   ├── install.sh · uninstall.sh
-├── scripts/
-│   ├── build.sh · check.sh · ci.sh · fmt.sh · hooks-install.sh · run.sh
-│   ├── fuzz.sh · soak.sh · bench.sh · netns.sh
-├── tools/
-│   ├── blobgen.py · sizecheck.py · layering.py · pcapdiff.py
-├── src/
-│   ├── main.cc                  # ≤80 строк: dispatch
-│   ├── app/
-│   │   ├── app.cc/.h · lifecycle.cc/.h · signals.cc/.h · ctl.cc/.h · ctl_proto.h
-│   │   ├── cli_dispatch.cc/.h · cli_global.cc/.h · cmd_run.cc · cmd_status.cc · cmd_trace.cc
-│   │   ├── cmd_capture.cc · cmd_dump.cc · cmd_explain.cc · cmd_replay.cc · cmd_selftest.cc
-│   │   ├── cmd_doctor.cc · cmd_config.cc · cmd_version.cc · cmd_cleanup.cc
-│   │   ├── reload.cc/.h · netmon.cc/.h · caps.cc/.h · state_lock.cc/.h · sdnotify.cc/.h
-│   ├── log/
-│   │   ├── log.cc/.h · log_bootstrap.cc/.h · log_level.h · log_event.h · log_schema.h
-│   │   ├── log_sink.cc/.h · log_fmt.cc/.h · log_ring.cc/.h · log_ratelimit.cc/.h
-│   ├── util/
-│   │   ├── result.h · buf.cc/.h · bytes.cc/.h · checksum.cc/.h · time.cc/.h
-│   │   ├── hash.cc/.h · rand.cc/.h · netaddr.cc/.h · str.cc/.h
-│   ├── packets/
-│   │   ├── pkt.h · pkt_parse.cc/.h · pkt_ipv4.cc/.h · pkt_ipv6.cc/.h
-│   │   ├── pkt_tcp.cc/.h · pkt_udp.cc/.h · pkt_flow.cc/.h
-│   │   ├── pkt_build.cc/.h · pkt_rewrite.cc/.h     # сборка и полный пересчёт после мутаций
-│   ├── l7/
-│   │   ├── l7.h · l7.cc/.h · l7_tls.cc/.h · l7_tls_ch.cc/.h · l7_tls_build.cc/.h
-│   │   ├── l7_tls_rec.cc/.h · l7_tls_ech.cc/.h · l7_http.cc/.h · l7_reasm.cc/.h
-│   ├── split/
-│   │   ├── split.h · split.cc/.h · split_tcp.cc/.h · split_ip.cc/.h
-│   │   ├── split_disorder.cc/.h · split_offsets.cc/.h
-│   ├── desync/
-│   │   ├── desync.h · desync.cc/.h · desync_params.h · desync_fooling.cc/.h
-│   │   ├── desync_fake.cc/.h · desync_ttl.cc/.h · desync_seq.cc/.h · desync_seqovl.cc/.h
-│   │   ├── desync_flags.cc/.h · desync_checksum.cc/.h · desync_md5.cc/.h
-│   │   ├── desync_ipopt.cc/.h · desync_window.cc/.h · desync_dup.cc/.h
-│   │   ├── desync_blob.cc/.h · fake_guard.cc/.h
-│   │   └── blobs/               # .bin данные; blobs_gen.cc генерируется при сборке
-│   ├── crypto/                  # (ф.7)
-│   │   ├── sha256.cc/.h · hkdf.cc/.h · aes_gcm.cc/.h
-│   ├── quic/                    # (ф.7)
-│   │   ├── quic.cc/.h · quic_cid.cc/.h · quic_tls.cc/.h
-│   │   ├── quic_crypto.cc/.h · quic_fake.cc/.h · quic_split.cc/.h
-│   ├── engine/
-│   │   ├── engine.cc/.h · engine_flow.cc/.h · engine_match.cc/.h · engine_strategy.cc/.h
-│   │   ├── engine_steps.cc/.h · engine_plan.cc/.h · engine_decision.h
-│   │   ├── engine_pipeline.cc/.h · engine_inbound.cc/.h · engine_fallback.cc/.h
-│   │   ├── engine_watch.cc/.h · engine_explain.cc/.h · engine_stats.cc/.h · reason.h
-│   ├── nfqueue/
-│   │   ├── nfq.cc/.h · nfq_loop.cc/.h · nfq_verdict.cc/.h · nfq_queue_stats.cc/.h
-│   │   ├── nft.cc/.h · nft_rules.cc/.h · shield.cc/.h · raw_emit.cc/.h · ctview.cc/.h
-│   ├── capture/
-│   │   ├── capture.cc/.h · capture_ring.cc/.h · capture_pcapng.cc/.h
-│   │   ├── capture_policy.cc/.h · capture_annotate.cc/.h
-│   └── configs/
-│       ├── cfg_model.h · cfg_compile.cc/.h · cfg_layers.cc/.h · cfg_defaults.cc/.h
-│       ├── cfg_cli.cc/.h · cfg_dump.cc/.h · cfg_schema.cc/.h
-│       └── cfg_toml.cc/.h       # (v1.1)
-└── tests/
-    ├── unit/                    # по файлу на подсистему, без root
-    ├── golden/                  # pcap → ожидаемые decisions; config golden
-    ├── fixtures/                # pcap/config/dn
-    ├── netns/                   # lib.sh + passthrough, fake-not-delivered, crash-cleanup,
-    │                            #   rules-drift, nat-router, tso-mtu, queue-overflow,
-    │                            #   mark-routing, link-change, shield-rst, split
-    ├── integration/cli/         # --help, exit codes, config check
-    ├── soak/ · bench/
-    └── fuzz/                    # pkt, l7, cfg, plan
-```
+Каноническое дерево со статусами — **[docs/tree.txt](../docs/tree.txt)** (единственный
+источник правды). `tools/treecheck.py` в `scripts/check.sh` падает, если:
 
-Порядок зависимостей проверяется CI: `util → packets → l7 → split/desync → engine →
-nfqueue → app`; `capture`/`log` — сбоку, intake только через явные вызовы.
+- в `src/` появился файл, которого нет в дереве;
+- файл со статусом `done` отсутствует;
+- файл со статусом `planned`/`merged` уже существует (значит статус устарел).
 
----
+**Правило:** изменение дерева (добавили/убрали/слили файл) = правка `docs/tree.txt` +
+обновление этого раздела + запись в CHANGELOG **в том же коммите**. Тихий дрейф запрещён.
+
+| Каталог | Статус |
+|---|---|
+| `src/util`, `packets`, `l7`, `split`, `desync`, `engine`, `nfqueue`, `configs`, `app`, `log` | done (фазы 0–4) |
+| `src/capture` | planned, фаза 5 |
+| `src/crypto`, `src/quic` | planned, фаза 7 |
+| `tests/`, `tools/`, `docs/`, `packaging/` | актуально |
+
+### 13.1. Отклонения от первоначального плана (осознанные)
+
+| План | Факт | Причина |
+|---|---|---|
+| `nfqueue/shield.*` | `engine/engine_shield.*` | engine не может включать nfqueue (правило слоёв); матчинг RST/ICMP — чистая логика |
+| `engine/engine.cc`, `app/lifecycle.cc` | жизненный цикл в `app/daemon.cc` | единственный потребитель, прослойка без пользы |
+| `engine/engine_inbound.*` | pipeline + `engine_shield` | входящие обрабатываются там же, где принимаются решения |
+| `l7/l7_tls_ech.*` | внутри `l7_tls_ch` | ECH — флаг расширения, отдельный файл не нужен |
+| `configs/cfg_schema.*` | `schema_json` в `cfg_dump` | статическое описание без состояния |
+| `desync/desync.cc` (реестр) | `engine_steps` диспатчит `split::Technique` | реестр без состояния — это switch, дублирование |
+| `desync/blobs/` (бинарные блобы) | генератор TLS-блоба в `desync_blob` | один шаблон; `blobgen` вернём при добавлении снятых блобов |
+| `nfqueue/nfq_loop`, `nfq_verdict` | выделены в отдельные файлы | приведено к плану в фазе 4c |
+| `split/*` | `split.h/cc`, `split_offsets`, `split_tcp`, `split_ip`, `split_disorder` | приведено к плану; `ipfrag` добавлен как `StepKind` |
+
+Всё остальное из плана либо реализовано, либо помечено `planned` с фазой в `docs/tree.txt`.
 
 ## 14. Тесты
 

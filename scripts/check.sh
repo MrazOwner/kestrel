@@ -25,6 +25,9 @@ python3 tools/sizecheck.py .
 step "layer check"
 python3 tools/layering.py .
 
+step "tree check (docs/tree.txt vs src/)"
+python3 tools/treecheck.py .
+
 step "tests (ctest, preset: debug)"
 ctest --test-dir build/debug --output-on-failure --no-tests=error
 

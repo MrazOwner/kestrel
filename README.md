@@ -7,7 +7,7 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
 
-**Статус:** фаза 4 завершена. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+**Статус:** фазы 0–4 завершены, дерево приведено к плану (фаза 4c). Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
 реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
@@ -49,6 +49,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
   на время ожидания; **детектор утечки** по ACK, покрывающему fake-seq.
 - nftables: raw-output цепочка с `notrack` для своих пакетов — коннетрак не
   загрязняется фейками с тем же 5-tuple.
+- `split_ip`: IPv4-фрагментация (`ipfrag`) как шаг стратегии (`StepKind::ipfrag`),
+  IPv6-фрагментация — фаза 6.
 - **Главный netns-стенд `fake-not-delivered`**: три namespace (client — router — server),
   захват на обеих сторонах. Фейк с TTL=1 виден до роутера и не виден серверу;
   split-сегменты доходят, сервер получает ClientHello целиком.
@@ -99,6 +101,9 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 | `kestrel config schema [--json]` | описание схемы конфига |
 | `kestrel doctor [--json]` | проверка capabilities, netns, nftables, nfqueue, буферов |
 | `kestrel selftest` | проверить конфиг и распарсить ruleset без изменений в ядре |
+
+Дерево файлов и статусы (done/planned/merged) — [docs/tree.txt](docs/tree.txt);
+его сверяет `tools/treecheck.py` в `scripts/check.sh`.
 | `kestrel version` | версия, git-хеш, тип сборки, `schema_version` |
 | `kestrel help [command]` | помощь |
 

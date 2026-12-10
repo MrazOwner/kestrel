@@ -4,6 +4,33 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.6.0] - 2026-12-10
+
+### Изменено (приведение дерева к архитектуре, поведение не менялось)
+
+- `split/` разделён по концептам, как в плане: `split.h` (контракт), `split.cc`
+  (диспатч), `split_offsets.cc` (позиции), `split_tcp.cc` (сегментация),
+  `split_disorder.cc` (порядок), `split_ip.cc` (IPv4-фрагментация).
+- Добавлена техника `ipfrag` (`StepKind::ipfrag`): две IPv4-фрагменты с корректными
+  offset/MF/чексуммами; IPv6-фрагментация — фаза 6.
+- `desync/` разделён: `desync_params.h`, `desync_fake.cc` (сборка), `desync_ttl.cc`,
+  `desync_seq.cc`, `desync_checksum.cc`, `desync_md5.cc`; `fake_guard` остался
+  единственными воротами и оркестрирует техники.
+- `l7/`: HTTP-парсер вынесен в `l7_http.cc`, тело ClientHello — в `l7_tls_ch.cc`.
+- `packets/pkt.cc` → `packets/pkt_parse.cc`; `nfqueue/nfq_loop.cc` и
+  `nfqueue/nfq_verdict.cc` выделены из `nfq.cc`; `queue_stats` →
+  `nfq_queue_stats`.
+- `nfqueue/shield` официально переехал в `engine/engine_shield` (правило слоёв).
+
+### Добавлено
+
+- `docs/tree.txt` — каноническое дерево `src/` со статусами `done|planned|merged`
+  и фазами.
+- `tools/treecheck.py` + гейт в `scripts/check.sh`: в `src/` не может появиться файл
+  вне дерева; `done` обязан существовать; `planned/merged` не должен существовать.
+- Правило процесса в `docs/architecture.md` §13: изменение дерева = правка
+  `docs/tree.txt` + раздела архитектуры + CHANGELOG в том же коммите.
+
 ## [0.5.0] - 2026-12-10
 
 ### Добавлено

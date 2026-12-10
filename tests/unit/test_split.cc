@@ -232,3 +232,70 @@ TEST(split_plan_preserves_ipv6_addresses) {
     CHECK_EQ(parsed->payload_len, emission.bytes.size() - 40u - 20u);
   }
 }
+
+TEST(split_ip_fragments_cover_the_original_packet) {
+  auto spec = tcp_spec(100);
+  const std::vector<std::uint8_t> payload = pattern(100);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  const auto plan = kestrel::split::plan_ip_fragments(*view, 32, kestrel::split::Order::forward);
+  CHECK(plan.has_value());
+  CHECK_EQ(plan->emissions.size(), 2u);
+
+  // First fragment: MF set, offset 0. Second: offset = first length / 8.
+  const auto first = kestrel::pkt::parse(plan->emissions[0].bytes);
+  const auto second = kestrel::pkt::parse(plan->emissions[1].bytes);
+  CHECK(first.has_value());
+  CHECK(second.has_value());
+  CHECK(first->fragmented);
+  CHECK(second->fragmented);
+  CHECK_EQ(first->l3_len, plan->emissions[0].bytes.size());
+  CHECK_EQ(second->l3_len, plan->emissions[1].bytes.size());
+
+  // Concatenating the fragment IP payloads restores the original IP payload.
+  std::vector<std::uint8_t> reassembled;
+  reassembled.insert(reassembled.end(), plan->emissions[0].bytes.begin() + 20,
+                     plan->emissions[0].bytes.end());
+  reassembled.insert(reassembled.end(), plan->emissions[1].bytes.begin() + 20,
+                     plan->emissions[1].bytes.end());
+  const std::vector<std::uint8_t> original_payload(packet->begin() + 20, packet->end());
+  CHECK(reassembled == original_payload);
+}
+
+TEST(split_ip_fragments_disorder_reverses_order) {
+  auto spec = tcp_spec(60);
+  const std::vector<std::uint8_t> payload = pattern(60);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  const auto forward = kestrel::split::plan_ip_fragments(*view, 24, kestrel::split::Order::forward);
+  const auto disorder =
+      kestrel::split::plan_ip_fragments(*view, 24, kestrel::split::Order::disorder);
+  CHECK(forward.has_value());
+  CHECK(disorder.has_value());
+  CHECK_EQ(forward->emissions.size(), 2u);
+  CHECK_EQ(disorder->emissions.size(), 2u);
+  CHECK(forward->emissions[0].bytes == disorder->emissions[1].bytes);
+  CHECK(forward->emissions[1].bytes == disorder->emissions[0].bytes);
+}
+
+TEST(split_ip_fragments_rejects_ipv6) {
+  auto spec = tcp_spec(40);
+  spec.version = kestrel::pkt::IpVersion::v6;
+  spec.src = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+  spec.dst = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+  const std::vector<std::uint8_t> payload = pattern(40);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  CHECK(!kestrel::split::plan_ip_fragments(*view, 16, kestrel::split::Order::forward).has_value());
+}

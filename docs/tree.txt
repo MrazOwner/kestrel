@@ -1,0 +1,215 @@
+# Canonical target tree for src/ with implementation status.
+# Format: path|status|phase|note
+#   done    - file must exist (checked by tools/treecheck.py)
+#   planned - file is expected in the given phase; must NOT exist yet
+#   merged  - planned file was folded into another one (see note)
+# Any src/*.cc|*.h file not listed here fails the tree check.
+
+src/app/app.cc|done||
+src/app/app.h|done||
+src/app/caps.cc|done||
+src/app/caps.h|done||
+src/app/cli_dispatch.cc|done||
+src/app/cli_dispatch.h|done||
+src/app/cli_global.cc|done||
+src/app/cli_global.h|done||
+src/app/cmd_config.cc|done||
+src/app/cmd_doctor.cc|done||
+src/app/cmd_run.cc|done||
+src/app/cmd_selftest.cc|done||
+src/app/cmd_version.cc|done||
+src/app/commands.h|done||
+src/app/daemon.cc|done||
+src/app/daemon.h|done||
+src/app/doctor.cc|done||
+src/app/doctor.h|done||
+src/app/sdnotify.cc|done||
+src/app/sdnotify.h|done||
+src/app/selftest.cc|done||
+src/app/selftest.h|done||
+src/app/signals.cc|done||
+src/app/signals.h|done||
+src/configs/cfg_cli.cc|done||
+src/configs/cfg_cli.h|done||
+src/configs/cfg_compile.cc|done||
+src/configs/cfg_compile.h|done||
+src/configs/cfg_defaults.cc|done||
+src/configs/cfg_defaults.h|done||
+src/configs/cfg_dump.cc|done||
+src/configs/cfg_dump.h|done||
+src/configs/cfg_layers.cc|done||
+src/configs/cfg_layers.h|done||
+src/configs/cfg_model.cc|done||
+src/configs/cfg_model.h|done||
+src/desync/desync_blob.cc|done||
+src/desync/desync_blob.h|done||
+src/desync/desync_checksum.cc|done||
+src/desync/desync_checksum.h|done||
+src/desync/desync_fake.cc|done||
+src/desync/desync_fake.h|done||
+src/desync/desync_md5.cc|done||
+src/desync/desync_md5.h|done||
+src/desync/desync_params.h|done||
+src/desync/desync_seq.cc|done||
+src/desync/desync_seq.h|done||
+src/desync/desync_ttl.cc|done||
+src/desync/desync_ttl.h|done||
+src/desync/fake_guard.cc|done||
+src/desync/fake_guard.h|done||
+src/engine/engine_flow.cc|done||
+src/engine/engine_flow.h|done||
+src/engine/engine_match.cc|done||
+src/engine/engine_match.h|done||
+src/engine/engine_pipeline.cc|done||
+src/engine/engine_pipeline.h|done||
+src/engine/engine_plan.h|done||
+src/engine/engine_shield.cc|done||
+src/engine/engine_shield.h|done||
+src/engine/engine_steps.cc|done||
+src/engine/engine_steps.h|done||
+src/l7/l7.cc|done||
+src/l7/l7.h|done||
+src/l7/l7_http.cc|done||
+src/l7/l7_reasm.cc|done||
+src/l7/l7_reasm.h|done||
+src/l7/l7_tls.cc|done||
+src/l7/l7_tls.h|done||
+src/l7/l7_tls_ch.cc|done||
+src/l7/l7_tls_ch.h|done||
+src/log/log.cc|done||
+src/log/log.h|done||
+src/log/log_event.cc|done||
+src/log/log_event.h|done||
+src/log/log_fmt.cc|done||
+src/log/log_fmt.h|done||
+src/log/log_level.cc|done||
+src/log/log_level.h|done||
+src/log/log_sink.cc|done||
+src/log/log_sink.h|done||
+src/main.cc|done||
+src/nfqueue/nfq.cc|done||
+src/nfqueue/nfq.h|done||
+src/nfqueue/nfq_loop.cc|done||
+src/nfqueue/nfq_queue_stats.cc|done||
+src/nfqueue/nfq_queue_stats.h|done||
+src/nfqueue/nfq_verdict.cc|done||
+src/nfqueue/nft.cc|done||
+src/nfqueue/nft.h|done||
+src/nfqueue/nft_rules.cc|done||
+src/nfqueue/nft_rules.h|done||
+src/nfqueue/raw_emit.cc|done||
+src/nfqueue/raw_emit.h|done||
+src/packets/pkt.h|done||
+src/packets/pkt_build.cc|done||
+src/packets/pkt_build.h|done||
+src/packets/pkt_flow.cc|done||
+src/packets/pkt_flow.h|done||
+src/packets/pkt_ipv4.cc|done||
+src/packets/pkt_ipv4.h|done||
+src/packets/pkt_ipv6.cc|done||
+src/packets/pkt_ipv6.h|done||
+src/packets/pkt_parse.cc|done||
+src/packets/pkt_rewrite.cc|done||
+src/packets/pkt_rewrite.h|done||
+src/packets/pkt_tcp.cc|done||
+src/packets/pkt_tcp.h|done||
+src/packets/pkt_udp.cc|done||
+src/packets/pkt_udp.h|done||
+src/split/split.cc|done||
+src/split/split.h|done||
+src/split/split_disorder.cc|done||
+src/split/split_ip.cc|done||
+src/split/split_offsets.cc|done||
+src/split/split_tcp.cc|done||
+src/util/bytes.h|done||
+src/util/checksum.cc|done||
+src/util/checksum.h|done||
+src/util/rand.cc|done||
+src/util/rand.h|done||
+src/util/result.h|done||
+src/util/str.cc|done||
+src/util/str.h|done||
+src/util/time.cc|done||
+src/util/time.h|done||
+src/capture/capture.cc|planned|5|blackbox/pcap capture
+src/capture/capture.h|planned|5|
+src/capture/capture_ring.cc|planned|5|
+src/capture/capture_ring.h|planned|5|
+src/capture/capture_pcapng.cc|planned|5|
+src/capture/capture_pcapng.h|planned|5|
+src/capture/capture_policy.cc|planned|5|
+src/capture/capture_policy.h|planned|5|
+src/capture/capture_annotate.cc|planned|5|
+src/capture/capture_annotate.h|planned|5|
+src/engine/engine_strategy.cc|planned|5|strategy model extraction
+src/engine/engine_strategy.h|planned|5|
+src/engine/engine_fallback.cc|planned|5|retry/backoff/cache
+src/engine/engine_fallback.h|planned|5|
+src/engine/engine_watch.cc|planned|5|failure detection
+src/engine/engine_watch.h|planned|5|
+src/engine/engine_explain.cc|planned|5|reason codes and explain
+src/engine/engine_explain.h|planned|5|
+src/engine/engine_stats.cc|planned|5|
+src/engine/engine_stats.h|planned|5|
+src/engine/reason.h|planned|5|
+src/app/reload.cc|planned|5|SIGHUP reload
+src/app/reload.h|planned|5|
+src/app/netmon.cc|planned|5|link/route monitor
+src/app/netmon.h|planned|5|
+src/app/ctl.cc|planned|5|unix control socket
+src/app/ctl.h|planned|5|
+src/app/ctl_proto.h|planned|5|
+src/app/state_lock.cc|planned|5|
+src/app/state_lock.h|planned|5|
+src/desync/desync_seqovl.cc|planned|5|seqovl technique
+src/desync/desync_seqovl.h|planned|5|
+src/desync/desync_flags.cc|planned|5|
+src/desync/desync_flags.h|planned|5|
+src/desync/desync_window.cc|planned|5|
+src/desync/desync_window.h|planned|5|
+src/desync/desync_dup.cc|planned|5|
+src/desync/desync_dup.h|planned|5|
+src/desync/desync_ipopt.cc|planned|6|IPv6 extension tricks
+src/desync/desync_ipopt.h|planned|6|
+src/desync/desync_fooling.cc|planned|5|DPI class -> fooling set
+src/desync/desync_fooling.h|planned|5|
+src/l7/l7_tls_build.cc|planned|5|fake from a real ClientHello
+src/l7/l7_tls_build.h|planned|5|
+src/l7/l7_tls_rec.cc|planned|5|tlsrec technique
+src/l7/l7_tls_rec.h|planned|5|
+src/configs/cfg_toml.cc|planned|v1.1|TOML adapter
+src/configs/cfg_toml.h|planned|v1.1|
+src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink
+src/nfqueue/ctview.h|planned|6|
+src/crypto/sha256.cc|planned|7|QUIC
+src/crypto/sha256.h|planned|7|
+src/crypto/hkdf.cc|planned|7|QUIC
+src/crypto/hkdf.h|planned|7|
+src/crypto/aes_gcm.cc|planned|7|QUIC
+src/crypto/aes_gcm.h|planned|7|
+src/quic/quic.cc|planned|7|QUIC
+src/quic/quic.h|planned|7|
+src/quic/quic_cid.cc|planned|7|QUIC
+src/quic/quic_cid.h|planned|7|
+src/quic/quic_tls.cc|planned|7|QUIC
+src/quic/quic_tls.h|planned|7|
+src/quic/quic_crypto.cc|planned|7|QUIC
+src/quic/quic_crypto.h|planned|7|
+src/quic/quic_fake.cc|planned|7|QUIC
+src/quic/quic_fake.h|planned|7|
+src/quic/quic_split.cc|planned|7|QUIC
+src/quic/quic_split.h|planned|7|
+src/nfqueue/shield.cc|merged|4|moved to src/engine/engine_shield.* (engine must not include nfqueue)
+src/nfqueue/shield.h|merged|4|
+src/l7/l7_tls_ech.cc|merged|4|ECH detection lives in l7_tls_ch
+src/l7/l7_tls_ech.h|merged|4|
+src/configs/cfg_schema.cc|merged|v1.1|schema_json lives in cfg_dump
+src/configs/cfg_schema.h|merged|v1.1|
+src/engine/engine.cc|merged|4|assembly lives in app/daemon (single consumer)
+src/engine/engine.h|merged|4|
+src/engine/engine_inbound.cc|merged|4|inbound handling is pipeline + engine_shield
+src/engine/engine_inbound.h|merged|4|
+src/app/lifecycle.cc|merged|4|startup/shutdown sequence lives in app/daemon
+src/app/lifecycle.h|merged|4|
+src/desync/desync.cc|merged|4|registry is engine_steps dispatching Technique
+src/desync/desync.h|merged|4|

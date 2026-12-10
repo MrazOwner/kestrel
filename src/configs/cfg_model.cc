@@ -10,8 +10,8 @@ namespace {
 
 constexpr std::array<std::string_view, 3> k_l7_names = {"any", "tls", "http"};
 constexpr std::array<std::string_view, 4> k_fooling_names = {"ttl", "badsum", "badseq", "md5sig"};
-constexpr std::array<std::string_view, 6> k_step_names = {"split", "fake", "disorder",
-                                                          "ttl",   "drop", "accept"};
+constexpr std::array<std::string_view, 7> k_step_names = {"split", "fake",   "disorder", "ttl",
+                                                          "drop",  "accept", "ipfrag"};
 
 }  // namespace
 

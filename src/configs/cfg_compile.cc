@@ -92,8 +92,9 @@ Result<bool> validate(const Config& config) {
       const std::string where = path(base, i);
       const std::string kind = std::string(to_string(step.kind));
 
-      if (step.kind != StepKind::drop && step.kind != StepKind::accept && step.at.empty() &&
-          (step.kind == StepKind::split || step.kind == StepKind::disorder)) {
+      const bool needs_position = step.kind == StepKind::split || step.kind == StepKind::disorder ||
+                                  step.kind == StepKind::ipfrag;
+      if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
       }
       if (!step.at.empty() && (step.kind == StepKind::drop || step.kind == StepKind::accept)) {
