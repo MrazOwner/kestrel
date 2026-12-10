@@ -88,6 +88,7 @@ add_library(
   app/cmd_explain.cc
   app/ctl.cc
   app/cmd_status.cc
+  app/cmd_probe.cc
   app/cmd_dump.cc
 )
 

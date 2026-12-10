@@ -78,7 +78,15 @@ if ! grep -q "kestrel is ready" "$work/second.log" 2>/dev/null; then
   cat "$work/second.log"
   exit 1
 fi
-if ! nft list table inet kestrel 2>/dev/null | grep -q "queue flags bypass to 0"; then
+table_ok=0
+for _ in $(seq 1 40); do
+  if nft list table inet kestrel 2>/dev/null | grep -q "queue flags bypass to 0"; then
+    table_ok=1
+    break
+  fi
+  sleep 0.05
+done
+if [[ "$table_ok" != 1 ]]; then
   echo "FAIL: restart did not install a fresh table"
   cat "$work/second.log"
   exit 1

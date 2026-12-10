@@ -513,6 +513,15 @@ struct Parser {
       }
       return {};
     }
+    if (key == "dpi") {
+      std::size_t used = 0;
+      const auto unquoted = parse_string(value, used);
+      if (!unquoted.has_value() || !trim(value.substr(used)).empty()) {
+        return fail_at(column, "dpi must be a quoted string");
+      }
+      strategy.dpi = *unquoted;
+      return {};
+    }
     if (key == "l7") {
       std::size_t used = 0;
       const auto unquoted = parse_string(value, used);

@@ -4,6 +4,30 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.14.0] - 2026-12-10
+
+### Добавлено (фаза 6f: probe, DPI-классы, мелкие fake-опции)
+
+- `kestrel probe --host H [--port N] [--ip A.B.C.D] [--json] [--config FILE]`:
+  офлайн-проверка профиля — синтетический ClientHello для хоста прогоняется через
+  движок, печатаются выбранная стратегия, reason и план. Без сети и root.
+- Классы DPI (`dpi=` у стратегии):
+  - `checksum-aware` — badsum заменяется на TCP MD5 (DPI проверяет чексумму);
+  - `reassembling` — split/disorder автоматически заменяется на tlsrec;
+  - `stateless` — fake не отправляется (остаётся только структурный десинк);
+  - `ech` — стратегия матчится только для ECH-потоков.
+- Fake-опции: `delay=us` (пауза между fake и реальными сегментами, лимит 50 мс),
+  `padencap=N` (padding-расширение внутри real-ch fake), `set=...`/`unset=...`
+  (явные TCP-флаги на fake).
+- Валидация/dump/schema для новых полей; `probe` в CLI.
+- Тестов 188 (+7), ctest 12 наборов, CLI-кейсы probe.
+
+### Изменено
+
+- `docs/flags.txt`: `delay`, `padencap`, `tcp-flags`, все 4 DPI-класса → done;
+  осталось 4 planned (`wssize`, `mss`, `tamper`, `quic-block`).
+- `docs/tree.txt`: `desync_fooling` → merged (DPI-логика в engine), `cmd_probe` done.
+
 ## [0.13.0] - 2026-12-10
 
 ### Добавлено (фаза 6e: оставшиеся техники)

@@ -131,6 +131,7 @@ std::uint64_t execute_plans(std::vector<engine::PendingPlan> plans, nfq::Nfq& qu
   for (engine::PendingPlan& plan : plans) {
     bool emitted = emitter != nullptr;
     if (emitter != nullptr) {
+      std::size_t plan_emissions = 0;
       for (const engine::Emission& emission : plan.emissions) {
         if (emission.bytes.empty()) {
           continue;
@@ -145,6 +146,10 @@ std::uint64_t execute_plans(std::vector<engine::PendingPlan> plans, nfq::Nfq& qu
           break;
         }
         ++emissions_sent;
+        ++plan_emissions;
+        if (plan_emissions == 1 && plan.delay_after_first_us > 0) {
+          ::usleep(plan.delay_after_first_us);
+        }
       }
     }
     if (!emitted) {

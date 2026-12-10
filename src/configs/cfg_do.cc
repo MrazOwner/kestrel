@@ -110,6 +110,43 @@ Result<std::uint32_t> parse_number(std::string_view token, DoError& error, std::
   return static_cast<std::uint32_t>(*value);
 }
 
+Result<std::uint16_t> parse_flags(std::string_view value, std::size_t offset, DoError& error) {
+  std::uint16_t flags = 0;
+  std::size_t position = 0;
+  while (position <= value.size()) {
+    const std::size_t plus = value.find('+', position);
+    const std::string_view token = value.substr(
+        position, plus == std::string_view::npos ? std::string_view::npos : plus - position);
+    std::uint16_t bit = 0;
+    if (token == "fin") {
+      bit = 0x001;
+    } else if (token == "syn") {
+      bit = 0x002;
+    } else if (token == "rst") {
+      bit = 0x004;
+    } else if (token == "psh") {
+      bit = 0x008;
+    } else if (token == "ack") {
+      bit = 0x010;
+    } else if (token == "urg") {
+      bit = 0x020;
+    } else if (token == "ece") {
+      bit = 0x040;
+    } else if (token == "cwr") {
+      bit = 0x080;
+    } else {
+      error = DoError{offset + position, "unknown TCP flag '" + std::string(token) + "'"};
+      return fail(Err::config, error.message);
+    }
+    flags = static_cast<std::uint16_t>(flags | bit);
+    if (plus == std::string_view::npos) {
+      break;
+    }
+    position = plus + 1;
+  }
+  return flags;
+}
+
 Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
   const std::size_t key_offset = cursor.pos;
   const std::string_view key = cursor.identifier();
@@ -178,6 +215,28 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
         return std::unexpected(number.error());
       }
       step.repeats = static_cast<std::uint8_t>(*number);
+    } else if (key == "delay") {
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number) {
+        return std::unexpected(number.error());
+      }
+      step.delay_us = *number;
+    } else if (key == "padencap") {
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number) {
+        return std::unexpected(number.error());
+      }
+      step.padencap = static_cast<std::uint16_t>(*number);
+    } else if (key == "set" || key == "unset") {
+      const auto flags = parse_flags(*value, value_offset, error);
+      if (!flags) {
+        return std::unexpected(flags.error());
+      }
+      if (key == "set") {
+        step.flags_set = *flags;
+      } else {
+        step.flags_unset = *flags;
+      }
     } else if (key == "dupsid") {
       step.dupsid = *value != "false";
     } else {
@@ -383,6 +442,12 @@ std::string serialize_do(const std::vector<Step>& steps) {
     }
     if (!step.pattern.empty()) {
       arguments.push_back("pattern=" + quote_value(step.pattern));
+    }
+    if (step.delay_us != 0) {
+      arguments.push_back("delay=" + str::from_u64(step.delay_us));
+    }
+    if (step.padencap != 0) {
+      arguments.push_back("padencap=" + str::from_u64(step.padencap));
     }
     if (step.repeats != 0) {
       arguments.push_back("repeats=" + str::from_u64(step.repeats));

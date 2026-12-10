@@ -52,6 +52,7 @@ Result<Profile> Profile::compile(const cfg::CompiledConfig& source) {
     compiled.l7 = strategy.l7;
     compiled.dports = strategy.dports;
     compiled.steps = strategy.steps;
+    compiled.dpi = strategy.dpi;
     if (index < source.strategies.size()) {
       compiled.domains = source.strategies[index].domains;
       compiled.nets = source.strategies[index].nets;
@@ -73,6 +74,9 @@ std::vector<std::size_t> Profile::candidates(const MatchInput& input) const {
     if (!port_matches(strategy, input.dport) || !l7_matches(strategy, input.proto) ||
         !strategy_host_matches(strategy, input)) {
       continue;
+    }
+    if (strategy.dpi == "ech" && !input.ech) {
+      continue;  // explicitly an ECH-only strategy
     }
     result.push_back(strategy.index);
   }

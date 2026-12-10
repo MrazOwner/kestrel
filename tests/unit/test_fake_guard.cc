@@ -312,3 +312,22 @@ TEST(fake_guard_uses_custom_pattern_payload) {
   CHECK_EQ(fake_view->payload()[0], static_cast<std::uint8_t>(0xAA));
   CHECK_EQ(fake_view->payload()[2], static_cast<std::uint8_t>(0xCC));
 }
+
+TEST(fake_guard_explicit_tcp_flags) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  kestrel::desync::FakeParams params;
+  params.flags_unset = 0x0010u;  // ACK
+  params.flags_set = 0x0020u;    // URG
+  const auto fake = kestrel::desync::make_fake(*view, params, "flags.example", 8);
+  CHECK(fake.has_value());
+  CHECK(fake->layers.find("tcp-flags") != std::string::npos);
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(fake_view->l4_bytes(), fake_view->l3_len - fake_view->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK(!kestrel::pkt::has_flag(tcp->flags, kestrel::pkt::TcpFlag::ack));
+  CHECK(kestrel::pkt::has_flag(tcp->flags, kestrel::pkt::TcpFlag::urg));
+}

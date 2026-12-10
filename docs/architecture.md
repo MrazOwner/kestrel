@@ -2,7 +2,8 @@
 
 **Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика,
 фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl, фаза 6c — конфиг v2 (ADR-7), фаза 6d — fake из реального ClientHello,
-фаза 6e — оставшиеся техники (tlsrec/oob/ts/datanoack/badack/pattern):
+фаза 6e — оставшиеся техники (tlsrec/oob/ts/datanoack/badack/pattern),
+фаза 6f — diagnostics/finalization (probe, DPI-классы, delay/padencap/tcp-flags):
 скелет, pass-through, пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake +
 fake_guard + shield + детектор утечки, компилируемый профиль, per-host fallback,
 reason codes, `kestrel explain`, ctl-сокет (`status`/`dump`), аннотированный
@@ -17,7 +18,10 @@ ClientHello с рандомизацией ClientRandom/SessionID и подмен
 валидные TLS-записи), `oob` (URG-байт вне окна), слои `ts`/`datanoack`/`badack`,
 `fakeopt:fakedsplit-pattern` (кастомный payload fake); netns-стенд `techniques`
 проверяет, что сервер получает валидный ClientHello/поток, а на проводе видны
-ожидаемые мутации. Инвариант «фейк не принимается сервером» проверяется
+ожидаемые мутации. Фаза 6f: `kestrel probe --host` (офлайн-проверка профиля без
+сети/root), классы DPI (`dpi=` у стратегии: checksum-aware заменяет badsum на
+md5sig, reassembling предпочитает tlsrec, stateless отключает fake, ech матчит
+только ECH), `delay`/`padencap`/`tcp-flags` у fake. Инвариант «фейк не принимается сервером» проверяется
 трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
 Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».

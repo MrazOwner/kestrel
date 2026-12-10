@@ -17,6 +17,7 @@ src/app/cmd_config.cc|done||
 src/app/cmd_doctor.cc|done||
 src/app/cmd_dump.cc|done||
 src/app/cmd_explain.cc|done||
+src/app/cmd_probe.cc|done||
 src/app/cmd_run.cc|done||
 src/app/cmd_selftest.cc|done||
 src/app/cmd_status.cc|done||
@@ -185,8 +186,8 @@ src/desync/desync_flags.cc|merged|6|oob lives in engine_steps (URG byte)
 src/desync/desync_flags.h|merged|6|oob lives in engine_steps (URG byte)
 src/desync/desync_window.cc|planned|5|
 src/desync/desync_window.h|planned|5|
-src/desync/desync_fooling.cc|planned|5|DPI class -> fooling set
-src/desync/desync_fooling.h|planned|5|
+src/desync/desync_fooling.cc|merged|6|DPI classes live in engine_pipeline/engine_strategy
+src/desync/desync_fooling.h|merged|6|DPI classes live in engine_pipeline/engine_strategy
 src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink
 src/nfqueue/ctview.h|planned|6|
 src/crypto/sha256.cc|planned|7|QUIC

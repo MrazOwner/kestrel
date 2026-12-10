@@ -23,6 +23,7 @@ struct CompiledStrategy {
   std::vector<std::string> domains;    // sorted, lowercased
   std::vector<cfg::PrefixGroup> nets;  // compiled [lists] networks
   bool fallback{false};                // matches any host
+  std::string dpi;                     // DPI behaviour class (may be empty)
   std::vector<cfg::Step> steps;
 };
 

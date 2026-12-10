@@ -168,6 +168,8 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 | fake | `dupsid` | сохранить реальный SessionID |
 | шаг | `tlsrec` | ClientHello → две валидные TLS-записи |
 | шаг | `oob` | URG-байт вне окна (DPI видит, сервер отбрасывает) |
+| fake | `delay` / `padencap` / `set`/`unset` | пауза перед реальными сегментами / padding в CH / явные TCP-флаги |
+| класс DPI | `dpi="checksum-aware\|reassembling\|stateless\|ech"` | адаптация стратегии под поведение DPI |
 | слой | `ts` / `datanoack` / `badack` | timestamp назад / снять ACK / сдвинуть ack_seq |
 
 **Запланировано:** фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
@@ -175,6 +177,7 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 `padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
 `stateless`, `ech`), `probe`; фаза 7 — `tamper`, `quic-block`.
 | `kestrel explain (--hex | --packet) [--json]` | прогнать один пакет и объяснить решение |
+| `kestrel probe --host H [--port N] [--json]` | офлайн: какая стратегия/план выбраны для хоста |
 | `kestrel status [--json]` | живое состояние демона через ctl-сокет |
 | `kestrel dump [--last N] [--json]` | последние решения живого демона |
 | `kestrel version` | версия, git-хеш, тип сборки, `schema_version` |

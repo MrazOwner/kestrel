@@ -21,12 +21,13 @@ struct CommandSpec {
   int (*run)(int, char**, const GlobalOpts&);
 };
 
-constexpr std::array<CommandSpec, 8> k_commands = {
+constexpr std::array<CommandSpec, 9> k_commands = {
     {{"run", "intercept and desync traffic", &run_run},
      {"config", "inspect and validate configuration", &run_config},
      {"doctor", "diagnose the environment", &run_doctor},
      {"selftest", "validate config and ruleset (no kernel changes)", &run_selftest},
      {"explain", "explain the decision for a given packet", &run_explain},
+     {"probe", "check the profile for a host without touching the network", &run_probe},
      {"status", "show live daemon status over the control socket", &run_status},
      {"dump", "print the most recent decisions from a running daemon", &run_dump},
      {"version", "print version information", &run_version}}};
@@ -62,6 +63,7 @@ void print_usage(std::FILE* out) {
       "  doctor    diagnose the environment (capabilities, nftables, nfqueue)\n"
       "  selftest  validate config and ruleset without touching the kernel\n"
       "  explain   explain the decision for a given packet\n"
+      "  probe     check which strategy would be used for a host (offline)\n"
       "  status    show live daemon status (control socket)\n"
       "  dump      print recent decisions of a running daemon\n"
       "  version   print version information\n"
@@ -171,6 +173,16 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --hex 'HEX BYTES'  packet bytes as text\n"
         "  --packet <file>    packet bytes from a file (same text format)\n"
         "  --json             machine-readable output\n",
+        out);
+    return;
+  }
+  if (command == "probe") {
+    std::fputs(
+        "usage: kestrel probe --host <domain> [--port N] [--ip A.B.C.D] [--json] [config flags]\n"
+        "\n"
+        "Builds a synthetic ClientHello for the host, runs one packet through the\n"
+        "decision pipeline and prints the matched strategy, reason and plan. No root\n"
+        "and no network needed: use it to verify [lists]/[strategy] before running.\n",
         out);
     return;
   }

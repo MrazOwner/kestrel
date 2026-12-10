@@ -155,3 +155,15 @@ TEST(fake_guard_builds_real_ch_with_fake_sni) {
   CHECK(hello.status == kestrel::l7::HelloStatus::ok);
   CHECK_EQ(hello.sni, std::string("fake.example"));
 }
+
+TEST(tls_build_adds_padding_extension) {
+  const auto real = kestrel::testutil::build_client_hello("pad.example");
+  // Same-length SNI keeps the arithmetic observable: record grows by 4+pad.
+  const auto padded = kestrel::l7::build_fake_client_hello(real, "pad-fake.io", false, 64);
+  CHECK(padded.has_value());
+  CHECK_EQ(padded->size(), real.size() + 64 + 4);
+  const auto hello = parse(*padded);
+  CHECK(hello.status == kestrel::l7::HelloStatus::ok);
+  CHECK_EQ(hello.sni, std::string("pad-fake.io"));
+  CHECK_EQ(hello.total_length, padded->size());
+}

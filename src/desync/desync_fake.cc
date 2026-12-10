@@ -85,6 +85,12 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     spec.ack = tcp->ack - 10'000u;
     append_layer(layers, "badack");
   }
+  if (params.flags_set != 0 || params.flags_unset != 0) {
+    const auto set = static_cast<unsigned>(params.flags_set);
+    const auto unset = static_cast<unsigned>(params.flags_unset);
+    spec.flags = static_cast<std::uint16_t>((static_cast<unsigned>(spec.flags) | set) & ~unset);
+    append_layer(layers, "tcp-flags");
+  }
 
   // TCP options: timestamp (PAWS) and/or MD5, in one contiguous buffer.
   std::vector<std::uint8_t> options;
@@ -116,12 +122,16 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     if (real_ch.empty()) {
       return fail(Err::runtime, "fake: source=real-ch needs the captured ClientHello");
     }
-    const auto built = l7::build_fake_client_hello(real_ch, params.sni, params.dupsid);
+    const auto built =
+        l7::build_fake_client_hello(real_ch, params.sni, params.dupsid, params.padencap);
     if (!built) {
       return std::unexpected(built.error());
     }
     payload = *built;
     append_layer(layers, "real-ch");
+    if (params.padencap > 0) {
+      append_layer(layers, "padencap");
+    }
   } else if (!params.pattern.empty()) {
     payload = params.pattern;
     if (payload.size() > 1400) {

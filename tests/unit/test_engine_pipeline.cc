@@ -417,3 +417,57 @@ TEST(pipeline_repeats_fake_when_requested) {
   CHECK_EQ(plans[0].emissions.size(), 5u);
   CHECK(plans[0].reason.find("fake(") != std::string::npos);
 }
+
+namespace {
+
+kestrel::cfg::Config config_with_dpi(const std::string& dpi) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies[0].dpi = dpi;
+  return config;
+}
+
+}  // namespace
+
+TEST(pipeline_stateless_dpi_skips_the_fake) {
+  FlowHarness harness(config_with_dpi("stateless"));
+  const auto hello = kestrel::testutil::build_client_hello("stateless.example");
+  CHECK(harness.feed(hello, 500) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 2u);  // split only, no fake
+  CHECK_EQ(harness.pipeline.stats().fakes_armed, 0u);
+}
+
+TEST(pipeline_checksum_aware_dpi_replaces_badsum_with_md5) {
+  FlowHarness harness(config_with_dpi("checksum-aware"));
+  const auto hello = kestrel::testutil::build_client_hello("cksum.example");
+  CHECK(harness.feed(hello, 501) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK(plans[0].reason.find("md5sig") != std::string::npos);
+  CHECK(plans[0].reason.find("badsum") == std::string::npos);
+}
+
+TEST(pipeline_reassembling_dpi_uses_tlsrec) {
+  FlowHarness harness(config_with_dpi("reassembling"));
+  const auto hello = kestrel::testutil::build_client_hello("reasm.example");
+  CHECK(harness.feed(hello, 502) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK(plans[0].reason.find("tlsrec") != std::string::npos);
+}
+
+TEST(pipeline_fake_delay_is_carried_into_the_plan) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  for (kestrel::cfg::Step& step : config.strategies[0].steps) {
+    if (step.kind == kestrel::cfg::StepKind::fake) {
+      step.delay_us = 1200;
+    }
+  }
+  FlowHarness harness(std::move(config));
+  const auto hello = kestrel::testutil::build_client_hello("delay.example");
+  CHECK(harness.feed(hello, 503) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].delay_after_first_us, 1200u);
+}

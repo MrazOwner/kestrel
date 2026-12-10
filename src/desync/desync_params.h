@@ -25,6 +25,9 @@ struct FakeParams {
   bool badack{false};     // shift ack_seq backwards
   // Custom payload bytes (fakeopt:fakedsplit-pattern); empty = normal source.
   std::vector<std::uint8_t> pattern;
+  std::uint16_t padencap{0};  // padding extension inside the real-ch fake
+  std::uint16_t flags_set{0};
+  std::uint16_t flags_unset{0};
 };
 
 }  // namespace kestrel::desync

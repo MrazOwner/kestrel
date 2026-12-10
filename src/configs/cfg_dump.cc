@@ -106,6 +106,9 @@ std::string dump_text(const Config& config) {
       append_key(out, "dports", port_array(strategy.dports));
     }
     append_key(out, "l7", toml_string(to_string(strategy.l7)));
+    if (!strategy.dpi.empty()) {
+      append_key(out, "dpi", toml_string(strategy.dpi));
+    }
     if (!strategy.lists.empty()) {
       append_key(out, "lists", toml_array(strategy.lists));
     }

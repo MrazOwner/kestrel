@@ -98,3 +98,26 @@ TEST(profile_skips_host_restricted_strategies_without_a_host) {
   CHECK_EQ(candidates.size(), 1u);
   CHECK_EQ(candidates[0], 1u);
 }
+
+TEST(profile_ech_class_only_matches_ech_flows) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies[0].dpi = "ech";
+  kestrel::cfg::Strategy fallback = config.strategies[0];
+  fallback.name = "fallback";
+  fallback.dpi.clear();
+  config.strategies.push_back(fallback);
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  const auto profile = kestrel::engine::Profile::compile(*compiled);
+  CHECK(profile.has_value());
+
+  const auto plain = profile->candidates(input(443, kestrel::l7::Proto::tls, "x.example"));
+  CHECK_EQ(plain.size(), 1u);
+  CHECK_EQ(plain[0], 1u);  // ECH-only strategy skipped
+
+  auto ech_input = input(443, kestrel::l7::Proto::tls, "");
+  ech_input.ech = true;
+  const auto with_ech = profile->candidates(ech_input);
+  CHECK_EQ(with_ech.size(), 2u);
+  CHECK_EQ(with_ech[0], 0u);
+}

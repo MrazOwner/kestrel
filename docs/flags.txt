@@ -40,16 +40,16 @@ fool:hopbyhop2|done|6|—|два IPv6 extension-заголовка (hop-by-hop +
 
 # --- опции построения fake (появятся вместе с параметрами шага) --------------
 fakeopt:repeats|done|6|repeats=N|повторить fake N раз|src/engine/engine_pipeline.cc
-fakeopt:delay|planned|6|us=N|задержка перед реальными байтами|src/engine/engine_steps.cc
+fakeopt:delay|done|6|delay=us|пауза между fake и реальными сегментами (executor)|src/engine/engine_pipeline.cc
 fakeopt:source|done|6|blob,real-ch|фейк из шаблона или из реального ClientHello (JA3/JA4-совместимо)|src/l7/l7_tls_build.cc
 fakeopt:dupsid|done|6|—|сохранить реальный SessionID (по умолчанию рандомизируется)|src/l7/l7_tls_build.cc
-fakeopt:padencap|planned|6|bytes|padding внутри ECH/CH|src/l7/l7_tls_build.cc
+fakeopt:padencap|done|6|padencap=bytes|padding-расширение внутри real-ch fake|src/l7/l7_tls_build.cc
 fakeopt:sni|done|6|sni=host|подмена SNI в fake, собранном из реального CH|src/l7/l7_tls_build.cc
-fakeopt:tcp-flags|planned|6|set=..., unset=...|явные TCP-флаги на fake|src/desync/desync_flags.cc
+fakeopt:tcp-flags|done|6|set=..., unset=...|явные TCP-флаги на fake|src/desync/desync_fake.cc
 fakeopt:fakedsplit-pattern|done|6|pattern=hex|кастомный payload fake (pattern-байты)|src/engine/engine_pipeline.cc
 
 # --- классы DPI: выбор набора fooling по поведению провайдера ----------------
-dpi:checksum-aware|planned|6|—|DPI валидирует чексумму: badsum выключается|src/desync/desync_fooling.cc
-dpi:reassembling|planned|6|—|DPI собирает поток: seqovl/tlsrec/hostfakesplit|src/desync/desync_fooling.cc
-dpi:stateless|planned|6|—|фейки бесполезны: только ipfrag/split|src/desync/desync_fooling.cc
-dpi:ech|planned|6|—|SNI скрыт ECH: только split/disorder|src/desync/desync_fooling.cc
+dpi:checksum-aware|done|6|—|DPI валидирует чексумму: badsum заменяется md5sig|src/engine/engine_pipeline.cc
+dpi:reassembling|done|6|—|DPI собирает поток: split/disorder заменяется tlsrec|src/engine/engine_pipeline.cc
+dpi:stateless|done|6|—|фейки бесполезны: fake не отправляется|src/engine/engine_pipeline.cc
+dpi:ech|done|6|—|стратегия применяется только к ECH-потокам|src/engine/engine_strategy.cc

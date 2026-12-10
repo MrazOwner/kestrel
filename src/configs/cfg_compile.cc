@@ -111,6 +111,12 @@ Result<bool> validate(const Config& config) {
       return fail(Err::config, path("strategies", s, ".steps") + ": must not be empty");
     }
 
+    if (!strategy.dpi.empty() && strategy.dpi != "checksum-aware" &&
+        strategy.dpi != "reassembling" && strategy.dpi != "stateless" && strategy.dpi != "ech") {
+      return fail(Err::config, path("strategies", s, ".dpi") +
+                                   ": expected checksum-aware|reassembling|stateless|ech, got '" +
+                                   strategy.dpi + "'");
+    }
     for (std::size_t l = 0; l < strategy.lists.size(); ++l) {
       bool found = false;
       for (const ListDef& definition : config.lists) {
@@ -146,6 +152,12 @@ Result<bool> validate(const Config& config) {
       if (step.kind == StepKind::seqovl && !step.pattern.empty() &&
           !str::parse_hex(step.pattern).has_value()) {
         return fail(Err::config, where + ".pattern: invalid hex string");
+      }
+      if (step.delay_us > 50'000) {
+        return fail(Err::config, where + ".delay: expected 0..50000 us");
+      }
+      if (step.padencap > 1024) {
+        return fail(Err::config, where + ".padencap: expected 0..1024 bytes");
       }
       if (step.repeats > 16) {
         return fail(Err::config,

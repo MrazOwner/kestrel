@@ -96,6 +96,11 @@ run_case "run with missing config" 1 "cannot open config" -- run --config /tmp/d
 run_case "config check --do" 0 "ok" -- config check --do "split(sni) -> fake(fool=ttl+badsum)"
 run_case "config print --do" 0 'split(at=sni)' -- config print --do "split(sni)"
 run_case "config check bad --do" 1 "unknown fooling" -- config check --do "fake(fool=badsm)"
+run_case "probe default host" 0 "strategy=default" -- probe --host youtube.com
+run_case "probe lists strategy" 0 "strategy=youtube" -- probe --config tests/fixtures/config/basic.toml --host youtube.com
+run_case "probe json" 0 '"reason":"strategy_applied"' -- probe --json --host youtube.com
+run_case "probe needs host" 1 "needs --host" -- probe
+
 run_case "config check fixture" 0 "ok" -- config check --config tests/fixtures/config/basic.toml
 run_case "config print fixture" 0 "[strategy.youtube]" -- config print --config tests/fixtures/config/basic.toml
 run_case "--format json version" 0 -- --format json version

@@ -18,6 +18,8 @@ struct PendingPlan {
   std::vector<std::uint32_t> drop_ids;
   // Held ids that are accepted as-is (stream continuation bytes).
   std::vector<std::uint32_t> accept_ids;
+  // Sleep after the first emission (fake) before sending the real segments.
+  std::uint32_t delay_after_first_us{0};
   std::string reason;
 };
 

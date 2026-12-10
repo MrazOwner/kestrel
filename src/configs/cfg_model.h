@@ -63,6 +63,12 @@ struct Step {
   std::string source;
   // 'fake': keep the real SessionID instead of randomizing it.
   bool dupsid{false};
+  // 'fake': delay before the real segments (microseconds), padding inside the
+  // fake ClientHello, and explicit TCP flags to set/clear on the fake.
+  std::uint32_t delay_us{0};
+  std::uint16_t padencap{0};
+  std::uint16_t flags_set{0};
+  std::uint16_t flags_unset{0};
   // Protection layers requested for the fake packet.
   std::vector<Fooling> fool;
 };
@@ -82,6 +88,8 @@ struct Strategy {
   L7 l7{L7::any};
   // Names of [lists] entries this strategy matches.
   std::vector<std::string> lists;
+  // DPI behaviour class: "", "checksum-aware", "reassembling", "stateless", "ech".
+  std::string dpi;
   // Direct host patterns: exact or parent-domain match ("example.com" also
   // matches "cdn.example.com"). Empty means "any host".
   std::vector<std::string> hosts;

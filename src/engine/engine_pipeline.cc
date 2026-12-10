@@ -45,6 +45,44 @@ bool is_icmp_redirect(const pkt::PktView& view) {
   return bytes[40] == 137;
 }
 
+bool structural_kind(cfg::StepKind kind) {
+  switch (kind) {
+    case cfg::StepKind::split:
+    case cfg::StepKind::disorder:
+    case cfg::StepKind::ipfrag:
+    case cfg::StepKind::tlsrec:
+    case cfg::StepKind::ttl:
+    case cfg::StepKind::dup:
+    case cfg::StepKind::seqovl:
+    case cfg::StepKind::oob:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// DPI classes adjust the strategy without touching the config:
+// reassembling -> prefer tlsrec over split/disorder when possible.
+std::vector<cfg::Step> effective_steps(const CompiledStrategy& strategy) {
+  std::vector<cfg::Step> steps = strategy.steps;
+  if (strategy.dpi != "reassembling") {
+    return steps;
+  }
+  for (cfg::Step& step : steps) {
+    if (step.kind == cfg::StepKind::split || step.kind == cfg::StepKind::disorder) {
+      step.kind = cfg::StepKind::tlsrec;
+      step.at = "sni";
+      return steps;
+    }
+  }
+  cfg::Step tlsrec;
+  tlsrec.kind = cfg::StepKind::tlsrec;
+  tlsrec.at = "sni";
+  steps.insert(steps.begin(), tlsrec);
+  (void)structural_kind;
+  return steps;
+}
+
 }  // namespace
 
 Pipeline::Pipeline(const cfg::CompiledConfig& compiled, PipelineOptions options)
@@ -194,7 +232,8 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       return Verdict::accept;
     }
     PendingPlan plan;
-    if (build_plan(strategy->steps, view, flow.sni_offset, config_->fake_ttl, plan)) {
+    const std::vector<cfg::Step> steps = effective_steps(*strategy);
+    if (build_plan(steps, view, flow.sni_offset, config_->fake_ttl, plan)) {
       plan.drop_ids.push_back(id);
       plan.reason = "retransmit " + plan.reason;
       ++stats_.split_plans;
@@ -282,17 +321,21 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     const CompiledStrategy* strategy = profile_->by_index(*flow.strategy_index);
     const auto first_view = pkt::parse(
         std::span<const std::uint8_t>(flow.first_packet.data(), flow.first_packet.size()));
+    std::vector<cfg::Step> steps;
     PendingPlan plan;
+    if (strategy != nullptr) {
+      steps = effective_steps(*strategy);
+    }
     if (strategy != nullptr && first_view.has_value() &&
-        build_plan(strategy->steps, *first_view, flow.sni_offset, config_->fake_ttl, plan)) {
+        build_plan(steps, *first_view, flow.sni_offset, config_->fake_ttl, plan)) {
       const cfg::Step* fake_step = nullptr;
-      for (const cfg::Step& step : strategy->steps) {
+      for (const cfg::Step& step : steps) {
         if (step.kind == cfg::StepKind::fake) {
           fake_step = &step;
           break;
         }
       }
-      if (fake_step != nullptr) {
+      if (fake_step != nullptr && strategy->dpi != "stateless") {
         desync::FakeParams fake_params;
         fake_params.ttl = fake_step->fake_ttl;
         for (const cfg::Fooling fooling : fake_step->fool) {
@@ -305,6 +348,11 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           fake_params.ts = fake_params.ts || fooling == cfg::Fooling::ts;
           fake_params.datanoack = fake_params.datanoack || fooling == cfg::Fooling::datanoack;
           fake_params.badack = fake_params.badack || fooling == cfg::Fooling::badack;
+        }
+        if (strategy->dpi == "checksum-aware") {
+          // DPI validates checksums: replace the checksum layer with an MD5 one.
+          fake_params.badsum = false;
+          fake_params.md5sig = true;
         }
         fake_params.real_ch = fake_step->source == "real-ch";
         fake_params.sni = fake_step->sni;
@@ -336,6 +384,9 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         } else {
           record(Reason::error, &flow.key, &flow, "fake not built: " + fake.error().message);
         }
+      }
+      if (fake_step != nullptr && strategy->dpi != "stateless" && plan.emissions.size() > 1) {
+        plan.delay_after_first_us = fake_step->delay_us;
       }
       plan.drop_ids.push_back(flow.first_packet_id);
       for (const std::uint32_t held : flow.held_ids) {

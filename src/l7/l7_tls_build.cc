@@ -133,6 +133,26 @@ Result<Layout> parse_layout(std::span<const std::uint8_t> stream) {
   return layout;
 }
 
+void append_padding(std::vector<std::uint8_t>& bytes, const Layout& layout, std::size_t pad_bytes) {
+  const std::uint16_t record_len = bytes::load_be16(bytes.data() + 3);
+  const std::size_t hs_len = (static_cast<std::size_t>(bytes[6]) << 16u) |
+                             (static_cast<std::size_t>(bytes[7]) << 8u) | bytes[8];
+  const std::uint16_t ext_len = bytes::load_be16(bytes.data() + layout.ext_block_len_offset);
+  const std::size_t delta = pad_bytes + 4;
+  bytes.push_back(0);
+  bytes.push_back(21);  // padding extension
+  bytes.push_back(static_cast<std::uint8_t>(pad_bytes >> 8u));
+  bytes.push_back(static_cast<std::uint8_t>(pad_bytes & 0xFFu));
+  bytes.insert(bytes.end(), pad_bytes, 0);
+  bytes::store_be16(bytes.data() + layout.ext_block_len_offset,
+                    static_cast<std::uint16_t>(ext_len + delta));
+  bytes::store_be16(bytes.data() + 3, static_cast<std::uint16_t>(record_len + delta));
+  const std::size_t new_hs = hs_len + delta;
+  bytes[6] = static_cast<std::uint8_t>((new_hs >> 16u) & 0xFFu);
+  bytes[7] = static_cast<std::uint8_t>((new_hs >> 8u) & 0xFFu);
+  bytes[8] = static_cast<std::uint8_t>(new_hs & 0xFFu);
+}
+
 void randomize(std::vector<std::uint8_t>& bytes, std::size_t offset, std::size_t length) {
   rand::fill(std::span<std::uint8_t>(bytes.data() + offset, length));
 }
@@ -140,7 +160,8 @@ void randomize(std::vector<std::uint8_t>& bytes, std::size_t offset, std::size_t
 }  // namespace
 
 Result<std::vector<std::uint8_t>> build_fake_client_hello(std::span<const std::uint8_t> real_stream,
-                                                          std::string_view sni, bool dupsid) {
+                                                          std::string_view sni, bool dupsid,
+                                                          std::size_t pad_bytes) {
   const auto layout = parse_layout(real_stream);
   if (!layout) {
     return std::unexpected(layout.error());
@@ -151,6 +172,12 @@ Result<std::vector<std::uint8_t>> build_fake_client_hello(std::span<const std::u
   randomize(bytes, layout->random_offset, 32);
   if (!dupsid && layout->session_id_len > 0) {
     randomize(bytes, layout->session_id_offset, layout->session_id_len);
+  }
+  if (pad_bytes > 0) {
+    if (pad_bytes > 1024 || bytes.size() + pad_bytes + 4 > k_max_record) {
+      return fail(Err::runtime, "tls_build: padding does not fit the record");
+    }
+    append_padding(bytes, *layout, pad_bytes);
   }
 
   if (sni.empty()) {

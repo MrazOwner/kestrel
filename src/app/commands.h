@@ -13,6 +13,7 @@ namespace kestrel::app {
 [[nodiscard]] int run_selftest(int argc, char** argv, const GlobalOpts& global);
 [[nodiscard]] int run_explain(int argc, char** argv, const GlobalOpts& global);
 [[nodiscard]] int run_status(int argc, char** argv, const GlobalOpts& global);
+[[nodiscard]] int run_probe(int argc, char** argv, const GlobalOpts& global);
 [[nodiscard]] int run_dump(int argc, char** argv, const GlobalOpts& global);
 
 }  // namespace kestrel::app
