@@ -1,0 +1,16 @@
+# Control config: Kestrel intercepts packets, but every strategy just accepts.
+# No split, no fake, no UDP handling. If YouTube/Discord are broken even here,
+# the problem is in Kestrel's datapath or in the provider, not in desync tricks.
+
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 4
+log_level = "info"
+
+[lists]
+broad = { file = "../lists/broad.txt" }
+
+[strategy.passthrough]
+l7 = "any"
+do = "accept"

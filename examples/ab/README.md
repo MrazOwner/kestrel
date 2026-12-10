@@ -22,3 +22,4 @@ Report after each: does the video play; how long Discord voice takes to join RTC
 | d4-discord-split-fake.toml | Discord uses the YouTube-working `split + fake`, voice untouched |
 | y1-youtube-nomss.toml | d4 without the MSS clamp strategy |
 | y2-youtube-split-only.toml | d4 with YouTube split only (no fake) |
+| 00-passthrough.toml | control: intercept but accept everything (no desync) |
