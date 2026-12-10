@@ -57,7 +57,7 @@ TEST(nft_rules_empty_ports_means_all_tcp) {
   kestrel::cfg::Config config = default_config();
   config.strategies[0].dports.clear();
   const std::string rules = kestrel::nfq::render_ruleset(config);
-  CHECK(rules.find("out tcp counter queue num 0 bypass") != std::string::npos);
+  CHECK(rules.find("out meta l4proto tcp counter queue num 0 bypass") != std::string::npos);
 }
 
 TEST(nft_rules_deduplicates_ports) {

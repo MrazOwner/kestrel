@@ -104,14 +104,16 @@ std::string render_ruleset(const cfg::Config& config) {
   out.append(table);
   out.append(" out meta mark & 0x40000000 != 0 accept\n");
 
-  // One deduplicated port rule for all strategies. Empty port list means "all
-  // TCP", which is explicit rather than a silent no-op.
+  // One deduplicated port rule for all strategies. With no ports at all the
+  // rule must match "any TCP" via `meta l4proto tcp`: a bare `tcp` keyword is
+  // not a valid expression in nftables.
   const std::vector<std::uint16_t> ports = strategy_ports(config);
   out.append("add rule inet ");
   out.append(table);
-  out.append(" out tcp");
-  if (!ports.empty()) {
-    out.append(" dport { ");
+  if (ports.empty()) {
+    out.append(" out meta l4proto tcp");
+  } else {
+    out.append(" out tcp dport { ");
     out.append(port_set(ports));
     out.append(" }");
   }
