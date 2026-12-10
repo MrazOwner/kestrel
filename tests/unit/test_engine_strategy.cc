@@ -1,0 +1,72 @@
+#include <string>
+#include <vector>
+
+#include "configs/cfg_defaults.h"
+#include "configs/cfg_model.h"
+#include "engine/engine_strategy.h"
+#include "test_framework.h"
+
+namespace {
+
+kestrel::engine::MatchInput input(std::uint16_t dport, kestrel::l7::Proto proto,
+                                  std::string_view host) {
+  kestrel::engine::MatchInput value;
+  value.dport = dport;
+  value.proto = proto;
+  value.host = host;
+  return value;
+}
+
+}  // namespace
+
+TEST(profile_compiles_default_config) {
+  const auto profile = kestrel::engine::Profile::compile(kestrel::cfg::make_default());
+  CHECK(profile.has_value());
+  CHECK_EQ(profile->size(), 1u);
+  const auto candidates = profile->candidates(input(443, kestrel::l7::Proto::tls, "example.com"));
+  CHECK_EQ(candidates.size(), 1u);
+  CHECK_EQ(candidates[0], 0u);
+}
+
+TEST(profile_filters_by_l7_port_and_host) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies[0].hosts = {"special.example"};
+  kestrel::cfg::Strategy second = config.strategies[0];
+  second.name = "second";
+  second.hosts.clear();
+  config.strategies.push_back(second);
+
+  const auto profile = kestrel::engine::Profile::compile(config);
+  CHECK(profile.has_value());
+
+  // Both match the special host; only the second matches other hosts.
+  CHECK_EQ(profile->candidates(input(443, kestrel::l7::Proto::tls, "special.example")).size(), 2u);
+  const auto other_candidates =
+      profile->candidates(input(443, kestrel::l7::Proto::tls, "other.example"));
+  CHECK_EQ(other_candidates.size(), 1u);
+  CHECK_EQ(other_candidates[0], 1u);
+
+  // Wrong port / protocol match nothing.
+  CHECK(profile->candidates(input(80, kestrel::l7::Proto::tls, "special.example")).empty());
+  CHECK(profile->candidates(input(443, kestrel::l7::Proto::http, "special.example")).empty());
+}
+
+TEST(profile_by_index_and_match) {
+  const auto profile = kestrel::engine::Profile::compile(kestrel::cfg::make_default());
+  CHECK(profile.has_value());
+  const auto* strategy = profile->by_index(0);
+  CHECK(strategy != nullptr);
+  CHECK_EQ(strategy->name, std::string("default"));
+  CHECK(profile->by_index(99) == nullptr);
+
+  const auto* matched = profile->match(input(443, kestrel::l7::Proto::tls, ""));
+  CHECK(matched != nullptr);
+  CHECK_EQ(matched->index, 0u);
+}
+
+TEST(profile_rejects_empty_config) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies.clear();
+  const auto profile = kestrel::engine::Profile::compile(config);
+  CHECK(!profile.has_value());
+}

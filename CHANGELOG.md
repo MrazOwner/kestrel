@@ -4,6 +4,28 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.7.0] - 2026-12-10
+
+### Добавлено (фаза 5a: движок решений)
+
+- `engine_strategy`: конфиг компилируется в `Profile` (`CompiledStrategy`), матчинг
+  по l7/порту/host без повторного разбора строк; список кандидатов для fallback.
+- `engine_fallback`: per-host память стратегий — после видимого провала следующее
+  соединение к тому же хосту стартует со следующего кандидата; backoff с потолком,
+  сброс после успеха (сервер прислал данные).
+- `engine_watch`: классификация входящих пакетов на сигналы success/failure (data/RST).
+- `reason.h`: стабильный словарь reason codes + hint'ы («почему не обошлось»).
+- `engine_stats`: единый `Stats` и форматирование счётчиков для логов.
+- `engine_explain`: `Explanation` (flow/host/strategy/emissions/detail), text/JSON
+  формат и ring последних решений.
+- CLI: `kestrel explain (--hex DATA | --packet FILE) [--json]` — прогон одного
+  IP-пакета через движок без root с человекочитаемым объяснением; принимает
+  golden-фикстуры как файлы.
+- `util/str::parse_hex` для пакетов/фикстур.
+- Pipeline: решения записываются в explain-ring; RST/ICMP/утечка переводят хост на
+  следующую стратегию; успех сбрасывает счётчик провалов.
+- Тестов 139 (+20): профиль, fallback, watch, explain, pipeline-fallback, parse_hex.
+
 ## [0.6.1] - 2026-12-10
 
 ### Добавлено

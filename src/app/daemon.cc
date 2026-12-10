@@ -41,7 +41,7 @@ bool pollin(const pollfd& descriptor) {
 void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline,
                      std::uint64_t emissions_sent) {
   const nfq::NfqStats& stats = queue.stats();
-  const engine::PipelineStats& pipelined = pipeline.stats();
+  const engine::Stats& pipelined = pipeline.stats();
   log_info(log::Sub::nfq, log::Event::daemon_stats, "queue statistics",
            {{"packets_out", str::from_u64(stats.egress_seen)},
             {"packets_in", str::from_u64(stats.ingress_seen)},
@@ -54,17 +54,7 @@ void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline,
             {"truncated", str::from_u64(stats.truncated)}});
   log_info(log::Sub::eng, log::Event::daemon_stats, "pipeline statistics",
            {{"flow_count", str::from_u64(pipeline.flow_count())},
-            {"hello_ok", str::from_u64(pipelined.hello_ok)},
-            {"hello_malformed", str::from_u64(pipelined.hello_malformed)},
-            {"hold_timeouts", str::from_u64(pipelined.hold_timeouts)},
-            {"gap_aborts", str::from_u64(pipelined.gap_aborts)},
-            {"released", str::from_u64(pipelined.released)},
-            {"strategies_matched", str::from_u64(pipelined.strategies_matched)},
-            {"split_plans", str::from_u64(pipelined.split_plans)},
-            {"plan_failures", str::from_u64(pipelined.plan_failures)},
-            {"fakes_armed", str::from_u64(pipelined.fakes_armed)},
-            {"fake_leaks", str::from_u64(pipelined.fake_leaks)},
-            {"shield_drops", str::from_u64(pipelined.shield_drops)},
+            {"counters", engine::format_text(pipelined)},
             {"emissions_sent", str::from_u64(emissions_sent)}});
 
   const auto kernel_stats = nfq::read_queue_stats();

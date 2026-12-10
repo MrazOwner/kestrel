@@ -1,13 +1,18 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "configs/cfg_model.h"
+#include "engine/engine_explain.h"
+#include "engine/engine_fallback.h"
 #include "engine/engine_flow.h"
-#include "engine/engine_match.h"
 #include "engine/engine_plan.h"
 #include "engine/engine_shield.h"
+#include "engine/engine_stats.h"
+#include "engine/engine_strategy.h"
 #include "packets/pkt.h"
 
 namespace kestrel::engine {
@@ -24,26 +29,9 @@ struct PipelineOptions {
   bool desync_enabled{true};
 };
 
-struct PipelineStats {
-  std::uint64_t packets{0};
-  std::uint64_t held{0};
-  std::uint64_t released{0};
-  std::uint64_t hello_ok{0};
-  std::uint64_t hello_malformed{0};
-  std::uint64_t hold_timeouts{0};
-  std::uint64_t gap_aborts{0};
-  std::uint64_t strategies_matched{0};
-  std::uint64_t flows_created{0};
-  std::uint64_t split_plans{0};
-  std::uint64_t plan_failures{0};
-  std::uint64_t fakes_armed{0};
-  std::uint64_t fake_leaks{0};
-  std::uint64_t shield_drops{0};
-};
-
-// Phase 3 decision path: classify the first payload of an outgoing TCP flow,
-// reassemble a split ClientHello (HOLD + release), pick a strategy by SNI and
-// host patterns. It never modifies packets: decisions are ACCEPT or HOLD.
+// Phase 5 decision path: classify, reassemble a split ClientHello (HOLD), pick a
+// strategy via the compiled profile and per-host fallback, build a DROP+RAW plan
+// and record an explanation for every decision.
 class Pipeline {
  public:
   explicit Pipeline(const cfg::Config& config, PipelineOptions options = {});
@@ -63,25 +51,37 @@ class Pipeline {
   // Releases everything (shutdown or fatal error).
   void release_all();
 
-  [[nodiscard]] const PipelineStats& stats() const {
+  [[nodiscard]] const Stats& stats() const {
     return stats_;
   }
   [[nodiscard]] std::size_t flow_count() const {
     return flows_.size();
+  }
+  [[nodiscard]] std::optional<Explanation> last_explanation() const {
+    return explain_.last();
+  }
+  [[nodiscard]] std::vector<Explanation> recent_explanations(std::size_t limit) const {
+    return explain_.recent(limit);
   }
 
  private:
   void decide(FlowState& flow, std::uint16_t dport);
   void release_flow(FlowState& flow);
   void abort_flow(FlowState& flow);
+  void record(Reason reason, const pkt::FlowKey* key, const FlowState* flow, std::string detail,
+              std::size_t emissions = 0);
+  [[nodiscard]] FlowState* find_flow_by_inbound(const pkt::PktView& view) const;
 
   const cfg::Config& config_;
   PipelineOptions options_;
+  std::optional<Profile> profile_;
   FlowTable flows_;
   Shield shield_;
+  Fallback fallback_;
+  ExplainLog explain_;
   std::vector<std::uint32_t> releases_;
   std::vector<PendingPlan> plans_;
-  PipelineStats stats_;
+  Stats stats_;
   std::uint64_t last_expire_ms_{0};
 };
 

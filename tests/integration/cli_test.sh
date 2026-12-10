@@ -61,6 +61,11 @@ run_case() {
   fi
 }
 
+hello_hex="$(sed -n 's/^packet: //p' tests/golden/cases/ipv4_tcp_tls_clienthello.txt | head -1)"
+run_case "explain tls packet" 0 "reason=strategy_applied" "strategy=default" -- explain --hex "$hello_hex"
+run_case "explain json" 0 '"reason":"strategy_applied"' -- explain --json --hex "$hello_hex"
+run_case "explain without packet" 1 "needs a packet" -- explain
+
 run_case "--version" 0 "kestrel " "schema_version: 1" -- --version
 run_case "version" 0 -- version
 run_case "--help" 0 "usage: kestrel" -- --help

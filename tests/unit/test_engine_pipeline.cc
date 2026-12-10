@@ -266,3 +266,58 @@ TEST(pipeline_emits_fake_before_split_and_arms_shield) {
   CHECK(feed_inbound(harness, 0x10, fake_seq + fake_len, 92) == kestrel::engine::Verdict::accept);
   CHECK_EQ(harness.pipeline.stats().fake_leaks, 1u);
 }
+
+TEST(pipeline_switches_strategy_for_host_after_rst) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::Strategy second = config.strategies[0];
+  second.name = "second";
+  config.strategies.push_back(second);
+  FlowHarness harness(std::move(config));
+
+  const auto hello = kestrel::testutil::build_client_hello("fail.example");
+  CHECK(harness.feed(hello, 200) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  const auto first_explanation = harness.pipeline.last_explanation();
+  CHECK(first_explanation.has_value());
+  CHECK_EQ(first_explanation->strategy, std::string("default"));
+
+  // The server resets the connection: the shield drops the RST and the host is
+  // marked as failing for the current strategy.
+  CHECK(feed_inbound(harness, 0x04, 0, 201) == kestrel::engine::Verdict::drop);
+  CHECK_EQ(harness.pipeline.stats().shield_drops, 1u);
+
+  // A new connection to the same host must start with the next strategy.
+  harness.sport = 50011;
+  harness.seq = 777777;
+  CHECK(harness.feed(hello, 202) == kestrel::engine::Verdict::hold);
+  const auto second_explanation = harness.pipeline.last_explanation();
+  CHECK(second_explanation.has_value());
+  CHECK_EQ(second_explanation->strategy, std::string("second"));
+  CHECK(harness.pipeline.stats().fallback_switches >= 1u);
+}
+
+TEST(pipeline_reports_success_signal_on_server_data) {
+  const auto hello = kestrel::testutil::build_client_hello("ok.example");
+  FlowHarness harness;
+  CHECK(harness.feed(hello, 210) == kestrel::engine::Verdict::hold);
+
+  // Server sends application data: the strategy worked, fallback is reset.
+  auto spec = kestrel::pkt::BuildSpec{};
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 2};
+  spec.dst = {10, 0, 0, 1};
+  spec.sport = 443;
+  spec.dport = harness.sport;
+  spec.seq = 9000;
+  spec.ack = 1000;
+  spec.flags = 0x18;
+  const std::vector<std::uint8_t> data = {1, 2, 3};
+  spec.payload = data;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  CHECK(harness.pipeline.on_packet(*view, 211, /*egress=*/false) ==
+        kestrel::engine::Verdict::accept);
+}

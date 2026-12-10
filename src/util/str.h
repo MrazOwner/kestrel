@@ -25,4 +25,9 @@ namespace kestrel::str {
 
 [[nodiscard]] std::string from_u64(std::uint64_t value);
 
+// Parses hex bytes with optional whitespace between pairs ("45 00 ff" or
+// "4500ff"). Returns nullopt on odd length or invalid digits. Used by
+// `kestrel explain --hex` and fixtures.
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> parse_hex(std::string_view text);
+
 }  // namespace kestrel::str

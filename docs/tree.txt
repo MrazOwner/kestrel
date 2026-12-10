@@ -15,6 +15,7 @@ src/app/cli_global.cc|done||
 src/app/cli_global.h|done||
 src/app/cmd_config.cc|done||
 src/app/cmd_doctor.cc|done||
+src/app/cmd_explain.cc|done||
 src/app/cmd_run.cc|done||
 src/app/cmd_selftest.cc|done||
 src/app/cmd_version.cc|done||
@@ -56,6 +57,10 @@ src/desync/desync_ttl.cc|done||
 src/desync/desync_ttl.h|done||
 src/desync/fake_guard.cc|done||
 src/desync/fake_guard.h|done||
+src/engine/engine_explain.cc|done||
+src/engine/engine_explain.h|done||
+src/engine/engine_fallback.cc|done||
+src/engine/engine_fallback.h|done||
 src/engine/engine_flow.cc|done||
 src/engine/engine_flow.h|done||
 src/engine/engine_match.cc|done||
@@ -65,8 +70,16 @@ src/engine/engine_pipeline.h|done||
 src/engine/engine_plan.h|done||
 src/engine/engine_shield.cc|done||
 src/engine/engine_shield.h|done||
+src/engine/engine_stats.cc|done||
+src/engine/engine_stats.h|done||
 src/engine/engine_steps.cc|done||
 src/engine/engine_steps.h|done||
+src/engine/engine_strategy.cc|done||
+src/engine/engine_strategy.h|done||
+src/engine/engine_watch.cc|done||
+src/engine/engine_watch.h|done||
+src/engine/reason.cc|done||
+src/engine/reason.h|done||
 src/l7/l7.cc|done||
 src/l7/l7.h|done||
 src/l7/l7_http.cc|done||
@@ -141,17 +154,6 @@ src/capture/capture_policy.cc|planned|5|
 src/capture/capture_policy.h|planned|5|
 src/capture/capture_annotate.cc|planned|5|
 src/capture/capture_annotate.h|planned|5|
-src/engine/engine_strategy.cc|planned|5|strategy model extraction
-src/engine/engine_strategy.h|planned|5|
-src/engine/engine_fallback.cc|planned|5|retry/backoff/cache
-src/engine/engine_fallback.h|planned|5|
-src/engine/engine_watch.cc|planned|5|failure detection
-src/engine/engine_watch.h|planned|5|
-src/engine/engine_explain.cc|planned|5|reason codes and explain
-src/engine/engine_explain.h|planned|5|
-src/engine/engine_stats.cc|planned|5|
-src/engine/engine_stats.h|planned|5|
-src/engine/reason.h|planned|5|
 src/app/reload.cc|planned|5|SIGHUP reload
 src/app/reload.h|planned|5|
 src/app/netmon.cc|planned|5|link/route monitor

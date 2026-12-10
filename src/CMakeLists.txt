@@ -45,6 +45,12 @@ add_library(
   engine/engine_pipeline.cc
   engine/engine_steps.cc
   engine/engine_shield.cc
+  engine/reason.cc
+  engine/engine_stats.cc
+  engine/engine_strategy.cc
+  engine/engine_fallback.cc
+  engine/engine_watch.cc
+  engine/engine_explain.cc
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
   nfqueue/nfq.cc
@@ -66,6 +72,7 @@ add_library(
   app/cmd_version.cc
   app/cmd_doctor.cc
   app/cmd_selftest.cc
+  app/cmd_explain.cc
 )
 
 target_include_directories(

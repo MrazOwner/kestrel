@@ -21,11 +21,12 @@ struct CommandSpec {
   int (*run)(int, char**, const GlobalOpts&);
 };
 
-constexpr std::array<CommandSpec, 5> k_commands = {
+constexpr std::array<CommandSpec, 6> k_commands = {
     {{"run", "intercept and desync traffic", &run_run},
      {"config", "inspect and validate configuration", &run_config},
      {"doctor", "diagnose the environment", &run_doctor},
      {"selftest", "validate config and ruleset (no kernel changes)", &run_selftest},
+     {"explain", "explain the decision for a given packet", &run_explain},
      {"version", "print version information", &run_version}}};
 
 const CommandSpec* find_command(std::string_view name) {
@@ -58,6 +59,7 @@ void print_usage(std::FILE* out) {
       "  config    inspect and validate configuration\n"
       "  doctor    diagnose the environment (capabilities, nftables, nfqueue)\n"
       "  selftest  validate config and ruleset without touching the kernel\n"
+      "  explain   explain the decision for a given packet\n"
       "  version   print version information\n"
       "\n"
       "global options:\n"
@@ -147,6 +149,21 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --queue-out=N      nfqueue number for egress\n"
         "  --queue-in=N       nfqueue number for ingress\n"
         "  --fake-ttl=N       hop limit for fake packets, 1..32\n",
+        out);
+    return;
+  }
+  if (command == "explain") {
+    std::fputs(
+        "usage: kestrel explain (--hex \"45 00 ...\" | --packet <file>) [--json]\n"
+        "\n"
+        "Runs one raw IP packet through the decision pipeline and prints why the\n"
+        "engine did what it did: reason code, matched host/strategy, emissions count\n"
+        "and a hint. No privileges and no kernel state are needed.\n"
+        "\n"
+        "options:\n"
+        "  --hex 'HEX BYTES'  packet bytes as text\n"
+        "  --packet <file>    packet bytes from a file (same text format)\n"
+        "  --json             machine-readable output\n",
         out);
     return;
   }

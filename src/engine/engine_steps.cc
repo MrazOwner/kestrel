@@ -9,7 +9,7 @@
 
 namespace kestrel::engine {
 
-bool build_split_plan(const cfg::Strategy& strategy, const pkt::PktView& first_packet,
+bool build_split_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
                       std::optional<std::size_t> sni_offset, PendingPlan& plan) {
   if (!first_packet.has_l4() || first_packet.payload_len == 0) {
     plan.reason = "first packet has no payload";
@@ -17,7 +17,7 @@ bool build_split_plan(const cfg::Strategy& strategy, const pkt::PktView& first_p
   }
 
   bool ignored_fake_ttl = false;
-  for (const cfg::Step& step : strategy.steps) {
+  for (const cfg::Step& step : steps) {
     if (step.kind == cfg::StepKind::fake || step.kind == cfg::StepKind::ttl) {
       ignored_fake_ttl = true;
       continue;

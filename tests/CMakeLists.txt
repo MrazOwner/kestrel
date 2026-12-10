@@ -19,6 +19,10 @@ add_executable(
   unit/test_split.cc
   unit/test_fake_guard.cc
   unit/test_engine_shield.cc
+  unit/test_engine_strategy.cc
+  unit/test_engine_fallback.cc
+  unit/test_engine_watch.cc
+  unit/test_engine_explain.cc
 )
 
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)

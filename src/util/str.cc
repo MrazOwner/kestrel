@@ -100,6 +100,37 @@ std::optional<bool> parse_bool(std::string_view text) {
   return std::nullopt;
 }
 
+std::optional<std::vector<std::uint8_t>> parse_hex(std::string_view text) {
+  std::vector<std::uint8_t> bytes;
+  int high = -1;
+  for (const char symbol : text) {
+    if (symbol == ' ' || symbol == '\t' || symbol == '\n' || symbol == '\r') {
+      continue;
+    }
+    int digit = -1;
+    if (symbol >= '0' && symbol <= '9') {
+      digit = symbol - '0';
+    } else if (symbol >= 'a' && symbol <= 'f') {
+      digit = symbol - 'a' + 10;
+    } else if (symbol >= 'A' && symbol <= 'F') {
+      digit = symbol - 'A' + 10;
+    } else {
+      return std::nullopt;
+    }
+    if (high < 0) {
+      high = digit;
+    } else {
+      bytes.push_back(static_cast<std::uint8_t>((static_cast<unsigned>(high) << 4u) |
+                                                static_cast<unsigned>(digit)));
+      high = -1;
+    }
+  }
+  if (high >= 0) {
+    return std::nullopt;
+  }
+  return bytes;
+}
+
 std::string from_u64(std::uint64_t value) {
   char buffer[32] = {};
   const auto [ptr, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value, 10);

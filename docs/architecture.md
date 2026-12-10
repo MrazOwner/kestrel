@@ -1,9 +1,10 @@
 # Kestrel — архитектура
 
-**Статус:** фазы 0–4 завершены: скелет, pass-through, пакеты, L7 (+HOLD/replay),
-split через DROP+RAW, fake + fake_guard + shield + детектор утечки.
-Инвариант «фейк не принимается сервером» проверяется трёхнэймспейсным стендом.
-Документ — единственный источник правды по архитектуре.
+**Статус:** фазы 0–4 завершены, фаза 5a — движок решений: скелет, pass-through,
+пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake + fake_guard + shield + детектор
+утечки, компилируемый профиль, per-host fallback с backoff, reason codes и
+`kestrel explain`. Инвариант «фейк не принимается сервером» проверяется
+трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
 Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».
 
@@ -282,7 +283,9 @@ IP/host**: агрессивные повторы провоцируют бан I
 
 - **Reason codes** (`engine/reason.h`): `no_match, l7_unsupported, fake_rejected:{ttl,badsum,md5,seq},
   plan_invalid, fallback_exhausted, queue_overflow, shield_hit, ech_no_sni, hold_timeout`.
-- **`kestrel explain --host h:443 [--live|--pcap f]`** — почему так решили (работает на pcap без root).
+- **`kestrel explain (--hex DATA | --packet FILE) [--json]`** — прогоняет один
+  IP-пакет через движок без root и печатает решение: reason code, flow, host,
+  стратегию, число emissions, hint. Реализовано в фазе 5a; live/pcap-режимы — позже.
 - **Black box:** кольцо последних ~4096 решений в памяти + crash-safe дамп `last.pcapng`/`last.jsonl`
   при фатальной ошибке/SIGUSR2. `kestrel dump --last 60s [--flow]`.
 - **`kestrel capture --pcapng out [--tuple] --annotate`** — аннотации на пакет: strategy, verdict,
