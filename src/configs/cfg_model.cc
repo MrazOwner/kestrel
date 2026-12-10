@@ -1,0 +1,60 @@
+#include "configs/cfg_model.h"
+
+#include <array>
+
+#include "util/str.h"
+
+namespace kestrel::cfg {
+
+namespace {
+
+constexpr std::array<std::string_view, 3> k_l7_names = {"any", "tls", "http"};
+constexpr std::array<std::string_view, 4> k_fooling_names = {"ttl", "badsum", "badseq", "md5sig"};
+constexpr std::array<std::string_view, 6> k_step_names = {"split", "fake", "disorder",
+                                                          "ttl",   "drop", "accept"};
+
+}  // namespace
+
+std::string_view to_string(L7 value) {
+  return k_l7_names[static_cast<std::uint8_t>(value)];
+}
+
+std::string_view to_string(Fooling value) {
+  return k_fooling_names[static_cast<std::uint8_t>(value)];
+}
+
+std::string_view to_string(StepKind value) {
+  return k_step_names[static_cast<std::uint8_t>(value)];
+}
+
+std::optional<L7> parse_l7(std::string_view text) {
+  const std::string lowered = str::to_lower(str::trim(text));
+  for (std::size_t i = 0; i < k_l7_names.size(); ++i) {
+    if (lowered == k_l7_names[i]) {
+      return static_cast<L7>(i);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<Fooling> parse_fooling(std::string_view text) {
+  const std::string lowered = str::to_lower(str::trim(text));
+  for (std::size_t i = 0; i < k_fooling_names.size(); ++i) {
+    if (lowered == k_fooling_names[i]) {
+      return static_cast<Fooling>(i);
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<StepKind> parse_step_kind(std::string_view text) {
+  const std::string lowered = str::to_lower(str::trim(text));
+  for (std::size_t i = 0; i < k_step_names.size(); ++i) {
+    if (lowered == k_step_names[i]) {
+      return static_cast<StepKind>(i);
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace kestrel::cfg

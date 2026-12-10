@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# End-to-end checks for the Kestrel CLI contract.
+#
+# usage: tests/integration/cli_test.sh [path-to-kestrel]
+set -uo pipefail
+
+root_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd -- "$root_dir"
+
+bin="${1:-build/debug/kestrel}"
+
+if [[ ! -x "$bin" ]]; then
+  echo "cli: binary not found or not executable: $bin" >&2
+  echo "cli: 0 passed, 0 failed" >&2
+  exit 1
+fi
+
+passed=0
+failed=0
+
+# run_case <description> <expected-rc> [required-substring...] [-- command-args...]
+run_case() {
+  local description="$1"
+  local expected_rc="$2"
+  shift 2
+
+  local expected=()
+  while (($# > 0)) && [[ "$1" != "--" ]]; do
+    expected+=("$1")
+    shift
+  done
+  if (($# > 0)) && [[ "$1" == "--" ]]; then
+    shift
+  fi
+
+  local output rc
+
+  output="$("$bin" "$@" </dev/null 2>&1)"
+  rc=$?
+
+  local reason=""
+  if [[ "$rc" -ne "$expected_rc" ]]; then
+    reason="expected exit code $expected_rc, got $rc"
+  fi
+
+  local needle
+  for needle in "${expected[@]}"; do
+    if ! printf '%s\n' "$output" | grep -Fq -- "$needle"; then
+      [[ -n "$reason" ]] && reason+="; "
+      reason+="missing output substring '$needle'"
+    fi
+  done
+
+  if [[ -z "$reason" ]]; then
+    printf 'ok %s\n' "$description"
+    passed=$((passed + 1))
+  else
+    printf 'FAIL %s: %s\n' "$description" "$reason"
+    printf '%s\n' "$output" | sed 's/^/  | /'
+    failed=$((failed + 1))
+  fi
+}
+
+run_case "--version" 0 "kestrel 0.0.1" "schema_version: 1" -- --version
+run_case "version" 0 -- version
+run_case "--help" 0 "usage: kestrel" -- --help
+run_case "no arguments" 1
+run_case "help run" 0 -- help run
+run_case "unknown command" 1 -- frobnicate
+run_case "config check" 0 ok -- config check
+run_case "config print --json" 0 '"schema_version": 1' -- config print --json
+run_case "config default --json" 0 '"schema_version": 1' -- config default --json
+run_case "config schema --json" 0 '"table"' -- config schema --json
+run_case "config check --fake-ttl 99" 1 fake_ttl -- config check --fake-ttl 99
+run_case "run --dry-run" 0 "[[strategy]]" -- run --dry-run
+run_case "run without privileges" 75 "phase 1" -- run
+run_case "run with missing config" 1 "v1.1" -- run --config /tmp/x.toml
+run_case "--format json version" 0 -- --format json version
+run_case "unknown global flag" 1 -- --bogus
+run_case "-q version" 0 -- -q version
+
+printf 'cli: %d passed, %d failed\n' "$passed" "$failed"
+
+if ((failed > 0)); then
+  exit 1
+fi
+exit 0

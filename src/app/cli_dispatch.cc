@@ -1,0 +1,182 @@
+#include "app/cli_dispatch.h"
+
+#include <array>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+#include "app/cli_global.h"
+#include "app/commands.h"
+#include "configs/cfg_model.h"
+#include "log/log.h"
+#include "util/result.h"
+
+namespace kestrel::app {
+
+namespace {
+
+struct CommandSpec {
+  std::string_view name;
+  std::string_view summary;
+  int (*run)(int, char**, const GlobalOpts&);
+};
+
+constexpr std::array<CommandSpec, 3> k_commands = {
+    {{"run", "intercept and desync traffic", &run_run},
+     {"config", "inspect and validate configuration", &run_config},
+     {"version", "print version information", &run_version}}};
+
+const CommandSpec* find_command(std::string_view name) {
+  for (const CommandSpec& spec : k_commands) {
+    if (spec.name == name) {
+      return &spec;
+    }
+  }
+  return nullptr;
+}
+
+bool wants_help(int argc, char** argv) {
+  for (int i = 0; i < argc; ++i) {
+    const std::string_view argument = argv[i];
+    if (argument == "-h" || argument == "--help") {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+void print_usage(std::FILE* out) {
+  std::fputs(
+      "usage: kestrel [global options] <command> [options]\n"
+      "\n"
+      "commands:\n"
+      "  run       intercept and desync traffic\n"
+      "  config    inspect and validate configuration\n"
+      "  version   print version information\n"
+      "\n"
+      "global options:\n"
+      "  -v, -vv          increase log verbosity (debug, trace)\n"
+      "  -q, --quiet      only errors\n"
+      "  --format=FMT     log format: pretty|plain|json\n"
+      "  --log-level=L    log level: err|warn|info|debug|trace\n"
+      "  --no-color       disable colors on a tty\n"
+      "  --version        print version and exit\n"
+      "  --help           print this help and exit\n"
+      "\n"
+      "run 'kestrel help <command>' for command details.\n"
+      "exit codes: 0 ok, 1 usage/config, 2 capabilities, 3 nftables, 4 nfqueue, 5 selftest, "
+      "75 runtime\n",
+      out);
+}
+
+void print_command_help(std::FILE* out, std::string_view command) {
+  if (command == "run") {
+    std::fputs(
+        "usage: kestrel run [--dry-run] [options]\n"
+        "\n"
+        "Compiles the configuration and starts the desync engine. Phase 0 only supports\n"
+        "--dry-run: the nfqueue backend arrives in phase 1.\n"
+        "\n"
+        "options:\n"
+        "  --dry-run          print the resolved configuration and exit\n"
+        "  --table=NAME       nftables table name (default: kestrel)\n"
+        "  --queue-out=N      nfqueue number for egress (default: 0)\n"
+        "  --queue-in=N       nfqueue number for ingress (default: 1)\n"
+        "  --fake-ttl=N       hop limit for fake packets, 3..32 (default: 8)\n"
+        "  --fail-closed      drop traffic instead of falling open\n"
+        "  --log-level=L      log level: err|warn|info|debug|trace\n"
+        "  --log-format=F     log format: pretty|plain|json\n",
+        out);
+    return;
+  }
+  if (command == "config") {
+    std::fputs(
+        "usage: kestrel config <check|print|default|schema> [options]\n"
+        "\n"
+        "subcommands:\n"
+        "  check      validate the configuration, print 'ok' and exit 0\n"
+        "  print      print the resolved configuration (canonical text)\n"
+        "  default    print the built-in default configuration\n"
+        "  schema     print the configuration schema\n"
+        "\n"
+        "options:\n"
+        "  --json             machine-readable output\n"
+        "  --table=NAME       nftables table name\n"
+        "  --queue-out=N      nfqueue number for egress\n"
+        "  --queue-in=N       nfqueue number for ingress\n"
+        "  --fake-ttl=N       hop limit for fake packets, 3..32\n"
+        "  --fail-closed      drop traffic instead of falling open\n"
+        "  --log-level=L      log level: err|warn|info|debug|trace\n"
+        "  --log-format=F     log format: pretty|plain|json\n",
+        out);
+    return;
+  }
+  if (command == "version") {
+    std::fputs(
+        "usage: kestrel version\n\nPrint version, git revision, build type and config "
+        "schema version.\n",
+        out);
+    return;
+  }
+}
+
+int dispatch(int argc, char** argv) {
+  const auto global = parse_global(argc, argv);
+  if (!global) {
+    log::bootstrap_error(global.error().message);
+    return exit_code(global.error().code);
+  }
+
+  if (global->version) {
+    return run_version(argc, argv, global->opts);
+  }
+  if (global->help) {
+    print_usage(stdout);
+    return 0;
+  }
+
+  log::Logger& logger = log::logger();
+  logger.configure(global->opts.level, global->opts.format);
+  logger.set_color(!global->opts.no_color);
+
+  int index = global->next;
+  if (index >= argc) {
+    print_usage(stderr);
+    log_err(log::Sub::cli, log::Event::cli_no_command, "no command given");
+    return exit_code(Err::usage);
+  }
+
+  const std::string_view name = argv[index];
+  if (name == "help") {
+    if (index + 1 >= argc) {
+      print_usage(stdout);
+      return 0;
+    }
+    const std::string_view target = argv[index + 1];
+    if (find_command(target) == nullptr) {
+      log_err(log::Sub::cli, log::Event::cli_unknown_command,
+              "unknown command '" + std::string(target) + "' (try 'kestrel --help')");
+      return exit_code(Err::usage);
+    }
+    print_command_help(stdout, target);
+    return 0;
+  }
+
+  const CommandSpec* command = find_command(name);
+  if (command == nullptr) {
+    log_err(log::Sub::cli, log::Event::cli_unknown_command,
+            "unknown command '" + std::string(name) + "' (try 'kestrel --help')");
+    return exit_code(Err::usage);
+  }
+
+  if (wants_help(argc - index, argv + index)) {
+    print_command_help(stdout, command->name);
+    return 0;
+  }
+
+  return command->run(argc - index, argv + index, global->opts);
+}
+
+}  // namespace kestrel::app

@@ -1,0 +1,23 @@
+# Build artifacts
+/build/
+/cmake-build-*/
+compile_commands.json
+
+# Objects and libraries
+*.o
+*.a
+*.so
+*.d
+
+# Editor and OS noise
+*.swp
+*.swo
+.DS_Store
+.cache/
+.idea/
+.vscode/
+
+# Local runtime artifacts
+/run/
+*.pcap
+*.pcapng
