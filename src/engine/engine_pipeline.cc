@@ -175,7 +175,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       return Verdict::accept;
     }
     PendingPlan plan;
-    if (build_split_plan(strategy->steps, view, flow.sni_offset, plan)) {
+    if (build_plan(strategy->steps, view, flow.sni_offset, config_.fake_ttl, plan)) {
       plan.drop_ids.push_back(id);
       plan.reason = "retransmit " + plan.reason;
       ++stats_.split_plans;
@@ -261,7 +261,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         std::span<const std::uint8_t>(flow.first_packet.data(), flow.first_packet.size()));
     PendingPlan plan;
     if (strategy != nullptr && first_view.has_value() &&
-        build_split_plan(strategy->steps, *first_view, flow.sni_offset, plan)) {
+        build_plan(strategy->steps, *first_view, flow.sni_offset, config_.fake_ttl, plan)) {
       const cfg::Step* fake_step = nullptr;
       for (const cfg::Step& step : strategy->steps) {
         if (step.kind == cfg::StepKind::fake) {
@@ -279,10 +279,17 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         }
         const auto fake = desync::make_fake(*first_view, fake_params, flow.host, config_.fake_ttl);
         if (fake.has_value()) {
-          plan.emissions.insert(plan.emissions.begin(), Emission{fake->bytes});
+          const std::size_t copies =
+              fake_step->repeats == 0 ? 1 : static_cast<std::size_t>(fake_step->repeats);
+          for (std::size_t copy = 0; copy < copies; ++copy) {
+            plan.emissions.insert(plan.emissions.begin(), Emission{fake->bytes});
+          }
           shield_.arm(flow.key, fake->seq, fake->payload_len, now_ms);
           ++stats_.fakes_armed;
           plan.reason += ",fake(" + fake->layers + ")";
+          if (copies > 1) {
+            plan.reason += "x" + str::from_u64(copies);
+          }
           log_debug(log::Sub::eng, log::Event::packet_trace, "fake approved",
                     {{"layers", fake->layers},
                      {"ttl", str::from_u64(fake->ttl)},

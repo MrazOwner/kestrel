@@ -36,6 +36,8 @@ enum class StepKind : std::uint8_t {
   drop = 4,
   accept = 5,
   ipfrag = 6,
+  dup = 7,
+  seqovl = 8,
 };
 
 struct Step {
@@ -44,6 +46,12 @@ struct Step {
   std::string at;
   // Hop limit used by fake/ttl steps.
   std::uint8_t fake_ttl{8};
+  // 'seqovl': number of overlapping prefix bytes; 'fake'/'dup': copy count.
+  // Zero means the technique default (1 fake copy, 2 dup copies).
+  std::uint16_t overlap{0};
+  std::uint8_t repeats{0};
+  // 'seqovl': prefix payload as hex ("00ff..."); empty means zero-filled.
+  std::string pattern;
   // Protection layers requested for the fake packet.
   std::vector<Fooling> fool;
 };

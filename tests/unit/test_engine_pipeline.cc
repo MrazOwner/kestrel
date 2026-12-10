@@ -378,3 +378,25 @@ TEST(pipeline_drops_icmp_redirect) {
   CHECK(harness.pipeline.on_packet(*view, 302, /*egress=*/false) == kestrel::engine::Verdict::drop);
   CHECK_EQ(harness.pipeline.stats().filtered_redirect, 1u);
 }
+
+TEST(pipeline_repeats_fake_when_requested) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  std::size_t fake_index = config.strategies[0].steps.size();
+  for (std::size_t i = 0; i < config.strategies[0].steps.size(); ++i) {
+    if (config.strategies[0].steps[i].kind == kestrel::cfg::StepKind::fake) {
+      fake_index = i;
+      break;
+    }
+  }
+  CHECK(fake_index < config.strategies[0].steps.size());
+  config.strategies[0].steps[fake_index].repeats = 3;
+  FlowHarness harness(std::move(config));
+
+  const auto hello = kestrel::testutil::build_client_hello("repeat.example");
+  CHECK(harness.feed(hello, 400) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  // 3 fake copies + 2 split segments.
+  CHECK_EQ(plans[0].emissions.size(), 5u);
+  CHECK(plans[0].reason.find("fake(") != std::string::npos);
+}

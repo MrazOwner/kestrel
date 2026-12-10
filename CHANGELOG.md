@@ -4,6 +4,29 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.10.0] - 2026-12-10
+
+### Добавлено (фаза 6b: техники)
+
+- `step:ttl` — переписывает hop limit реального пакета без fake (v4/v6), оригинал
+  дропается; значение из шага или глобального `fake_ttl` (`0` = inherit).
+- `step:dup` — N копий сегмента: N-1 с TTL=1 (DPI видит дубликаты, сервер — нет),
+  последняя нормальная.
+- `step:seqovl` — prefix-сегмент с `seq = seq - overlap` и decoy-payload
+  (`pattern` hex, иначе нули), затем реальный payload; сервер отбрасывает старые
+  данные, DPI теряет поток.
+- `fakeopt:repeats` — повтор fake N раз в одном плане.
+- Конфиг: аддитивные поля `overlap`, `pattern`, `repeats` у шага; валидация
+  (`overlap 1..1024`, hex-паттерн, `repeats 0..16`, `at` запрещён у ttl/dup/seqovl).
+- Новые шаги в схеме: `dup`, `seqovl`; dump text/json и schema обновлены.
+- Тестов 158 (+6): engine_steps (ttl/dup/seqovl), fake repeats, валидация.
+
+### Изменено
+
+- `docs/flags.txt`: `ttl`, `dup`, `seqovl`, `fakeopt:repeats` переведены в `done`
+  (фаза 6); осталось 19 planned.
+- `docs/tree.txt`: `desync_dup`, `desync_seqovl` переведены из planned в done.
+
 ## [0.9.0] - 2026-12-10
 
 ### Добавлено (фаза 6a: IPv6 и ответный фильтр)

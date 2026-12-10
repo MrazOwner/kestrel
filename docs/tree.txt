@@ -60,6 +60,8 @@ src/desync/desync_blob.cc|done||
 src/desync/desync_blob.h|done||
 src/desync/desync_checksum.cc|done||
 src/desync/desync_checksum.h|done||
+src/desync/desync_dup.cc|done||
+src/desync/desync_dup.h|done||
 src/desync/desync_fake.cc|done||
 src/desync/desync_fake.h|done||
 src/desync/desync_ipopt.cc|done||
@@ -69,6 +71,8 @@ src/desync/desync_md5.h|done||
 src/desync/desync_params.h|done||
 src/desync/desync_seq.cc|done||
 src/desync/desync_seq.h|done||
+src/desync/desync_seqovl.cc|done||
+src/desync/desync_seqovl.h|done||
 src/desync/desync_ttl.cc|done||
 src/desync/desync_ttl.h|done||
 src/desync/fake_guard.cc|done||
@@ -167,14 +171,10 @@ src/app/netmon.h|planned|6|
 src/app/ctl_proto.h|merged|5|protocol is line-based text inside ctl.cc
 src/app/state_lock.cc|planned|6|single-instance flock, phase 6
 src/app/state_lock.h|planned|6|
-src/desync/desync_seqovl.cc|planned|5|seqovl technique
-src/desync/desync_seqovl.h|planned|5|
 src/desync/desync_flags.cc|planned|5|
 src/desync/desync_flags.h|planned|5|
 src/desync/desync_window.cc|planned|5|
 src/desync/desync_window.h|planned|5|
-src/desync/desync_dup.cc|planned|5|
-src/desync/desync_dup.h|planned|5|
 src/desync/desync_fooling.cc|planned|5|DPI class -> fooling set
 src/desync/desync_fooling.h|planned|5|
 src/l7/l7_tls_build.cc|planned|5|fake from a real ClientHello

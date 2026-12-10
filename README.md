@@ -10,7 +10,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 **Статус:** фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
 (профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика
 (ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox); фаза 6a — IPv6-фрагментация,
-слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect; фаза 6b — техники
+`ttl`, `dup`, `seqovl` и `fakeopt:repeats`. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
 реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
@@ -134,10 +135,10 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 | слой | `badseq` | out-of-window sequence |
 | слой | `md5sig` | TCP MD5 option (kind 19) |
 
-**Запланировано:** фаза 6 — `ttl`, `seqovl`, `oob`, `tlsrec`, `wssize`, `mss`, `dup`,
-fooling `datanoack`/`ts`/`badack`, опции fake (`repeats`, `delay`, `source=real-ch`,
-`dupsid`, `padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
-`stateless`, `ech`); фаза 7 — `tamper`, `quic-block`.
+**Запланировано:** фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
+`datanoack`/`ts`/`badack`, опции fake (`delay`, `source=real-ch`, `dupsid`,
+`padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
+`stateless`, `ech`), `probe`; фаза 7 — `tamper`, `quic-block`.
 | `kestrel explain (--hex | --packet) [--json]` | прогнать один пакет и объяснить решение |
 | `kestrel status [--json]` | живое состояние демона через ctl-сокет |
 | `kestrel dump [--last N] [--json]` | последние решения живого демона |

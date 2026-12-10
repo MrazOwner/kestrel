@@ -69,6 +69,15 @@ std::string dump_text(const Config& config) {
       if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
         append_key(out, "fake_ttl", str::from_u64(step.fake_ttl));
       }
+      if (step.kind == StepKind::seqovl) {
+        append_key(out, "overlap", str::from_u64(step.overlap));
+        if (!step.pattern.empty()) {
+          append_key(out, "pattern", step.pattern);
+        }
+      }
+      if (step.repeats != 0) {
+        append_key(out, "repeats", str::from_u64(step.repeats));
+      }
       if (!step.fool.empty()) {
         append_key(out, "fool", fooling_text(step.fool));
       }
@@ -146,6 +155,19 @@ std::string dump_json(const Config& config) {
         out.append(", \"fake_ttl\": ");
         out.append(str::from_u64(step.fake_ttl));
       }
+      if (step.kind == StepKind::seqovl) {
+        out.append(", \"overlap\": ");
+        out.append(str::from_u64(step.overlap));
+        if (!step.pattern.empty()) {
+          out.append(", \"pattern\": \"");
+          out.append(log::json_escape(step.pattern));
+          out.push_back('"');
+        }
+      }
+      if (step.repeats != 0) {
+        out.append(", \"repeats\": ");
+        out.append(str::from_u64(step.repeats));
+      }
       if (!step.fool.empty()) {
         out.append(", \"fool\": [");
         for (std::size_t f = 0; f < step.fool.size(); ++f) {
@@ -188,10 +210,13 @@ std::string schema_json() {
     "steps": "array of step objects, non-empty; drop/accept may only be the last step"
   },
   "step_fields": {
-    "do": "split|fake|disorder|ttl|drop|accept|ipfrag",
-    "at": "position specifier, required for split and disorder",
-    "fake_ttl": "u8, 1..32",
-    "fool": "array of ttl|badsum|badseq|md5sig"
+    "do": "split|disorder|ipfrag|fake|ttl|dup|seqovl|drop|accept",
+    "at": "position specifier, required for split|disorder|ipfrag",
+    "fake_ttl": "u8, 0..32; 0 means inherit the global fake_ttl",
+    "overlap": "u16, 1..1024, required for seqovl",
+    "pattern": "hex string for seqovl prefix, empty = zero fill",
+    "repeats": "u8, 0..16; fake or dup copies, 0 means the technique default",
+    "fool": "array of ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2"
   }
 }
 )";

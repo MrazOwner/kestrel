@@ -39,6 +39,8 @@ add_library(
   desync/desync_checksum.cc
   desync/desync_md5.cc
   desync/desync_ipopt.cc
+  desync/desync_dup.cc
+  desync/desync_seqovl.cc
   desync/desync_fake.cc
   desync/fake_guard.cc
   engine/engine_flow.cc

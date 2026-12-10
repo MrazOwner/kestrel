@@ -116,7 +116,8 @@ TEST(cfg_dump_json_has_schema_version) {
 TEST(cfg_schema_json_mentions_fields) {
   const std::string schema = kestrel::cfg::schema_json();
   CHECK(schema.find("\"table\"") != std::string::npos);
-  CHECK(schema.find("\"split|fake|disorder|ttl|drop|accept|ipfrag\"") != std::string::npos);
+  CHECK(schema.find("\"split|disorder|ipfrag|fake|ttl|dup|seqovl|drop|accept\"") !=
+        std::string::npos);
 }
 
 TEST(cfg_accepts_new_fake_layers) {
@@ -146,6 +147,41 @@ TEST(cfg_accepts_ipfrag_step_and_requires_position) {
   const auto compiled = kestrel::cfg::compile(config);
   CHECK(!compiled.has_value());
   CHECK(compiled.error().message.find(".at") != std::string::npos);
+}
+
+TEST(cfg_validates_seqovl_and_position_less_steps) {
+  auto config = default_config();
+  kestrel::cfg::Step seqovl;
+  seqovl.kind = kestrel::cfg::StepKind::seqovl;
+  seqovl.overlap = 0;
+  config.strategies[0].steps = {seqovl};
+  const auto missing_overlap = kestrel::cfg::compile(config);
+  CHECK(!missing_overlap.has_value());
+  CHECK(missing_overlap.error().message.find(".overlap") != std::string::npos);
+
+  config.strategies[0].steps[0].overlap = 8;
+  config.strategies[0].steps[0].pattern = "zz";
+  const auto bad_pattern = kestrel::cfg::compile(config);
+  CHECK(!bad_pattern.has_value());
+  CHECK(bad_pattern.error().message.find(".pattern") != std::string::npos);
+
+  config.strategies[0].steps[0].pattern = "00112233";
+  CHECK(kestrel::cfg::compile(config).has_value());
+
+  // `at` is meaningless for ttl/dup and must be rejected, not ignored.
+  kestrel::cfg::Step ttl;
+  ttl.kind = kestrel::cfg::StepKind::ttl;
+  ttl.at = "sni";
+  config.strategies[0].steps = {ttl};
+  const auto at_on_ttl = kestrel::cfg::compile(config);
+  CHECK(!at_on_ttl.has_value());
+  CHECK(at_on_ttl.error().message.find(".at") != std::string::npos);
+
+  kestrel::cfg::Step dup;
+  dup.kind = kestrel::cfg::StepKind::dup;
+  dup.repeats = 3;
+  config.strategies[0].steps = {dup};
+  CHECK(kestrel::cfg::compile(config).has_value());
 }
 
 TEST(cfg_cli_overrides_are_applied) {

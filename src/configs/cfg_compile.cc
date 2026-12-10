@@ -97,8 +97,20 @@ Result<bool> validate(const Config& config) {
       if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
       }
-      if (!step.at.empty() && (step.kind == StepKind::drop || step.kind == StepKind::accept)) {
-        return fail(Err::config, where + ".at: not allowed for '" + kind + "'");
+      if (!needs_position && !step.at.empty()) {
+        return fail(Err::config, where + ".at: not used by '" + kind + "'");
+      }
+      if (step.kind == StepKind::seqovl && (step.overlap == 0 || step.overlap > 1024)) {
+        return fail(Err::config, where + ".overlap: expected 1..1024 for 'seqovl', got " +
+                                     str::from_u64(step.overlap));
+      }
+      if (step.kind == StepKind::seqovl && !step.pattern.empty() &&
+          !str::parse_hex(step.pattern).has_value()) {
+        return fail(Err::config, where + ".pattern: invalid hex string");
+      }
+      if (step.repeats > 16) {
+        return fail(Err::config,
+                    where + ".repeats: expected 0..16, got " + str::from_u64(step.repeats));
       }
       if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
         if (step.fake_ttl > 32) {
