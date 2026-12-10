@@ -36,7 +36,7 @@ std::uint64_t effective_capabilities() {
       } else {
         continue;
       }
-      capabilities = (capabilities << 4) | digit;
+      capabilities = (capabilities << 4u) | digit;
     }
     return capabilities;
   }

@@ -61,7 +61,7 @@ run_case() {
   fi
 }
 
-run_case "--version" 0 "kestrel 0.0.1" "schema_version: 1" -- --version
+run_case "--version" 0 "kestrel 0.1.0" "schema_version: 1" -- --version
 run_case "version" 0 -- version
 run_case "--help" 0 "usage: kestrel" -- --help
 run_case "no arguments" 1

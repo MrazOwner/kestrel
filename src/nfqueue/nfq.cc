@@ -19,7 +19,7 @@ namespace kestrel::nfq {
 
 namespace {
 
-constexpr std::size_t k_read_buffer = 64 * 1024;
+constexpr std::size_t k_read_buffer = std::size_t{64} * 1024;
 constexpr int k_receive_buffer = 4 * 1024 * 1024;
 
 std::string errno_text(int code) {
@@ -67,7 +67,9 @@ Result<std::unique_ptr<Nfq>> Nfq::open(const cfg::Config& config, std::uint32_t 
   const int socket = nfq_fd(nfq->handle_);
   const int flags = ::fcntl(socket, F_GETFL, 0);
   if (flags >= 0) {
-    ::fcntl(socket, F_SETFL, flags | O_NONBLOCK);
+    const int nonblocking =
+        static_cast<int>(static_cast<unsigned>(flags) | static_cast<unsigned>(O_NONBLOCK));
+    ::fcntl(socket, F_SETFL, nonblocking);
   }
   const int receive_buffer = k_receive_buffer;
   if (::setsockopt(socket, SOL_SOCKET, SO_RCVBUF, &receive_buffer, sizeof(receive_buffer)) != 0) {

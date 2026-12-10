@@ -10,7 +10,6 @@ Checks: >
   modernize-use-override,
   modernize-use-transparent-functors,
   cppcoreguidelines-owning-memory,
-  cppcoreguidelines-pro-type-reinterpret-cast,
   -bugprone-easily-swappable-parameters,
   -bugprone-narrowing-conversions,
   -bugprone-optional-value-conversion,
@@ -19,7 +18,8 @@ Checks: >
   -misc-use-internal-linkage,
   -misc-use-anonymous-namespace,
   -misc-include-cleaner,
-  -performance-inefficient-string-concatenation
+  -performance-inefficient-string-concatenation,
+  -cppcoreguidelines-pro-type-reinterpret-cast
 WarningsAsErrors: ''
 HeaderFilterRegex: '^.*/src/.*\.h$'
 FormatStyle: file

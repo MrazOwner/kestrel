@@ -28,6 +28,11 @@ constexpr std::uint32_t k_queue_maxlen = 8192;
 constexpr int k_poll_timeout_ms = 1000;
 constexpr int k_drain_rounds = 32;
 
+bool pollin(const pollfd& descriptor) {
+  const auto events = static_cast<unsigned short>(descriptor.revents);
+  return (events & static_cast<unsigned short>(POLLIN)) != 0;
+}
+
 void log_queue_stats(const nfq::Nfq& queue) {
   const nfq::NfqStats& stats = queue.stats();
   log_info(log::Sub::nfq, log::Event::daemon_stats, "queue statistics",
@@ -121,7 +126,7 @@ int run_daemon(const cfg::Config& config) {
       break;
     }
     if (ready > 0) {
-      if ((descriptors[0].revents & POLLIN) != 0) {
+      if (pollin(descriptors[0])) {
         const auto handled = (*queue)->handle_readable();
         if (!handled) {
           log_err(log::Sub::nfq, log::Event::nfq_error, handled.error().message);
@@ -129,7 +134,7 @@ int run_daemon(const cfg::Config& config) {
           break;
         }
       }
-      if ((descriptors[1].revents & POLLIN) != 0) {
+      if (pollin(descriptors[1])) {
         int signal = 0;
         while ((signal = signals.next()) >= 0) {
           switch (signal) {

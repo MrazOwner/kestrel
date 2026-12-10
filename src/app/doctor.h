@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -7,7 +8,7 @@
 
 namespace kestrel::app {
 
-enum class CheckStatus { ok, warn, fail, skip };
+enum class CheckStatus : std::uint8_t { ok, warn, fail, skip };
 
 struct Check {
   std::string name;
