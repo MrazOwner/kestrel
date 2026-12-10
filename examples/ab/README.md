@@ -19,3 +19,4 @@ Report after each: does the video play; how long Discord voice takes to join RTC
 | d1-discord-tls-voice-passthrough.toml | Discord TLS only; voice UDP not touched |
 | d2-discord-tls-voice-ipfrag.toml | Discord TLS + voice/STUN UDP fragmentation |
 | d3-voice-only-passthrough.toml | Discord TLS only, no YouTube/other profiles |
+| d4-discord-split-fake.toml | Discord uses the YouTube-working `split + fake`, voice untouched |
