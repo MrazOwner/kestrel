@@ -1,0 +1,15 @@
+# A/B configs for YouTube-video and Discord-RTC tuning
+
+Lists are shared with `examples/lists/`. Run one at a time:
+
+    sudo ./build/release/kestrel run --config examples/ab/01-tcp-only.toml --log-level=debug
+
+| file | what is tested |
+|---|---|
+| 01-tcp-only.toml | YouTube over TCP only (QUIC untouched), voice untouched |
+| 02-tlsrec-no-fake.toml | YouTube: tlsrec only, no fake |
+| 03-split-fake.toml | YouTube: split + fake (no tlsrec) |
+| 04-quic-block.toml | YouTube: QUIC blocked, browser falls back to TCP |
+| 05-mss-only.toml | YouTube: MSS clamp only, no payload desync |
+
+Report after each: does the video play; how long Discord voice takes to join RTC.
