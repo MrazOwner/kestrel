@@ -13,11 +13,13 @@
 #include "app/sdnotify.h"
 #include "app/signals.h"
 #include "engine/engine_pipeline.h"
+#include "engine/engine_plan.h"
 #include "log/log.h"
 #include "nfqueue/nfq.h"
 #include "nfqueue/nft.h"
 #include "nfqueue/nft_rules.h"
 #include "nfqueue/queue_stats.h"
+#include "nfqueue/raw_emit.h"
 #include "util/result.h"
 #include "util/str.h"
 #include "util/time.h"
@@ -36,7 +38,8 @@ bool pollin(const pollfd& descriptor) {
   return (events & static_cast<unsigned short>(POLLIN)) != 0;
 }
 
-void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline) {
+void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline,
+                     std::uint64_t emissions_sent) {
   const nfq::NfqStats& stats = queue.stats();
   const engine::PipelineStats& pipelined = pipeline.stats();
   log_info(log::Sub::nfq, log::Event::daemon_stats, "queue statistics",
@@ -56,7 +59,10 @@ void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline) {
             {"hold_timeouts", str::from_u64(pipelined.hold_timeouts)},
             {"gap_aborts", str::from_u64(pipelined.gap_aborts)},
             {"released", str::from_u64(pipelined.released)},
-            {"strategies_matched", str::from_u64(pipelined.strategies_matched)}});
+            {"strategies_matched", str::from_u64(pipelined.strategies_matched)},
+            {"split_plans", str::from_u64(pipelined.split_plans)},
+            {"plan_failures", str::from_u64(pipelined.plan_failures)},
+            {"emissions_sent", str::from_u64(emissions_sent)}});
 
   const auto kernel_stats = nfq::read_queue_stats();
   if (!kernel_stats) {
@@ -86,9 +92,79 @@ nfq::Verdict decide(void* user, const pkt::PktView& view, std::uint32_t id, bool
   return nfq::Verdict::accept;
 }
 
+std::uint64_t execute_plans(std::vector<engine::PendingPlan> plans, nfq::Nfq& queue,
+                            nfq::RawEmitter* emitter) {
+  std::uint64_t emissions_sent = 0;
+  for (engine::PendingPlan& plan : plans) {
+    bool emitted = emitter != nullptr;
+    if (emitter != nullptr) {
+      for (const engine::Emission& emission : plan.emissions) {
+        if (emission.bytes.empty()) {
+          continue;
+        }
+        const auto family = (emission.bytes[0] >> 4u) == 6 ? nfq::IpFamily::v6 : nfq::IpFamily::v4;
+        const auto sent = emitter->send(family, emission.bytes);
+        if (!sent) {
+          log_warn(log::Sub::nfq, log::Event::nfq_error,
+                   "cannot emit a replacement packet: " + sent.error().message,
+                   {{"reason", plan.reason}});
+          emitted = false;
+          break;
+        }
+        ++emissions_sent;
+      }
+    }
+    if (!emitted) {
+      // Transactional fallback: pass the original packets through instead of
+      // tearing the connection with a half-emitted stream.
+      for (const std::uint32_t id : plan.drop_ids) {
+        const auto accepted = queue.accept(id);
+        if (!accepted) {
+          log_debug(log::Sub::nfq, log::Event::nfq_error, accepted.error().message);
+        }
+      }
+      for (const std::uint32_t id : plan.accept_ids) {
+        const auto accepted = queue.accept(id);
+        if (!accepted) {
+          log_debug(log::Sub::nfq, log::Event::nfq_error, accepted.error().message);
+        }
+      }
+      log_warn(log::Sub::eng, log::Event::packet_trace,
+               "split plan abandoned, traffic passed through", {{"reason", plan.reason}});
+      continue;
+    }
+    for (const std::uint32_t id : plan.drop_ids) {
+      const auto dropped = queue.drop(id);
+      if (!dropped) {
+        log_debug(log::Sub::nfq, log::Event::nfq_error, dropped.error().message);
+      }
+    }
+    for (const std::uint32_t id : plan.accept_ids) {
+      const auto accepted = queue.accept(id);
+      if (!accepted) {
+        log_debug(log::Sub::nfq, log::Event::nfq_error, accepted.error().message);
+      }
+    }
+    log_debug(log::Sub::eng, log::Event::packet_trace, "split plan executed",
+              {{"reason", plan.reason},
+               {"emissions", str::from_u64(plan.emissions.size())},
+               {"dropped", str::from_u64(plan.drop_ids.size())}});
+  }
+  return emissions_sent;
+}
+
 void release_held(nfq::Nfq& queue, engine::Pipeline& pipeline) {
   pipeline.release_all();
   for (const std::uint32_t id : pipeline.take_releases()) {
+    const auto accepted = queue.accept(id);
+    if (!accepted) {
+      log_debug(log::Sub::nfq, log::Event::nfq_error, accepted.error().message);
+    }
+  }
+}
+
+void accept_releases(nfq::Nfq& queue, const std::vector<std::uint32_t>& releases) {
+  for (const std::uint32_t id : releases) {
     const auto accepted = queue.accept(id);
     if (!accepted) {
       log_debug(log::Sub::nfq, log::Event::nfq_error, accepted.error().message);
@@ -127,7 +203,14 @@ int run_daemon(const cfg::Config& config) {
     return exit_code(Err::runtime);
   }
 
-  engine::Pipeline pipeline(config);
+  auto emitter = nfq::RawEmitter::open(nfq::k_fake_mark);
+  if (!emitter) {
+    log_warn(log::Sub::nfq, log::Event::nfq_error,
+             "raw emitter unavailable, desync is disabled: " + emitter.error().message);
+  }
+  engine::PipelineOptions pipeline_options;
+  pipeline_options.desync_enabled = emitter.has_value();
+  engine::Pipeline pipeline(config, pipeline_options);
   auto queue = nfq::Nfq::open(config, k_queue_maxlen, &decide, &pipeline);
   if (!queue) {
     log_err(log::Sub::nfq, log::Event::nfq_error, queue.error().message);
@@ -148,6 +231,7 @@ int run_daemon(const cfg::Config& config) {
   notify_ready();
   log_info(log::Sub::app, log::Event::daemon_ready, "kestrel is ready");
 
+  std::uint64_t emissions_sent = 0;
   int result = 0;
   bool running = true;
   while (running) {
@@ -191,7 +275,7 @@ int run_daemon(const cfg::Config& config) {
                        "config reload arrives in a later phase; keeping the current config");
               break;
             case SIGUSR1:
-              log_queue_stats(**queue, pipeline);
+              log_queue_stats(**queue, pipeline, emissions_sent);
               break;
             case SIGUSR2:
               log_info(log::Sub::app, log::Event::signal_received, "SIGUSR2 received",
@@ -203,13 +287,10 @@ int run_daemon(const cfg::Config& config) {
         }
       }
     }
+    emissions_sent +=
+        execute_plans(pipeline.take_plans(), **queue, emitter.has_value() ? &*emitter : nullptr);
+    accept_releases(**queue, pipeline.take_releases());
     pipeline.expire(time::monotonic_ms());
-    for (const std::uint32_t id : pipeline.take_releases()) {
-      const auto accepted = (*queue)->accept(id);
-      if (!accepted) {
-        log_debug(log::Sub::nfq, log::Event::nfq_error, accepted.error().message);
-      }
-    }
     notify_watchdog();
   }
 
@@ -226,9 +307,11 @@ int run_daemon(const cfg::Config& config) {
     log_info(log::Sub::nft, log::Event::nft_removed, "nftables table removed");
   }
 
+  emissions_sent +=
+      execute_plans(pipeline.take_plans(), **queue, emitter.has_value() ? &*emitter : nullptr);
   release_held(**queue, pipeline);
   drain_queue(**queue);
-  log_queue_stats(**queue, pipeline);
+  log_queue_stats(**queue, pipeline, emissions_sent);
   log_info(log::Sub::app, log::Event::app_shutdown, "stopped");
   return result;
 }

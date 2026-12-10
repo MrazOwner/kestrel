@@ -30,9 +30,20 @@ struct FlowState {
   std::uint64_t hold_deadline_ms{0};
   bool has_hold_deadline{false};
   std::optional<std::size_t> strategy_index;
+  std::optional<std::size_t> sni_offset;
   std::string host;
   bool tls{false};
   bool ech{false};
+  // Copy of the first data packet (headers + payload) used to build emissions.
+  std::vector<std::uint8_t> first_packet;
+  std::uint32_t first_packet_id{0};
+  bool has_first_packet{false};
+  // Sequence range already published split: retransmissions inside it must be
+  // split again (the kernel retransmits the dropped original, and a full
+  // ClientHello on the wire would defeat the desync).
+  bool desync_active{false};
+  std::uint32_t desync_seq{0};
+  std::size_t desync_len{0};
 };
 
 struct FlowKeyHash {

@@ -25,9 +25,11 @@ add_library(
   l7/l7.cc
   l7/l7_tls.cc
   l7/l7_reasm.cc
+  split/split.cc
   engine/engine_flow.cc
   engine/engine_match.cc
   engine/engine_pipeline.cc
+  engine/engine_steps.cc
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
   nfqueue/nfq.cc

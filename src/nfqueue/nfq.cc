@@ -222,6 +222,8 @@ void Nfq::on_packet(nfq_q_handle* queue, nfq_data* data) {
       }
       held_.emplace(id, queue);
       ++stats_.held;
+      log_trace(log::Sub::nfq, log::Event::packet_trace, "holding nfqueue packet",
+                {{"id", str::from_u64(id)}});
       return;
   }
 }
@@ -238,6 +240,21 @@ Result<void> Nfq::accept(std::uint32_t id) {
   }
   verdict_accept(position->second, id);
   held_.erase(position);
+  log_trace(log::Sub::nfq, log::Event::packet_trace, "accepted held packet",
+            {{"id", str::from_u64(id)}});
+  return {};
+}
+
+Result<void> Nfq::drop(std::uint32_t id) {
+  const auto position = held_.find(id);
+  if (position == held_.end()) {
+    return fail(Err::runtime, "nfqueue: unknown held packet id " + str::from_u64(id));
+  }
+  nfq_set_verdict(position->second, id, NF_DROP, 0, nullptr);
+  ++stats_.dropped;
+  held_.erase(position);
+  log_trace(log::Sub::nfq, log::Event::packet_trace, "dropped held packet",
+            {{"id", str::from_u64(id)}});
   return {};
 }
 

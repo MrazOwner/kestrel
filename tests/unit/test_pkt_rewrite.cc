@@ -96,7 +96,7 @@ TEST(rewrite_recompute_repairs_corrupted_checksums) {
   };
   add(std::span<const std::uint8_t>(packet->data() + 12, 4));
   add(std::span<const std::uint8_t>(packet->data() + 16, 4));
-  sum += 6u << 8u;
+  sum += 6u;
   sum += static_cast<std::uint32_t>(view->l3_len - view->l4_offset);
   add(view->l4_bytes());
   while ((sum >> 16u) != 0) {

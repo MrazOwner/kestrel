@@ -19,6 +19,8 @@ struct ClientHello {
   // When status == ok: total length of the TLS record in the stream.
   std::size_t total_length{0};
   std::string sni;
+  // Offset of the SNI host name bytes from the start of the TLS stream.
+  std::size_t sni_offset{0};
   bool ech{false};
 };
 

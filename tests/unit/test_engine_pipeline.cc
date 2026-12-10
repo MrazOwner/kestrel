@@ -55,7 +55,8 @@ void expect_accept(kestrel::engine::Verdict verdict) {
 }  // namespace
 
 TEST(pipeline_holds_and_reassembles_split_client_hello) {
-  const auto hello = kestrel::testutil::build_client_hello("split.example");
+  // Padding keeps the first segment long enough for the SNI split offset.
+  const auto hello = kestrel::testutil::build_client_hello("split.example", 512);
   FlowHarness harness;
   const std::size_t first = hello.size() / 3;
   const std::size_t second = 2 * hello.size() / 3;
@@ -68,22 +69,32 @@ TEST(pipeline_holds_and_reassembles_split_client_hello) {
   CHECK_EQ(stats.held, 2u);
   CHECK_EQ(stats.hello_ok, 1u);
   CHECK_EQ(stats.strategies_matched, 1u);
-  CHECK_EQ(stats.released, 2u);
+  CHECK_EQ(stats.split_plans, 1u);
 
-  const auto releases = harness.pipeline.take_releases();
-  CHECK_EQ(releases.size(), 2u);
-  CHECK_EQ(releases[0], 1u);
-  CHECK_EQ(releases[1], 2u);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 2u);
+  CHECK_EQ(plans[0].drop_ids.size(), 1u);
+  CHECK_EQ(plans[0].drop_ids[0], 1u);
+  CHECK_EQ(plans[0].accept_ids.size(), 1u);
+  CHECK_EQ(plans[0].accept_ids[0], 2u);
   CHECK(harness.pipeline.take_releases().empty());
 }
 
 TEST(pipeline_handles_client_hello_in_one_packet) {
   const auto hello = kestrel::testutil::build_client_hello("single.example");
   FlowHarness harness;
-  expect_accept(harness.feed(hello, 7));
+  // The packet is held so the executor can replace it with split segments.
+  CHECK(harness.feed(hello, 7) == kestrel::engine::Verdict::hold);
   const auto stats = harness.pipeline.stats();
-  CHECK_EQ(stats.held, 0u);
   CHECK_EQ(stats.hello_ok, 1u);
+  CHECK_EQ(stats.split_plans, 1u);
+
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 2u);
+  CHECK_EQ(plans[0].drop_ids[0], 7u);
+  CHECK(plans[0].accept_ids.empty());
   CHECK(harness.pipeline.take_releases().empty());
 }
 
@@ -152,8 +163,9 @@ TEST(pipeline_matches_strategy_by_sni) {
 
   FlowHarness matching(std::move(config));
   const auto hello = kestrel::testutil::build_client_hello("cdn.example.com");
-  expect_accept(matching.feed(hello, 50));
+  CHECK(matching.feed(hello, 50) == kestrel::engine::Verdict::hold);
   CHECK_EQ(matching.pipeline.stats().strategies_matched, 1u);
+  CHECK_EQ(matching.pipeline.stats().split_plans, 1u);
 
   kestrel::cfg::Config other_config = kestrel::cfg::make_default();
   other_config.strategies[0].hosts = {"example.com"};
@@ -173,4 +185,31 @@ TEST(pipeline_release_all_at_shutdown) {
   harness.pipeline.release_all();
   const auto releases = harness.pipeline.take_releases();
   CHECK_EQ(releases.size(), 2u);
+}
+
+TEST(pipeline_resplits_kernel_retransmission) {
+  const auto hello = kestrel::testutil::build_client_hello("retrans.example");
+  FlowHarness harness;
+
+  // First packet: held and replaced by split emissions.
+  const std::uint32_t base = harness.seq;
+  CHECK(harness.feed(hello, 70) == kestrel::engine::Verdict::hold);
+  const auto first_plans = harness.pipeline.take_plans();
+  CHECK_EQ(first_plans.size(), 1u);
+  CHECK_EQ(first_plans[0].drop_ids[0], 70u);
+
+  // The kernel retransmits the dropped segment (TLP/fast retransmit). It must be
+  // split again, never passed through as a full ClientHello.
+  harness.seq = base;
+  CHECK(harness.feed(hello, 71) == kestrel::engine::Verdict::hold);
+  const auto retransmit_plans = harness.pipeline.take_plans();
+  CHECK_EQ(retransmit_plans.size(), 1u);
+  CHECK_EQ(retransmit_plans[0].emissions.size(), 2u);
+  CHECK_EQ(retransmit_plans[0].drop_ids[0], 71u);
+  CHECK(harness.pipeline.stats().split_plans >= 2u);
+
+  // A retransmission outside the desynced range is passed through untouched.
+  harness.seq = base + 10'000;
+  CHECK(harness.feed(hello, 72) == kestrel::engine::Verdict::accept);
+  CHECK(harness.pipeline.take_plans().empty());
 }

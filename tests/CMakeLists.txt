@@ -16,6 +16,7 @@ add_executable(
   unit/test_engine_match.cc
   unit/test_engine_flow.cc
   unit/test_engine_pipeline.cc
+  unit/test_split.cc
 )
 
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)
@@ -65,6 +66,18 @@ add_test(
 )
 set_tests_properties(
   netns_tls_reassembly
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 120
+)
+
+add_test(
+  NAME netns_split
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/split.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_split
   PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     SKIP_RETURN_CODE 77

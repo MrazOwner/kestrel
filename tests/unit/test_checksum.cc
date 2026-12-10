@@ -102,7 +102,7 @@ TEST(checksum_transport_matches_stored_tcp_checksum) {
   const std::span<const std::uint8_t> dst(bytes.data() + 16, 4);
   sum += reference_sum(src);
   sum += reference_sum(dst);
-  sum += 6u << 8u;
+  sum += 6u;
   sum += static_cast<std::uint32_t>(segment.size());
   sum += reference_sum(segment);
   while ((sum >> 16u) != 0) {

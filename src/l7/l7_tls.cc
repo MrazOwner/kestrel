@@ -38,7 +38,8 @@ bool read_u16(std::span<const std::uint8_t> data, std::size_t offset, std::uint1
   return bytes::get_be16(data, offset, out);
 }
 
-bool parse_server_name(std::span<const std::uint8_t> extension, std::string& sni) {
+bool parse_server_name(std::span<const std::uint8_t> extension, std::string& sni,
+                       std::size_t& name_offset) {
   if (extension.size() < 2) {
     return false;
   }
@@ -57,6 +58,7 @@ bool parse_server_name(std::span<const std::uint8_t> extension, std::string& sni
     }
     if (name_type == 0 && sni.empty()) {
       sni.assign(reinterpret_cast<const char*>(extension.data() + offset), name_length);
+      name_offset = offset;
     }
     offset += name_length;
   }
@@ -155,9 +157,14 @@ ClientHello parse_client_hello(std::span<const std::uint8_t> stream) {
     }
     const std::span<const std::uint8_t> extension = body.subspan(offset, length);
     if (type == k_ext_server_name) {
-      if (!parse_server_name(extension, hello.sni)) {
+      const std::size_t extension_offset_in_body = offset;
+      std::size_t name_offset = 0;
+      if (!parse_server_name(extension, hello.sni, name_offset)) {
         return malformed();
       }
+      // stream = 5 (record) + 4 (handshake) + body
+      hello.sni_offset =
+          k_record_header + k_handshake_header + extension_offset_in_body + name_offset;
     } else if (type == k_ext_ech) {
       hello.ech = true;
     }

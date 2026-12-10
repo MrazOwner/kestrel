@@ -7,10 +7,10 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
 
-**Статус:** фазы 0–3 завершены. Перехват работает в режиме pass-through, есть слой
-пакетов (разбор/сборка/чексуммы) и L7: разбор TLS ClientHello и HTTP, реассемблинг
-ClientHello из нескольких сегментов, HOLD/replay задержанных пакетов, выбор
-стратегии по SNI/Host. Мутаций пакетов ещё нет — это фазы 4–5.
+**Статус:** фазы 0–4a завершены. Перехват, слой пакетов, L7 (ClientHello/HTTP,
+реассемблинг, HOLD/replay) и первый реальный десинк: **split через DROP + RAW** —
+первый сегмент потока заменяется несколькими пакетами с корректным seq и чексуммами.
+Fake/guard и shield — фаза 4b.
 
 ## Что уже работает
 
@@ -33,6 +33,14 @@ ClientHello из нескольких сегментов, HOLD/replay задер
   HOLD-очередь nfqueue с release по готовности ClientHello или таймауту 200 мс.
 - Netns-тест: ClientHello, размазанный по нескольким сегментам (MSS 400), склеивается,
   SNI извлекается, стратегия выбирается, сервер получает все байты.
+- Split: позиции `abs:N`/`sni`/`host`/`sni+N`/`sni-N`, порядок forward/disorder,
+  разбиение больших payload на сегменты ≤ MTU, исполнение DROP + RAW через raw-сокеты,
+  транзакционный fallback (если emission не удался — оригинал пропускается).
+- Ретрансмиты: ядро после DROP делает TLP/fast-retransmit исходного сегмента — такие
+  пакеты в пределах десинкаемого диапазона разбиваются заново, полный ClientHello на
+  провод не уходит.
+- Netns-тест split: AF_PACKET-захват подтверждает, что на проводе 2+ сегмента,
+  ни один не несёт весь hello, сервер получает поток целиком.
 - Netns-тесты без root: pass-through, GSO-проба, crash-cleanup (kill -9 не blackhole'ит трафик).
 - systemd-пакетинг: unit с hardening, sysusers/tmpfiles, install/uninstall.
 - CLI с субкомандами и стабильными exit codes (см. ниже).
@@ -124,9 +132,9 @@ tools/          sizecheck, layering, blobgen, pcapdiff
 
 ## Дорожная карта
 
-Фазы 0–3 закрыты: скелет, pass-through, пакеты и L7 с HOLD/replay.
-Далее фаза 4 — split и fake (мутации через DROP+RAW), затем фаза 5 — стратегии
-и fallback; фазы 6–8 — см. [docs/architecture.md](docs/architecture.md) §15.
+Фазы 0–4a закрыты: скелет, pass-through, пакеты, L7 с HOLD/replay и split через
+DROP+RAW. Далее фаза 4b — fake + fake_guard (TTL/чексумма/seq/MD5/notrack) и shield,
+затем фаза 5 — стратегии/fallback; фазы 6–8 — см. [docs/architecture.md](docs/architecture.md) §15.
 
 ## Установка под systemd
 
@@ -136,5 +144,5 @@ tools/          sizecheck, layering, blobgen, pcapdiff
 
 ## Чего пока нет
 
-Десинка (фазы 4–5: split, fake, стратегии/fallback), QUIC (фаза 7), автоподбора стратегий
+Fake/guard/shield (фаза 4b), стратегии/fallback (фаза 5), QUIC (фаза 7), автоподбора стратегий
 (фаза 8), Windows и non-systemd init-систем (сознательно вне v1).

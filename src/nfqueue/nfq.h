@@ -61,6 +61,9 @@ class Nfq {
   // Releases one held packet (ACCEPT verdict).
   [[nodiscard]] Result<void> accept(std::uint32_t id);
 
+  // Drops one held packet (used when its replacement bytes were emitted).
+  [[nodiscard]] Result<void> drop(std::uint32_t id);
+
   // Releases all held packets (shutdown path).
   void release_all();
 

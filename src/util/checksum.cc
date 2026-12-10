@@ -45,9 +45,11 @@ std::uint16_t transport_v4(std::span<const std::uint8_t> src4, std::span<const s
   accumulate(sum, dst4);
   // Pseudo-header: zero, protocol, L4 length. The L4 length is derived from the
   // segment span; callers pass exactly the bytes covered by the checksum.
+  // IPv4 pseudo-header: src, dst, zero, protocol, 16-bit L4 length.
+  // The zero+protocol pair is the 16-bit word 0x00NN, so protocol is added as-is.
   const std::uint32_t length = static_cast<std::uint32_t>(segment.size());
-  sum += (static_cast<std::uint32_t>(protocol) << 8u) | (length >> 8u);
-  sum += length & 0xFFu;
+  sum += static_cast<std::uint32_t>(protocol);
+  sum += length & 0xFFFFu;
   accumulate(sum, segment);
   return fold(sum);
 }

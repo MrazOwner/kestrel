@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "engine/engine_steps.h"
 #include "l7/l7.h"
 #include "l7/l7_tls.h"
 #include "log/log.h"
@@ -18,6 +19,9 @@ namespace kestrel::engine {
 namespace {
 
 constexpr std::uint64_t k_expire_interval_ms = 10;
+// Do not keep huge GSO aggregates around: for those the split plan is skipped
+// (rare: the first data packet is normally a single MSS-sized segment).
+constexpr std::size_t k_max_plan_packet = std::size_t{16} * 1024;
 
 }  // namespace
 
@@ -27,7 +31,7 @@ Pipeline::Pipeline(const cfg::Config& config, PipelineOptions options)
 Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egress) {
   ++stats_.packets;
   if (!egress) {
-    return Verdict::accept;  // phase 3 handles outgoing traffic only
+    return Verdict::accept;  // phase 4 handles outgoing traffic only
   }
   if (view.l4 != pkt::L4Proto::tcp || view.payload_len == 0) {
     return Verdict::accept;
@@ -49,6 +53,29 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     ++stats_.flows_created;
   }
   if (flow.stage == FlowStage::decided || flow.stage == FlowStage::done) {
+    if (!flow.desync_active || !flow.strategy_index.has_value() || view.payload_len == 0) {
+      return Verdict::accept;
+    }
+    const auto relative_seq = static_cast<std::int32_t>(tcp->seq - flow.desync_seq);
+    const std::int32_t payload_len = static_cast<std::int32_t>(view.payload_len);
+    const std::int32_t range_len = static_cast<std::int32_t>(flow.desync_len);
+    const bool overlaps = relative_seq < range_len && relative_seq + payload_len > 0;
+    if (!overlaps) {
+      return Verdict::accept;
+    }
+    PendingPlan plan;
+    const cfg::Strategy& strategy = config_.strategies[*flow.strategy_index];
+    if (build_split_plan(strategy, view, flow.sni_offset, plan)) {
+      plan.drop_ids.push_back(id);
+      plan.reason = "retransmit " + plan.reason;
+      ++stats_.split_plans;
+      log_debug(log::Sub::eng, log::Event::packet_trace, "split plan ready",
+                {{"flow", pkt::flow_text(*key)},
+                 {"reason", plan.reason},
+                 {"emissions", str::from_u64(plan.emissions.size())}});
+      plans_.push_back(std::move(plan));
+      return Verdict::hold;
+    }
     return Verdict::accept;
   }
 
@@ -74,6 +101,11 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     flow.stage = FlowStage::collecting;
     flow.has_hold_deadline = true;
     flow.hold_deadline_ms = now_ms + options_.hold_timeout_ms;
+    if (options_.desync_enabled && view.bytes.size() <= k_max_plan_packet) {
+      flow.first_packet.assign(view.bytes.begin(), view.bytes.end());
+      flow.first_packet_id = id;
+      flow.has_first_packet = true;
+    }
   }
 
   if (!flow.reasm.append(tcp->seq, view.payload())) {
@@ -109,8 +141,54 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
   ++stats_.hello_ok;
   flow.host = hello.sni;
   flow.ech = hello.ech;
+  flow.sni_offset = hello.sni.empty() ? std::nullopt : std::optional<std::size_t>(hello.sni_offset);
   decide(flow, tcp->dst_port);
+
+  const bool current_is_first = flow.has_first_packet && flow.first_packet_id == id;
+  if (flow.strategy_index.has_value() && flow.has_first_packet) {
+    const auto first_view = pkt::parse(
+        std::span<const std::uint8_t>(flow.first_packet.data(), flow.first_packet.size()));
+    PendingPlan plan;
+    if (first_view) {
+      const cfg::Strategy& strategy = config_.strategies[*flow.strategy_index];
+      if (build_split_plan(strategy, *first_view, flow.sni_offset, plan)) {
+        plan.drop_ids.push_back(flow.first_packet_id);
+        for (const std::uint32_t held : flow.held_ids) {
+          if (held != flow.first_packet_id) {
+            plan.accept_ids.push_back(held);
+          }
+        }
+        flow.held_ids.clear();
+        flow.stage = FlowStage::done;
+        flow.has_hold_deadline = false;
+        flow.desync_active = true;
+        flow.desync_seq = tcp->seq;
+        flow.desync_len = view.payload_len;
+        ++stats_.split_plans;
+        log_debug(log::Sub::eng, log::Event::packet_trace, "split plan ready",
+                  {{"flow", pkt::flow_text(*key)},
+                   {"reason", plan.reason},
+                   {"emissions", str::from_u64(plan.emissions.size())},
+                   {"dropped", str::from_u64(plan.drop_ids.size())},
+                   {"accepted", str::from_u64(plan.accept_ids.size())}});
+        plans_.push_back(std::move(plan));
+        // The first packet must be held so the executor can drop it after the
+        // replacement segments are on the wire.
+        if (current_is_first) {
+          return Verdict::hold;
+        }
+        return Verdict::accept;
+      }
+    }
+    ++stats_.plan_failures;
+    log_debug(log::Sub::eng, log::Event::packet_trace, "split plan not built",
+              {{"flow", pkt::flow_text(*key)}, {"reason", plan.reason}});
+  }
+
+  // No plan: release everything and let the connection continue untouched.
   release_flow(flow);
+  flow.stage = FlowStage::done;
+  flow.has_hold_deadline = false;
   return Verdict::accept;
 }
 
@@ -173,6 +251,12 @@ void Pipeline::expire(std::uint64_t now_ms) {
     abort_flow(*flow);
   }
   flows_.evict_expired(now_ms, options_.flow_ttl_ms);
+}
+
+std::vector<PendingPlan> Pipeline::take_plans() {
+  std::vector<PendingPlan> result = std::move(plans_);
+  plans_.clear();
+  return result;
 }
 
 std::vector<std::uint32_t> Pipeline::take_releases() {

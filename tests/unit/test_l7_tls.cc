@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -16,6 +17,10 @@ TEST(tls_parse_client_hello_with_sni) {
   CHECK_EQ(hello.sni, std::string("example.com"));
   CHECK(!hello.ech);
   CHECK_EQ(hello.total_length, stream.size());
+  // sni_offset must point exactly at the host name bytes.
+  CHECK(hello.sni_offset + hello.sni.size() <= stream.size());
+  CHECK(std::equal(hello.sni.begin(), hello.sni.end(),
+                   stream.begin() + static_cast<std::ptrdiff_t>(hello.sni_offset)));
 }
 
 TEST(tls_parse_client_hello_with_padding) {
