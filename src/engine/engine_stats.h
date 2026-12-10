@@ -25,6 +25,7 @@ struct Stats {
   std::uint64_t fallback_switches{0};
   std::uint64_t filtered_rst{0};
   std::uint64_t filtered_redirect{0};
+  std::uint64_t blocked{0};
   std::uint64_t explanations{0};
 };
 

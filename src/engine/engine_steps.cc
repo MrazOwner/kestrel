@@ -178,6 +178,23 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         plan.reason = "tlsrec@" + str::from_u64(*offset) + " parts=2";
         return true;
       }
+      case cfg::StepKind::tamper: {
+        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
+        if (!offset.has_value()) {
+          plan.reason = "tamper position '" + step.at + "' does not resolve";
+          return false;
+        }
+        std::vector<std::uint8_t> bytes(first_packet.bytes.begin(), first_packet.bytes.end());
+        const std::size_t index = first_packet.payload_offset + *offset;
+        if (index >= bytes.size()) {
+          plan.reason = "tamper: offset is outside the packet";
+          return false;
+        }
+        bytes[index] = static_cast<std::uint8_t>(bytes[index] ^ 0xFFu);
+        plan.emissions = {Emission{std::move(bytes)}};
+        plan.reason = "tamper@" + str::from_u64(*offset);
+        return true;
+      }
       case cfg::StepKind::oob: {
         const auto tcp =
             pkt::tcp_parse(first_packet.l4_bytes(), first_packet.l3_len - first_packet.l4_offset);

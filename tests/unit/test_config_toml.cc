@@ -141,3 +141,43 @@ TEST(config_compiles_list_files_and_detects_nets) {
   CHECK(youtube_found);
   CHECK(extra_found);
 }
+
+TEST(config_toml_accepts_quic_udp_and_dport_ranges) {
+  const std::string text = R"CFG(
+schema_version = 2
+
+[lists]
+goog = ["142.250.0.0/15"]
+
+[strategy.quic]
+l7 = "quic"
+dports = ["50000-65535", 8443]
+lists = ["goog"]
+do = "quic-block"
+
+[strategy.tamper]
+l7 = "udp"
+dports = [9999]
+do = "tamper(abs:8)"
+)CFG";
+  const auto parsed = kestrel::cfg::parse_config(text, "quic.toml");
+  CHECK(parsed.has_value());
+  CHECK_EQ(parsed->strategies.size(), 2u);
+  CHECK(parsed->strategies[0].l7 == kestrel::cfg::L7::quic);
+  CHECK_EQ(parsed->strategies[0].dports.size(), 1u);
+  CHECK_EQ(parsed->strategies[0].dport_ranges.size(), 1u);
+  CHECK_EQ(parsed->strategies[0].dport_ranges[0].first, 50000);
+  CHECK_EQ(parsed->strategies[0].dport_ranges[0].last, 65535);
+  CHECK(parsed->strategies[1].l7 == kestrel::cfg::L7::udp);
+
+  const auto compiled = kestrel::cfg::compile(*parsed);
+  CHECK(compiled.has_value());
+}
+
+TEST(config_toml_rejects_bad_dport_range) {
+  const auto parsed = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.a]\ndports = [\"60000-50000\"]\ndo = \"split(sni)\"\n",
+      "bad.toml");
+  CHECK(!parsed.has_value());
+  CHECK(parsed.error().message.find("dport range") != std::string::npos);
+}

@@ -121,6 +121,18 @@ set_tests_properties(
 )
 
 add_test(
+  NAME netns_quic
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/quic.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_quic
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 180
+)
+
+add_test(
   NAME netns_techniques
   COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/techniques.sh $<TARGET_FILE:kestrel>
 )

@@ -89,7 +89,7 @@ Result<Plan> plan_ipv6_fragments(const pkt::PktView& view, std::size_t split_off
   if (!header) {
     return std::unexpected(header.error());
   }
-  if (view.l4_offset != k_ipv6_header || view.l4 != pkt::L4Proto::tcp) {
+  if (view.l4_offset != k_ipv6_header) {
     return fail(Err::runtime, "ipfrag: IPv6 extension headers in the original are unsupported");
   }
 
@@ -147,8 +147,8 @@ Result<Plan> plan_ipv6_fragments(const pkt::PktView& view, std::size_t split_off
 }  // namespace
 
 Result<Plan> plan_ip_fragments(const pkt::PktView& view, std::size_t split_offset, Order order) {
-  if (view.l4 != pkt::L4Proto::tcp) {
-    return fail(Err::runtime, "ipfrag: packet is not TCP");
+  if (view.l4 == pkt::L4Proto::other) {
+    return fail(Err::runtime, "ipfrag: packet has no TCP/UDP header");
   }
   if (split_offset == 0 || split_offset >= view.payload_len) {
     return fail(Err::runtime, "ipfrag: offset is outside the payload");

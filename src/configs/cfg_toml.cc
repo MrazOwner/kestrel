@@ -505,6 +505,20 @@ struct Parser {
         return fail_at(column, "dports must be an array of integers");
       }
       for (const std::string& item : *items) {
+        const std::size_t dash = item.find('-');
+        if (dash != std::string::npos) {
+          const auto first = str::parse_u64(trim(item.substr(0, dash)));
+          const auto last = str::parse_u64(trim(item.substr(dash + 1)));
+          if (!first.has_value() || !last.has_value() || *first == 0 || *last > 65535 ||
+              *first > *last) {
+            return fail_at(column, "dport range must be 'lo-hi' with 1 <= lo <= hi <= 65535");
+          }
+          DportRange range;
+          range.first = static_cast<std::uint16_t>(*first);
+          range.last = static_cast<std::uint16_t>(*last);
+          strategy.dport_ranges.push_back(range);
+          continue;
+        }
         const auto port = str::parse_u64(item);
         if (!port.has_value() || *port == 0 || *port > 65535) {
           return fail_at(column, "dports must contain 1..65535");

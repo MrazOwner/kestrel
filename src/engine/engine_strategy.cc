@@ -13,18 +13,35 @@ namespace kestrel::engine {
 namespace {
 
 bool port_matches(const CompiledStrategy& strategy, std::uint16_t dport) {
-  if (strategy.dports.empty()) {
+  if (strategy.dports.empty() && strategy.dport_ranges.empty()) {
     return true;
   }
-  return std::find(strategy.dports.begin(), strategy.dports.end(), dport) != strategy.dports.end();
+  if (std::find(strategy.dports.begin(), strategy.dports.end(), dport) != strategy.dports.end()) {
+    return true;
+  }
+  for (const cfg::DportRange& range : strategy.dport_ranges) {
+    if (dport >= range.first && dport <= range.last) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool l7_matches(const CompiledStrategy& strategy, l7::Proto proto) {
-  if (strategy.l7 == cfg::L7::any) {
-    return true;
+  switch (strategy.l7) {
+    case cfg::L7::any:
+      return true;
+    case cfg::L7::tls:
+      return proto == l7::Proto::tls;
+    case cfg::L7::http:
+      return proto == l7::Proto::http;
+    case cfg::L7::quic:
+      // QUIC detection is port-based (UDP at the configured dports).
+      return proto == l7::Proto::quic || proto == l7::Proto::udp;
+    case cfg::L7::udp:
+      return proto == l7::Proto::udp || proto == l7::Proto::quic;
   }
-  const l7::Proto expected = strategy.l7 == cfg::L7::tls ? l7::Proto::tls : l7::Proto::http;
-  return proto == expected;
+  return false;
 }
 
 bool strategy_host_matches(const CompiledStrategy& strategy, const MatchInput& input) {
@@ -51,6 +68,7 @@ Result<Profile> Profile::compile(const cfg::CompiledConfig& source) {
     compiled.name = strategy.name;
     compiled.l7 = strategy.l7;
     compiled.dports = strategy.dports;
+    compiled.dport_ranges = strategy.dport_ranges;
     compiled.steps = strategy.steps;
     compiled.dpi = strategy.dpi;
     if (index < source.strategies.size()) {

@@ -21,6 +21,33 @@ std::string port_set(const std::vector<std::uint16_t>& ports) {
   return out;
 }
 
+// UDP/QUIC strategies: exact ports and ranges (quic-block / UDP ipfrag need the
+// datagrams in the queue).
+std::string udp_port_set(const cfg::Config& config) {
+  std::vector<std::string> entries;
+  for (const cfg::Strategy& strategy : config.strategies) {
+    if (strategy.l7 != cfg::L7::quic && strategy.l7 != cfg::L7::udp) {
+      continue;
+    }
+    for (const std::uint16_t port : strategy.dports) {
+      entries.push_back(str::from_u64(port));
+    }
+    for (const cfg::DportRange& range : strategy.dport_ranges) {
+      entries.push_back(str::from_u64(range.first) + "-" + str::from_u64(range.last));
+    }
+  }
+  std::sort(entries.begin(), entries.end());
+  entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
+  std::string out;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    if (i != 0) {
+      out.append(", ");
+    }
+    out.append(entries[i]);
+  }
+  return out;
+}
+
 std::vector<std::uint16_t> strategy_ports(const cfg::Config& config) {
   std::vector<std::uint16_t> ports;
   for (const cfg::Strategy& strategy : config.strategies) {
@@ -91,6 +118,18 @@ std::string render_ruleset(const cfg::Config& config) {
   out.append(" counter queue num ");
   out.append(queue_out);
   out.append(" bypass\n");
+
+  // UDP/QUIC datagrams for strategies that explicitly opt in.
+  const std::string udp_ports = udp_port_set(config);
+  if (!udp_ports.empty()) {
+    out.append("add rule inet ");
+    out.append(table);
+    out.append(" out udp dport { ");
+    out.append(udp_ports);
+    out.append(" } counter queue num ");
+    out.append(queue_out);
+    out.append(" bypass\n");
+  }
 
   // Ingress observations only: RST and ICMP errors are what the leak detector
   // and the shield consume. Ordinary inbound traffic stays in the kernel.

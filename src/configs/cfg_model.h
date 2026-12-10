@@ -16,7 +16,7 @@ namespace kestrel::cfg {
 inline constexpr std::uint32_t k_schema_version = 2;
 
 // Fields are append-only. Renaming a field is a breaking change.
-enum class L7 : std::uint8_t { any = 0, tls = 1, http = 2 };
+enum class L7 : std::uint8_t { any = 0, tls = 1, http = 2, quic = 3, udp = 4 };
 
 enum class Fooling : std::uint8_t {
   ttl = 0,
@@ -43,6 +43,8 @@ enum class StepKind : std::uint8_t {
   seqovl = 8,
   tlsrec = 9,
   oob = 10,
+  tamper = 11,
+  quic_block = 12,
 };
 
 struct Step {
@@ -82,9 +84,16 @@ struct ListDef {
   std::string file;  // original file reference, empty for inline lists
 };
 
+// Inclusive destination-port range ("50000-65535" in the config).
+struct DportRange {
+  std::uint16_t first{0};
+  std::uint16_t last{0};
+};
+
 struct Strategy {
   std::string name;
   std::vector<std::uint16_t> dports;
+  std::vector<DportRange> dport_ranges;
   L7 l7{L7::any};
   // Names of [lists] entries this strategy matches.
   std::vector<std::string> lists;

@@ -167,6 +167,8 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 | fake | `sni=...` | подмена SNI в real-ch fake с пересчётом длин |
 | fake | `dupsid` | сохранить реальный SessionID |
 | шаг | `tlsrec` | ClientHello → две валидные TLS-записи |
+| шаг | `quic-block` | дроп UDP/QUIC → клиент уходит на TCP |
+| шаг | `tamper` | порча байта UDP/TCP payload (сервер дропает, DPI видит) |
 | шаг | `oob` | URG-байт вне окна (DPI видит, сервер отбрасывает) |
 | fake | `delay` / `padencap` / `set`/`unset` | пауза перед реальными сегментами / padding в CH / явные TCP-флаги |
 | класс DPI | `dpi="checksum-aware\|reassembling\|stateless\|ech"` | адаптация стратегии под поведение DPI |

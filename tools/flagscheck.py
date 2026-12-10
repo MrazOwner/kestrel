@@ -80,17 +80,24 @@ def main() -> int:
         if status == "done" and not (root / impl).is_file():
             errors.append(f"docs/flags.txt:{lineno}: '{key}' implementation not found: {impl}")
 
+    normalize = lambda name: name.replace("_", "-")  # noqa: E731
     for category, enum_name in CATEGORIES.items():
         values = enum_values(header, enum_name)
         documented = {
             key.split(":", 1)[1] for key, (_, _, _) in entries.items() if key.startswith(f"{category}:")
         }
-        for value in sorted(values - documented):
-            errors.append(f"enum {enum_name}::{value} is not documented in docs/flags.txt")
-        for value in sorted(documented - values):
-            status = entries[f"{category}:{value}"][0]
-            if status == "done":
-                errors.append(f"docs/flags.txt: '{category}:{value}' is done but not in {enum_name}")
+        documented_normalized = {normalize(value): value for value in documented}
+        values_normalized = {normalize(value): value for value in values}
+        for value in sorted(values):
+            if normalize(value) not in documented_normalized:
+                errors.append(f"enum {enum_name}::{value} is not documented in docs/flags.txt")
+        for value in sorted(documented):
+            if normalize(value) not in values_normalized:
+                status = entries[f"{category}:{value}"][0]
+                if status == "done":
+                    errors.append(
+                        f"docs/flags.txt: '{category}:{value}' is done but not in {enum_name}"
+                    )
 
     if errors:
         for error in errors:

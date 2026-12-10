@@ -33,6 +33,7 @@ std::string format_text(const Stats& stats) {
   add("fallback_switches", stats.fallback_switches);
   add("filtered_rst", stats.filtered_rst);
   add("filtered_redirect", stats.filtered_redirect);
+  add("blocked", stats.blocked);
   add("explanations", stats.explanations);
   return out;
 }

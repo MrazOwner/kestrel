@@ -24,6 +24,15 @@ namespace kestrel::engine {
 
 namespace {
 
+bool has_terminal_block(const std::vector<cfg::Step>& steps) {
+  for (const cfg::Step& step : steps) {
+    if (step.kind == cfg::StepKind::drop || step.kind == cfg::StepKind::quic_block) {
+      return true;
+    }
+  }
+  return false;
+}
+
 constexpr std::uint64_t k_expire_interval_ms = 10;
 // Do not keep huge GSO aggregates around: for those the split plan is skipped
 // (rare: the first data packet is normally a single MSS-sized segment).
@@ -192,6 +201,44 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       } else if (signal == InboundSignal::data) {
         fallback_.report_success(flow->host);
       }
+    }
+    return Verdict::accept;
+  }
+
+  if (view.l4 == pkt::L4Proto::udp && egress) {
+    if (view.payload_len == 0 || !profile_.has_value()) {
+      return Verdict::accept;
+    }
+    const unsigned dport_high = view.bytes[view.l4_offset + 2];
+    const unsigned dport_low = view.bytes[view.l4_offset + 3];
+    const std::uint16_t dport = static_cast<std::uint16_t>((dport_high << 8u) | dport_low);
+    MatchInput input =
+        make_match_input(view, dport, dport == 443 ? l7::Proto::quic : l7::Proto::udp, false);
+    const std::vector<std::size_t> candidates = profile_->candidates(input);
+    if (candidates.empty()) {
+      return Verdict::accept;
+    }
+    const std::size_t chosen = fallback_.choose("", candidates, time::monotonic_ms());
+    const CompiledStrategy* strategy = profile_->by_index(chosen);
+    if (strategy == nullptr) {
+      return Verdict::accept;
+    }
+    if (has_terminal_block(strategy->steps)) {
+      ++stats_.blocked;
+      record(Reason::blocked, nullptr, nullptr,
+             "quic-block: " + strategy->name + " drops the datagram");
+      return Verdict::drop;
+    }
+    const std::vector<cfg::Step> steps = effective_steps(*strategy);
+    PendingPlan plan;
+    if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
+      plan.drop_ids.push_back(id);
+      ++stats_.split_plans;
+      log_debug(log::Sub::eng, log::Event::packet_trace, "udp plan ready",
+                {{"reason", plan.reason}, {"emissions", str::from_u64(plan.emissions.size())}});
+      record(Reason::strategy_applied, nullptr, nullptr, plan.reason, plan.emissions.size());
+      plans_.push_back(std::move(plan));
+      return Verdict::hold;
     }
     return Verdict::accept;
   }

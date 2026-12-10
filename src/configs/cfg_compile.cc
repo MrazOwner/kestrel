@@ -138,12 +138,10 @@ Result<bool> validate(const Config& config) {
       const std::string kind = std::string(to_string(step.kind));
 
       const bool needs_position = step.kind == StepKind::split || step.kind == StepKind::disorder ||
-                                  step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec;
+                                  step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec ||
+                                  step.kind == StepKind::tamper;
       if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
-      }
-      if (!needs_position && !step.at.empty()) {
-        return fail(Err::config, where + ".at: not used by '" + kind + "'");
       }
       if (step.kind == StepKind::seqovl && (step.overlap == 0 || step.overlap > 1024)) {
         return fail(Err::config, where + ".overlap: expected 1..1024 for 'seqovl', got " +
@@ -193,8 +191,12 @@ Result<bool> validate(const Config& config) {
                                        str::from_u64(step.fake_ttl));
         }
       }
-      if ((step.kind == StepKind::drop || step.kind == StepKind::accept) &&
-          i + 1 != strategy.steps.size()) {
+      const bool terminal = step.kind == StepKind::drop || step.kind == StepKind::accept ||
+                            step.kind == StepKind::quic_block;
+      if (!needs_position && !step.at.empty() && !terminal) {
+        return fail(Err::config, where + ".at: not used by '" + kind + "'");
+      }
+      if (terminal && i + 1 != strategy.steps.size()) {
         return fail(Err::config, where + ": '" + kind + "' may only be the last step");
       }
     }

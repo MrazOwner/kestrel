@@ -54,6 +54,21 @@ struct Cursor {
     return text.substr(start, pos - start);
   }
 
+  // Step names may contain '-' ("quic-block").
+  [[nodiscard]] std::string_view step_name() {
+    const std::size_t start = pos;
+    while (!done()) {
+      const char symbol = text[pos];
+      const bool valid = (symbol >= 'a' && symbol <= 'z') || (symbol >= 'A' && symbol <= 'Z') ||
+                         (symbol >= '0' && symbol <= '9') || symbol == '_' || symbol == '-';
+      if (!valid) {
+        break;
+      }
+      ++pos;
+    }
+    return text.substr(start, pos - start);
+  }
+
   [[nodiscard]] std::string_view bare_value() {
     const std::size_t start = pos;
     while (!done()) {
@@ -253,14 +268,20 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
   }
   // Positional shorthand: split(sni+1), ttl(4), dup(3), seqovl(8).
   std::string_view token = key;
-  if (cursor.peek() == '+' || cursor.peek() == '-') {
+  if (cursor.peek() == ':') {
+    ++cursor.pos;  // "abs:16"
+    const std::string_view tail = cursor.bare_value();
+    token = cursor.text.substr(key_offset, (cursor.pos - key_offset));
+    (void)tail;
+  } else if (cursor.peek() == '+' || cursor.peek() == '-') {
     ++cursor.pos;  // sign
     const std::string_view rest = cursor.identifier();
     token = cursor.text.substr(key_offset, (cursor.pos - key_offset));
     (void)rest;
   }
   if (step.kind == StepKind::split || step.kind == StepKind::disorder ||
-      step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec) {
+      step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec ||
+      step.kind == StepKind::tamper) {
     step.at = std::string(token);
     return {};
   }
@@ -294,7 +315,7 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
 
 Result<Step> parse_step(Cursor& cursor, DoError& error) {
   const std::size_t start = cursor.pos;
-  const std::string_view name = cursor.identifier();
+  const std::string_view name = cursor.step_name();
   if (name.empty()) {
     error = DoError{start, "expected a step name"};
     return fail(Err::config, error.message);
@@ -319,6 +340,10 @@ Result<Step> parse_step(Cursor& cursor, DoError& error) {
     step.kind = StepKind::tlsrec;
   } else if (name == "oob") {
     step.kind = StepKind::oob;
+  } else if (name == "tamper") {
+    step.kind = StepKind::tamper;
+  } else if (name == "quic-block") {
+    step.kind = StepKind::quic_block;
   } else if (name == "drop") {
     step.kind = StepKind::drop;
   } else if (name == "accept") {

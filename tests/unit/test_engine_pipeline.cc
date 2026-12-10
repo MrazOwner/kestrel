@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "configs/cfg_defaults.h"
+#include "configs/cfg_do.h"
 #include "engine/engine_pipeline.h"
 #include "packets/pkt.h"
 #include "packets/pkt_build.h"
@@ -470,4 +471,82 @@ TEST(pipeline_fake_delay_is_carried_into_the_plan) {
   const auto plans = harness.pipeline.take_plans();
   CHECK_EQ(plans.size(), 1u);
   CHECK_EQ(plans[0].delay_after_first_us, 1200u);
+}
+
+namespace {
+
+kestrel::cfg::Config quic_config(const std::string& pipeline) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies.clear();
+  kestrel::cfg::Strategy strategy;
+  strategy.name = "quic";
+  strategy.l7 = kestrel::cfg::L7::quic;
+  strategy.dports = {8443};
+  kestrel::cfg::DoError error;
+  const auto steps = kestrel::cfg::parse_do(pipeline, error);
+  CHECK(steps.has_value());
+  strategy.steps = *steps;
+  config.strategies.push_back(strategy);
+  return config;
+}
+
+std::vector<std::uint8_t> make_udp(std::uint16_t dport, std::size_t payload_size) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = dport;
+  std::vector<std::uint8_t> payload(payload_size, 0x42);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_udp(spec);
+  CHECK(packet.has_value());
+  return *packet;
+}
+
+}  // namespace
+
+TEST(pipeline_udp_quic_block_drops_the_datagram) {
+  const auto config = quic_config("quic-block");
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+  CHECK(pipeline.on_packet(*view, 600, /*egress=*/true) == kestrel::engine::Verdict::drop);
+  CHECK_EQ(pipeline.stats().blocked, 1u);
+  CHECK(pipeline.take_plans().empty());
+}
+
+TEST(pipeline_udp_ipfrag_builds_two_fragments) {
+  const auto config = quic_config("ipfrag(abs:16)");
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+  CHECK(pipeline.on_packet(*view, 601, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  const auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 2u);
+  CHECK_EQ(plans[0].drop_ids.size(), 1u);
+}
+
+TEST(pipeline_udp_tamper_corrupts_one_byte) {
+  const auto config = quic_config("tamper(abs:8)");
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+  CHECK(pipeline.on_packet(*view, 602, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  const auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 1u);
+  const auto tampered = kestrel::pkt::parse(plans[0].emissions[0].bytes);
+  CHECK(tampered.has_value());
+  CHECK(tampered->payload()[8] != view->payload()[8]);
 }

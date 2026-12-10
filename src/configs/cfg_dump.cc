@@ -44,18 +44,6 @@ std::string toml_array(const std::vector<std::string>& items) {
   return out;
 }
 
-std::string port_array(const std::vector<std::uint16_t>& ports) {
-  std::string out = "[";
-  for (std::size_t i = 0; i < ports.size(); ++i) {
-    if (i != 0) {
-      out.append(", ");
-    }
-    out.append(str::from_u64(ports[i]));
-  }
-  out.push_back(']');
-  return out;
-}
-
 std::string bool_text(bool value) {
   return value ? "true" : "false";
 }
@@ -102,8 +90,16 @@ std::string dump_text(const Config& config) {
     out.append("[strategy.");
     out.append(strategy.name);
     out.append("]\n");
-    if (!strategy.dports.empty()) {
-      append_key(out, "dports", port_array(strategy.dports));
+    if (!strategy.dports.empty() || !strategy.dport_ranges.empty()) {
+      std::vector<std::string> ports;
+      ports.reserve(strategy.dports.size() + strategy.dport_ranges.size());
+      for (const std::uint16_t port : strategy.dports) {
+        ports.push_back(str::from_u64(port));
+      }
+      for (const DportRange& range : strategy.dport_ranges) {
+        ports.push_back(str::from_u64(range.first) + "-" + str::from_u64(range.last));
+      }
+      append_key(out, "dports", toml_array(ports));
     }
     append_key(out, "l7", toml_string(to_string(strategy.l7)));
     if (!strategy.dpi.empty()) {
@@ -235,14 +231,14 @@ std::string schema_json() {
   },
   "strategy_fields": {
     "name": "table suffix, unique, non-empty",
-    "dports": "array of u16, 1..65535, empty means any port",
-    "l7": "any|tls|http (quic lands with phase 7)",
+    "dports": "array of u16 or \"lo-hi\" ranges, empty means any port",
+    "l7": "any|tls|http|quic|udp",
     "lists": "array of [lists] names; empty means any host (fallback strategy)",
     "hosts": "array of host patterns, exact or parent domain",
     "do": "pipeline DSL: step(args) -> step(args) -> ..."
   },
   "step_fields": {
-    "do": "split|disorder|ipfrag|tlsrec|oob|fake|ttl|dup|seqovl|drop|accept",
+    "do": "split|disorder|ipfrag|tlsrec|oob|tamper|fake|ttl|dup|seqovl|drop|accept|quic-block",
     "at": "position: abs:N|sni|host|sni+N|sni-N|host+N|host-N (split/disorder/ipfrag)",
     "ttl": "u8, 0..32; 0 means inherit the global fake_ttl (fake/ttl)",
     "fool": "ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2|ts|datanoack|badack joined with +",

@@ -20,6 +20,7 @@ struct CompiledStrategy {
   std::string name;
   cfg::L7 l7{cfg::L7::any};
   std::vector<std::uint16_t> dports;
+  std::vector<cfg::DportRange> dport_ranges;
   std::vector<std::string> domains;    // sorted, lowercased
   std::vector<cfg::PrefixGroup> nets;  // compiled [lists] networks
   bool fallback{false};                // matches any host

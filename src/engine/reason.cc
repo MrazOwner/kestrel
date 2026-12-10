@@ -13,7 +13,7 @@ struct ReasonText {
   std::string_view hint;
 };
 
-constexpr std::array<ReasonText, 19> k_reasons = {{
+constexpr std::array<ReasonText, 20> k_reasons = {{
     {"none", ""},
     {"ingress", "incoming packet; phase 5 decisions are egress-only"},
     {"no_payload", "no application data in this packet"},
@@ -33,6 +33,7 @@ constexpr std::array<ReasonText, 19> k_reasons = {{
     {"error", "internal error; pass-through"},
     {"injected_rst", "RST with an invalid checksum or payload: injected by DPI, dropped"},
     {"injected_redirect", "ICMP redirect dropped: redirects are never legitimate here"},
+    {"blocked", "datagram blocked on purpose (quic-block): the client falls back to TCP"},
 }};
 
 }  // namespace

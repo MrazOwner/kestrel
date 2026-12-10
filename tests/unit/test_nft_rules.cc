@@ -72,3 +72,20 @@ TEST(nft_rules_deduplicates_ports) {
 TEST(nft_rules_destroy_is_idempotent_command) {
   CHECK_EQ(kestrel::nfq::render_destroy("kestrel"), std::string("destroy table inet kestrel\n"));
 }
+
+TEST(nft_rules_queue_udp_for_quic_strategies) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::Strategy quic;
+  quic.name = "quic";
+  quic.l7 = kestrel::cfg::L7::quic;
+  quic.dports = {443};
+  kestrel::cfg::DportRange range;
+  range.first = 50000;
+  range.last = 65535;
+  quic.dport_ranges = {range};
+  quic.steps = {kestrel::cfg::Step{}};
+  quic.steps[0].kind = kestrel::cfg::StepKind::quic_block;
+  config.strategies.push_back(quic);
+  const std::string rules = kestrel::nfq::render_ruleset(config);
+  CHECK(rules.find("udp dport { 443, 50000-65535 }") != std::string::npos);
+}

@@ -23,8 +23,8 @@ step:tlsrec|done|6|at=...|ClientHello разрезается на 2 валидн
 step:wssize|planned|6|size, wscale|уменьшить окно и спрятать сертификат|src/desync/desync_window.cc
 step:mss|planned|6|mss=N|MSS clamp|src/desync/desync_window.cc
 step:dup|done|6|repeats=N|N копий: N-1 с TTL=1 (DPI видит, сервер нет), последняя нормальная|src/desync/desync_dup.cc
-step:tamper|planned|7|proto=...|мутация не-TLS UDP (wireguard/stun/dht)|src/desync/desync_blob.cc
-step:quic-block|planned|7|—|дропнуть QUIC, чтобы браузер ушёл на TCP|src/quic/quic_split.cc
+step:tamper|done|7|at=...|порча байта UDP/TCP payload (DPI видит, сервер дропает)|src/engine/engine_steps.cc
+step:quic-block|done|7|—|дропать UDP/QUIC к матч-портам: клиент уходит на TCP|src/engine/engine_pipeline.cc
 
 # --- защитные слои fake (Fooling) --------------------------------------------
 fool:ttl|done|4|ttl=1..32|hop-limit кламп (никогда не единственная защита)|src/desync/desync_ttl.cc
