@@ -10,20 +10,34 @@
 #include <cerrno>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "log/log.h"
+#include "packets/pkt.h"
 #include "util/str.h"
 
 namespace kestrel::nfq {
 
 namespace {
 
-constexpr std::size_t k_read_buffer = std::size_t{64} * 1024;
+// A GSO super-packet can be up to 64 KiB of payload; the netlink message
+// adds attributes on top, so the read buffer must be comfortably larger.
+constexpr std::size_t k_read_buffer = std::size_t{256} * 1024;
 constexpr int k_receive_buffer = 4 * 1024 * 1024;
 
 std::string errno_text(int code) {
   return std::strerror(code);
+}
+
+std::string_view proto_text(std::uint8_t protocol) {
+  if (protocol == 6) {
+    return "tcp";
+  }
+  if (protocol == 17) {
+    return "udp";
+  }
+  return "other";
 }
 
 }  // namespace
@@ -77,6 +91,8 @@ Result<std::unique_ptr<Nfq>> Nfq::open(const cfg::Config& config, std::uint32_t 
              "nfqueue: cannot raise SO_RCVBUF: " + errno_text(errno));
   }
 
+  nfq->trace_enabled_ = log::logger().enabled(log::Level::trace);
+  nfq->trace_remaining_ = nfq->trace_enabled_ ? 10u : 0u;
   return nfq;
 }
 
@@ -127,17 +143,59 @@ void Nfq::on_packet(nfq_q_handle* queue, nfq_data* data) {
 
   unsigned char* payload = nullptr;
   const int payload_length = nfq_get_payload(data, &payload);
-  (void)payload;
-  (void)payload_length;
-
-  if (queue == egress_) {
+  const bool from_egress = queue == egress_;
+  if (from_egress) {
     ++stats_.egress_seen;
   } else {
     ++stats_.ingress_seen;
   }
   ++stats_.accepted;
 
-  // Phase 1: pure pass-through. The engine decides verdicts from phase 3 on.
+  // Parse every intercepted packet. Real traffic validates the parser; in
+  // phase 2 the verdict stays ACCEPT (the engine decides from phase 3 on).
+  if (payload_length > 0) {
+    const auto parsed = pkt::parse(
+        std::span<const std::uint8_t>(payload, static_cast<std::size_t>(payload_length)));
+    if (parsed) {
+      ++stats_.parsed;
+    } else if (parsed.error().message.find("exceeds the captured buffer") != std::string::npos) {
+      // nfqueue cannot copy a whole ~64 KiB GSO aggregate: the netlink payload
+      // is a few bytes short. This affects only bulk data, never the first
+      // packets we desync, so it is counted separately from malformed traffic.
+      ++stats_.truncated;
+      if (stats_.truncated <= 3) {
+        log_debug(log::Sub::pkt, log::Event::packet_trace,
+                  "truncated GSO aggregate passed through: " + parsed.error().message);
+      }
+    } else {
+      ++stats_.malformed;
+      if (stats_.malformed <= 3) {
+        log_debug(log::Sub::pkt, log::Event::packet_trace,
+                  "cannot parse a queued packet: " + parsed.error().message);
+      }
+    }
+    if (trace_remaining_ > 0) {
+      --trace_remaining_;
+      const std::uint32_t skb_info = nfq_get_skbinfo(data);
+      const std::string version_text =
+          parsed ? std::string(parsed->version == pkt::IpVersion::v4 ? "v4" : "v6")
+                 : std::string("?");
+      const std::string proto_field =
+          parsed ? std::string(proto_text(parsed->protocol)) : std::string("?");
+      const std::string payload_text =
+          parsed ? str::from_u64(parsed->payload_len) : std::string("?");
+      log_trace(
+          log::Sub::pkt, log::Event::packet_trace, "queued packet",
+          {{"dir", std::string(from_egress ? "out" : "in")},
+           {"len", str::from_u64(static_cast<std::uint64_t>(payload_length))},
+           {"version", version_text},
+           {"proto", proto_field},
+           {"payload_len", payload_text},
+           {"gso", std::string((skb_info & NFQA_SKB_GSO) != 0 ? "1" : "0")},
+           {"csum_partial", std::string((skb_info & NFQA_SKB_CSUMNOTREADY) != 0 ? "1" : "0")}});
+    }
+  }
+
   nfq_set_verdict(queue, id, NF_ACCEPT, 0, nullptr);
 }
 
@@ -148,12 +206,23 @@ Result<void> Nfq::handle_readable() {
   std::array<char, k_read_buffer> buffer{};
   const int socket = nfq_fd(handle_);
 
+  unsigned consecutive_errors = 0;
   for (;;) {
     const ssize_t length = ::recv(socket, buffer.data(), buffer.size(), 0);
     if (length > 0) {
       if (nfq_handle_packet(handle_, buffer.data(), static_cast<int>(length)) < 0) {
-        return fail(Err::nfqueue, "nfqueue: failed to parse a netlink message");
+        ++consecutive_errors;
+        if (consecutive_errors == 1) {
+          log_warn(log::Sub::nfq, log::Event::nfq_error,
+                   "nfqueue: cannot parse a netlink message (truncated read?)",
+                   {{"length", str::from_u64(static_cast<std::uint64_t>(length))}});
+        }
+        if (consecutive_errors > 64) {
+          return fail(Err::nfqueue, "nfqueue: too many unparsable netlink messages");
+        }
+        continue;
       }
+      consecutive_errors = 0;
       continue;
     }
     if (length == 0) {

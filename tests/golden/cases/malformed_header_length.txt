@@ -1,0 +1,4 @@
+name: malformed_header_length
+action: parse
+packet: 42 00 00 28 00 05 40 00 40 06 26 c9 0a 00 00 01 0a 00 00 02 9c 40 01 bb 00 00 03 e8 00 00 00 00 50 02 ff ff f9 fc 00 00
+expect: expect_error=1

@@ -2,6 +2,7 @@ add_library(
   kestrel_core STATIC
   util/str.cc
   util/time.cc
+  util/checksum.cc
   log/log_level.cc
   log/log_event.cc
   log/log_fmt.cc
@@ -13,6 +14,14 @@ add_library(
   configs/cfg_cli.cc
   configs/cfg_dump.cc
   configs/cfg_compile.cc
+  packets/pkt.cc
+  packets/pkt_ipv4.cc
+  packets/pkt_ipv6.cc
+  packets/pkt_tcp.cc
+  packets/pkt_udp.cc
+  packets/pkt_flow.cc
+  packets/pkt_build.cc
+  packets/pkt_rewrite.cc
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
   nfqueue/nfq.cc

@@ -1,0 +1,7 @@
+name: ipv6_tcp_syn
+action: parse
+packet: 60 00 00 00 00 14 06 40 20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 01 20 01 0d b8 00 00 00 00 00 00 00 00 00 00 00 02 9c 40 01 bb 00 00 03 e8 00 00 00 00 50 02 ff ff b2 8a 00 00
+expect: version=v6
+expect: proto=tcp
+expect: ttl=64
+expect: payload_len=0

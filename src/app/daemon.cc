@@ -38,7 +38,10 @@ void log_queue_stats(const nfq::Nfq& queue) {
   log_info(log::Sub::nfq, log::Event::daemon_stats, "queue statistics",
            {{"packets_out", str::from_u64(stats.egress_seen)},
             {"packets_in", str::from_u64(stats.ingress_seen)},
-            {"accepted", str::from_u64(stats.accepted)}});
+            {"accepted", str::from_u64(stats.accepted)},
+            {"packets_parsed", str::from_u64(stats.parsed)},
+            {"malformed", str::from_u64(stats.malformed)},
+            {"truncated", str::from_u64(stats.truncated)}});
 
   const auto kernel_stats = nfq::read_queue_stats();
   if (!kernel_stats) {

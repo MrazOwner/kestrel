@@ -74,6 +74,16 @@ if ! grep -q "packets_in=[1-9]" "$work/daemon.log"; then
   cat "$work/daemon.log"
   exit 1
 fi
+if ! grep -q "packets_parsed=[1-9]" "$work/daemon.log"; then
+  echo "FAIL: packets were not parsed by the packets layer"
+  cat "$work/daemon.log"
+  exit 1
+fi
+if grep -q "malformed=[1-9]" "$work/daemon.log"; then
+  echo "FAIL: real traffic was reported as malformed"
+  cat "$work/daemon.log"
+  exit 1
+fi
 
 kill -TERM "$pid"
 wait "$pid" || true

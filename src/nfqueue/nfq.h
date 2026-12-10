@@ -14,6 +14,9 @@ struct NfqStats {
   std::uint64_t egress_seen{0};
   std::uint64_t ingress_seen{0};
   std::uint64_t accepted{0};
+  std::uint64_t parsed{0};
+  std::uint64_t malformed{0};
+  std::uint64_t truncated{0};
 };
 
 // Owns one netlink handle and both queues (egress + ingress). One file
@@ -56,6 +59,8 @@ class Nfq {
   nfq_q_handle* egress_{nullptr};
   nfq_q_handle* ingress_{nullptr};
   NfqStats stats_{};
+  bool trace_enabled_{false};
+  unsigned trace_remaining_{0};
 };
 
 // Checks that both configured queue numbers can be bound. Used by `kestrel

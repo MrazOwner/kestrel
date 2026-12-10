@@ -6,11 +6,23 @@ add_executable(
   unit/test_log_fmt.cc
   unit/test_cfg.cc
   unit/test_nft_rules.cc
+  unit/test_checksum.cc
+  unit/test_pkt_parse.cc
+  unit/test_pkt_build.cc
+  unit/test_pkt_rewrite.cc
+  unit/test_pkt_flow.cc
 )
 
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)
 
 add_test(NAME unit COMMAND kestrel_unit)
+
+add_executable(golden_runner golden/golden_runner.cc)
+target_link_libraries(golden_runner PRIVATE kestrel_core)
+add_test(
+  NAME golden
+  COMMAND golden_runner ${CMAKE_CURRENT_SOURCE_DIR}/golden/cases
+)
 
 add_test(
   NAME cli
@@ -24,6 +36,18 @@ add_test(
 )
 set_tests_properties(
   netns_passthrough
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 120
+)
+
+add_test(
+  NAME netns_gso_probe
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/gso-probe.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_gso_probe
   PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     SKIP_RETURN_CODE 77

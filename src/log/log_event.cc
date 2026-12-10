@@ -16,6 +16,7 @@ constexpr std::array<std::string_view, k_event_count> k_event_names = {
     "nft.install_failed", "nft.removed",     "nfq.ready",           "nfq.error",
     "daemon.ready",       "daemon.stopping", "daemon.stats",        "signal.received",
     "reload.ignored",     "caps.missing",    "doctor.report",       "selftest.done",
+    "pkt.trace",
 };
 
 }  // namespace

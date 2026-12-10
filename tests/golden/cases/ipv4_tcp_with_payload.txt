@@ -1,0 +1,6 @@
+name: ipv4_tcp_with_payload
+action: parse
+packet: 45 00 00 6c 00 02 40 00 40 06 26 88 0a 00 00 01 0a 00 00 02 c7 38 01 bb 00 00 03 e9 00 00 01 f4 60 18 ff ff 66 cf 00 00 02 04 05 b4 01 08 0f 16 1d 24 2b 32 39 40 47 4e 55 5c 63 6a 71 78 7f 86 8d 94 9b a2 a9 b0 b7 be c5 cc d3 da e1 e8 ef f6 fd 04 0b 12 19 20 27 2e 35 3c 43 4a 51 58 5f 66 6d 74 7b 82 89 90 97 9e a5 ac b3 ba
+expect: version=v4
+expect: proto=tcp
+expect: payload_len=64

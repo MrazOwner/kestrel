@@ -37,9 +37,10 @@ enum class Event : std::uint8_t {
   caps_missing,
   doctor_report,
   selftest_done,
+  packet_trace,
 };
 
-inline constexpr std::uint8_t k_event_count = 24;
+inline constexpr std::uint8_t k_event_count = 25;
 
 [[nodiscard]] std::string_view to_string(Sub sub);
 [[nodiscard]] std::string_view event_name(Event event);

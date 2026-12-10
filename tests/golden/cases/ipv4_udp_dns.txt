@@ -1,0 +1,6 @@
+name: ipv4_udp_dns
+action: parse
+packet: 45 00 00 28 00 03 40 00 40 11 20 b2 0a 00 00 01 08 08 08 08 cf 08 00 35 00 14 03 43 12 34 01 00 00 01 00 00 00 00 00 00
+expect: version=v4
+expect: proto=udp
+expect: payload_len=12
