@@ -23,3 +23,4 @@ Report after each: does the video play; how long Discord voice takes to join RTC
 | y1-youtube-nomss.toml | d4 without the MSS clamp strategy |
 | y2-youtube-split-only.toml | d4 with YouTube split only (no fake) |
 | 00-passthrough.toml | control: intercept but accept everything (no desync) |
+| y3-midhost-split-quicblock.toml | split inside hostname + QUIC blocked (YouTube big-CH fix test) |
