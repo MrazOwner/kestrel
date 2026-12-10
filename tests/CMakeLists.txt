@@ -17,6 +17,8 @@ add_executable(
   unit/test_engine_flow.cc
   unit/test_engine_pipeline.cc
   unit/test_split.cc
+  unit/test_fake_guard.cc
+  unit/test_engine_shield.cc
 )
 
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)
@@ -82,6 +84,18 @@ set_tests_properties(
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     SKIP_RETURN_CODE 77
     TIMEOUT 120
+)
+
+add_test(
+  NAME netns_fake_not_delivered
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/fake-not-delivered.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_fake_not_delivered
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 180
 )
 
 add_test(

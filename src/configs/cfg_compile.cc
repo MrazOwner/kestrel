@@ -40,8 +40,8 @@ Result<bool> validate(const Config& config) {
   if (!valid_table_name(config.table)) {
     return fail(Err::config, "table: expected [a-z0-9_]{1,31}, got \"" + config.table + "\"");
   }
-  if (config.fake_ttl < 3 || config.fake_ttl > 32) {
-    return fail(Err::config, "fake_ttl: expected 3..32, got " + str::from_u64(config.fake_ttl));
+  if (config.fake_ttl < 1 || config.fake_ttl > 32) {
+    return fail(Err::config, "fake_ttl: expected 1..32, got " + str::from_u64(config.fake_ttl));
   }
   if (config.queues.out == config.queues.in) {
     return fail(Err::config,
@@ -100,9 +100,9 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, where + ".at: not allowed for '" + kind + "'");
       }
       if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
-        if (step.fake_ttl < 3 || step.fake_ttl > 32) {
-          return fail(Err::config,
-                      where + ".fake_ttl: expected 3..32, got " + str::from_u64(step.fake_ttl));
+        if (step.fake_ttl > 32) {
+          return fail(Err::config, where + ".fake_ttl: expected 0..32 (0 = inherit), got " +
+                                       str::from_u64(step.fake_ttl));
         }
       }
       if ((step.kind == StepKind::drop || step.kind == StepKind::accept) &&

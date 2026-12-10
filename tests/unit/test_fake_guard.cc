@@ -1,0 +1,207 @@
+#include <algorithm>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "desync/desync_blob.h"
+#include "desync/fake_guard.h"
+#include "l7/l7_tls.h"
+#include "packets/pkt.h"
+#include "packets/pkt_build.h"
+#include "packets/pkt_tcp.h"
+#include "test_framework.h"
+#include "util/checksum.h"
+
+namespace {
+
+kestrel::pkt::BuildSpec original_spec(bool ipv6 = false) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = ipv6 ? kestrel::pkt::IpVersion::v6 : kestrel::pkt::IpVersion::v4;
+  if (ipv6) {
+    spec.src = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    spec.dst = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+  } else {
+    spec.src = {10, 0, 0, 1};
+    spec.dst = {10, 0, 0, 2};
+  }
+  spec.ttl = 64;
+  spec.ip_id = 100;
+  spec.sport = 50000;
+  spec.dport = 443;
+  spec.seq = 1000;
+  spec.ack = 500;
+  spec.flags = 0x18;
+  spec.window = 65535;
+  const std::vector<std::uint8_t> payload(100, 0x41);
+  spec.payload = payload;
+  return spec;
+}
+
+std::vector<std::uint8_t> make_original(bool ipv6 = false) {
+  auto spec = original_spec(ipv6);
+  const std::vector<std::uint8_t> payload(100, 0x41);
+  spec.payload = payload;
+  auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  return *packet;
+}
+
+bool tcp_checksum_valid(const std::vector<std::uint8_t>& bytes) {
+  const auto view = kestrel::pkt::parse(bytes);
+  if (!view) {
+    return false;
+  }
+  const auto tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
+  if (!tcp) {
+    return false;
+  }
+  std::vector<std::uint8_t> pseudo;
+  if (view->version == kestrel::pkt::IpVersion::v4) {
+    pseudo.assign(bytes.begin() + 12, bytes.begin() + 20);
+    pseudo.push_back(0);
+    pseudo.push_back(6);
+    const auto l4_len = static_cast<std::uint16_t>(view->l3_len - view->l4_offset);
+    pseudo.push_back(static_cast<std::uint8_t>(l4_len >> 8u));
+    pseudo.push_back(static_cast<std::uint8_t>(l4_len & 0xFFu));
+  } else {
+    pseudo.assign(bytes.begin() + 8, bytes.begin() + 40);
+    const std::uint32_t l4_len = static_cast<std::uint32_t>(view->l3_len - view->l4_offset);
+    pseudo.push_back(static_cast<std::uint8_t>((l4_len >> 24u) & 0xFFu));
+    pseudo.push_back(static_cast<std::uint8_t>((l4_len >> 16u) & 0xFFu));
+    pseudo.push_back(static_cast<std::uint8_t>((l4_len >> 8u) & 0xFFu));
+    pseudo.push_back(static_cast<std::uint8_t>(l4_len & 0xFFu));
+    pseudo.push_back(0);
+    pseudo.push_back(0);
+    pseudo.push_back(0);
+    pseudo.push_back(6);
+  }
+  std::vector<std::uint8_t> segment(bytes.begin() + static_cast<std::ptrdiff_t>(view->l4_offset),
+                                    bytes.begin() + static_cast<std::ptrdiff_t>(view->l3_len));
+  segment[16] = 0;
+  segment[17] = 0;
+  pseudo.insert(pseudo.end(), segment.begin(), segment.end());
+  return kestrel::checksum::internet_checksum(pseudo) == tcp->checksum;
+}
+
+kestrel::desync::FakeParams fake_params(bool badsum, bool badseq, bool md5sig,
+                                        std::uint8_t ttl = 3) {
+  kestrel::desync::FakeParams params;
+  params.ttl = ttl;
+  params.badsum = badsum;
+  params.badseq = badseq;
+  params.md5sig = md5sig;
+  return params;
+}
+
+}  // namespace
+
+TEST(fake_guard_sets_layers_and_breaks_checksum) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+
+  const auto step = fake_params(true, true, false);
+  const auto fake = kestrel::desync::make_fake(*view, step, "fake.example", 8);
+  CHECK(fake.has_value());
+
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  CHECK_EQ(fake_view->ttl, 3);
+  CHECK(!tcp_checksum_valid(fake->bytes));
+
+  const auto tcp =
+      kestrel::pkt::tcp_parse(fake_view->l4_bytes(), fake_view->l3_len - fake_view->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK_EQ(tcp->seq, 1000u - 10000u);  // out-of-window sequence
+  CHECK_EQ(tcp->src_port, 50000);
+  CHECK_EQ(tcp->dst_port, 443);
+  CHECK(fake->layers.find("badseq") != std::string::npos);
+  CHECK(fake->layers.find("badsum") != std::string::npos);
+
+  const auto hello = kestrel::l7::parse_client_hello(fake_view->payload());
+  CHECK(hello.status == kestrel::l7::HelloStatus::ok);
+  CHECK_EQ(hello.sni, std::string("fake.example"));
+}
+
+TEST(fake_guard_md5_option_is_present) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+
+  const auto step = fake_params(false, false, true);
+  const auto fake = kestrel::desync::make_fake(*view, step, "fake.example", 8);
+  CHECK(fake.has_value());
+
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(fake_view->l4_bytes(), fake_view->l3_len - fake_view->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK(tcp->has_md5);
+  CHECK(tcp->header_len > 20);
+  CHECK(tcp_checksum_valid(fake->bytes));  // MD5 is the drop layer here
+  CHECK(fake->layers.find("md5sig") != std::string::npos);
+}
+
+TEST(fake_guard_forces_badsum_when_no_strong_layer) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+
+  const auto step = fake_params(false, false, false);  // TTL only
+  const auto fake = kestrel::desync::make_fake(*view, step, "fake.example", 8);
+  CHECK(fake.has_value());
+  CHECK(!tcp_checksum_valid(fake->bytes));
+  CHECK(fake->layers.find("auto-badsum") != std::string::npos);
+}
+
+TEST(fake_guard_works_for_ipv6) {
+  const std::vector<std::uint8_t> original = make_original(true);
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+
+  const auto step = fake_params(true, false, false);
+  const auto fake = kestrel::desync::make_fake(*view, step, "v6.example", 8);
+  CHECK(fake.has_value());
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  CHECK(fake_view->version == kestrel::pkt::IpVersion::v6);
+  CHECK_EQ(fake_view->ttl, 3);
+  CHECK(!tcp_checksum_valid(fake->bytes));
+}
+
+TEST(fake_guard_rejects_non_tcp) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 53;
+  const std::vector<std::uint8_t> payload = {0xde, 0xad};
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_udp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  const auto fake = kestrel::desync::make_fake(*view, fake_params(false, false, false), "x", 8);
+  CHECK(!fake.has_value());
+}
+
+TEST(fake_guard_inherits_default_ttl) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  const auto step = fake_params(true, false, false, /*ttl=*/0);
+  const auto fake = kestrel::desync::make_fake(*view, step, "inherit.example", 5);
+  CHECK(fake.has_value());
+  CHECK_EQ(fake->ttl, 5);
+}
+
+TEST(desync_blob_is_a_valid_client_hello) {
+  const auto blob = kestrel::desync::tls_client_hello("blob.example");
+  const auto hello = kestrel::l7::parse_client_hello(blob);
+  CHECK(hello.status == kestrel::l7::HelloStatus::ok);
+  CHECK_EQ(hello.sni, std::string("blob.example"));
+  CHECK_EQ(hello.total_length, blob.size());
+}

@@ -7,6 +7,7 @@
 #include "engine/engine_pipeline.h"
 #include "packets/pkt.h"
 #include "packets/pkt_build.h"
+#include "packets/pkt_tcp.h"
 #include "test_framework.h"
 #include "tls_test_util.h"
 #include "util/time.h"
@@ -73,7 +74,7 @@ TEST(pipeline_holds_and_reassembles_split_client_hello) {
 
   const auto plans = harness.pipeline.take_plans();
   CHECK_EQ(plans.size(), 1u);
-  CHECK_EQ(plans[0].emissions.size(), 2u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);  // fake + 2 split segments
   CHECK_EQ(plans[0].drop_ids.size(), 1u);
   CHECK_EQ(plans[0].drop_ids[0], 1u);
   CHECK_EQ(plans[0].accept_ids.size(), 1u);
@@ -92,7 +93,7 @@ TEST(pipeline_handles_client_hello_in_one_packet) {
 
   const auto plans = harness.pipeline.take_plans();
   CHECK_EQ(plans.size(), 1u);
-  CHECK_EQ(plans[0].emissions.size(), 2u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);  // fake + 2 split segments
   CHECK_EQ(plans[0].drop_ids[0], 7u);
   CHECK(plans[0].accept_ids.empty());
   CHECK(harness.pipeline.take_releases().empty());
@@ -212,4 +213,56 @@ TEST(pipeline_resplits_kernel_retransmission) {
   harness.seq = base + 10'000;
   CHECK(harness.feed(hello, 72) == kestrel::engine::Verdict::accept);
   CHECK(harness.pipeline.take_plans().empty());
+}
+
+namespace {
+
+kestrel::engine::Verdict feed_inbound(FlowHarness& harness, std::uint16_t flags, std::uint32_t ack,
+                                      std::uint32_t id) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 2};  // server
+  spec.dst = {10, 0, 0, 1};  // client
+  spec.sport = 443;
+  spec.dport = harness.sport;
+  spec.seq = 9000;
+  spec.ack = ack;
+  spec.flags = flags;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  return harness.pipeline.on_packet(*view, id, /*egress=*/false);
+}
+
+}  // namespace
+
+TEST(pipeline_emits_fake_before_split_and_arms_shield) {
+  const auto hello = kestrel::testutil::build_client_hello("fake-layer.example");
+  FlowHarness harness;
+  CHECK(harness.feed(hello, 90) == kestrel::engine::Verdict::hold);
+
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);  // fake first, then 2 split segments
+  CHECK(harness.pipeline.stats().fakes_armed == 1u);
+  CHECK(plans[0].reason.find("fake(") != std::string::npos);
+
+  // The first emission must be the fake: low TTL, broken checksum, TLS payload.
+  const auto fake_view = kestrel::pkt::parse(plans[0].emissions[0].bytes);
+  CHECK(fake_view.has_value());
+  CHECK_EQ(fake_view->ttl, 8);  // default fake_ttl
+  const auto fake_tcp =
+      kestrel::pkt::tcp_parse(fake_view->l4_bytes(), fake_view->l3_len - fake_view->l4_offset);
+  CHECK(fake_tcp.has_value());
+  const auto fake_seq = fake_tcp->seq;
+
+  // A server RST caused by the fake must be dropped by the shield.
+  CHECK(feed_inbound(harness, 0x04, 0, 91) == kestrel::engine::Verdict::drop);
+  CHECK_EQ(harness.pipeline.stats().shield_drops, 1u);
+
+  // An ACK covering the fake sequence is a leak signal.
+  const auto fake_len = static_cast<std::uint32_t>(fake_view->payload_len);
+  CHECK(feed_inbound(harness, 0x10, fake_seq + fake_len, 92) == kestrel::engine::Verdict::accept);
+  CHECK_EQ(harness.pipeline.stats().fake_leaks, 1u);
 }

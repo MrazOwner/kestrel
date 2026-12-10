@@ -9,7 +9,7 @@ namespace kestrel::app {
 int run_version(int /*argc*/, char** /*argv*/, const GlobalOpts& /*global*/) {
   std::printf(
       "kestrel %s\ngit: %s\nbuild: %s\nschema_version: %u\nfeatures: "
-      "pass-through+packets+l7-hold+split\n",
+      "pass-through+packets+l7-hold+split+fake\n",
       k_version, k_git_hash, k_build_type, cfg::k_schema_version);
   return 0;
 }

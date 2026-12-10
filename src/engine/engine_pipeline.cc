@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "desync/fake_guard.h"
 #include "engine/engine_steps.h"
 #include "l7/l7.h"
 #include "l7/l7_tls.h"
@@ -31,7 +32,20 @@ Pipeline::Pipeline(const cfg::Config& config, PipelineOptions options)
 Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egress) {
   ++stats_.packets;
   if (!egress) {
-    return Verdict::accept;  // phase 4 handles outgoing traffic only
+    const std::uint64_t inbound_now = time::monotonic_ms();
+    if (shield_.should_drop(view, inbound_now)) {
+      ++stats_.shield_drops;
+      log_debug(log::Sub::eng, log::Event::packet_trace,
+                "shield: dropping inbound RST/ICMP caused by a fake");
+      return Verdict::drop;
+    }
+    if (shield_.leak_detected(view)) {
+      ++stats_.fake_leaks;
+      log_warn(log::Sub::eng, log::Event::packet_trace,
+               "fake reached the server: inbound ACK covers the fake sequence",
+               {{"hint", "lower fake_ttl or add md5sig to the fake layers"}});
+    }
+    return Verdict::accept;
   }
   if (view.l4 != pkt::L4Proto::tcp || view.payload_len == 0) {
     return Verdict::accept;
@@ -152,6 +166,37 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     if (first_view) {
       const cfg::Strategy& strategy = config_.strategies[*flow.strategy_index];
       if (build_split_plan(strategy, *first_view, flow.sni_offset, plan)) {
+        const cfg::Step* fake_step = nullptr;
+        for (const cfg::Step& step : strategy.steps) {
+          if (step.kind == cfg::StepKind::fake) {
+            fake_step = &step;
+            break;
+          }
+        }
+        if (fake_step != nullptr) {
+          desync::FakeParams fake_params;
+          fake_params.ttl = fake_step->fake_ttl;
+          for (const cfg::Fooling fooling : fake_step->fool) {
+            fake_params.badsum = fake_params.badsum || fooling == cfg::Fooling::badsum;
+            fake_params.badseq = fake_params.badseq || fooling == cfg::Fooling::badseq;
+            fake_params.md5sig = fake_params.md5sig || fooling == cfg::Fooling::md5sig;
+          }
+          const auto fake =
+              desync::make_fake(*first_view, fake_params, flow.host, config_.fake_ttl);
+          if (fake.has_value()) {
+            plan.emissions.insert(plan.emissions.begin(), Emission{fake->bytes});
+            shield_.arm(*key, fake->seq, fake->payload_len, now_ms);
+            ++stats_.fakes_armed;
+            plan.reason += ",fake(" + fake->layers + ")";
+            log_debug(log::Sub::eng, log::Event::packet_trace, "fake approved",
+                      {{"layers", fake->layers},
+                       {"ttl", str::from_u64(fake->ttl)},
+                       {"payload_len", str::from_u64(fake->payload_len)}});
+          } else {
+            log_debug(log::Sub::eng, log::Event::packet_trace,
+                      "fake not built: " + fake.error().message);
+          }
+        }
         plan.drop_ids.push_back(flow.first_packet_id);
         for (const std::uint32_t held : flow.held_ids) {
           if (held != flow.first_packet_id) {
@@ -250,6 +295,7 @@ void Pipeline::expire(std::uint64_t now_ms) {
               {{"held", str::from_u64(flow->held_ids.size())}});
     abort_flow(*flow);
   }
+  shield_.expire(now_ms);
   flows_.evict_expired(now_ms, options_.flow_ttl_ms);
 }
 

@@ -3,6 +3,7 @@ add_library(
   util/str.cc
   util/time.cc
   util/checksum.cc
+  util/rand.cc
   log/log_level.cc
   log/log_event.cc
   log/log_fmt.cc
@@ -26,10 +27,13 @@ add_library(
   l7/l7_tls.cc
   l7/l7_reasm.cc
   split/split.cc
+  desync/desync_blob.cc
+  desync/fake_guard.cc
   engine/engine_flow.cc
   engine/engine_match.cc
   engine/engine_pipeline.cc
   engine/engine_steps.cc
+  engine/engine_shield.cc
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
   nfqueue/nfq.cc

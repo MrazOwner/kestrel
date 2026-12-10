@@ -62,6 +62,9 @@ void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline,
             {"strategies_matched", str::from_u64(pipelined.strategies_matched)},
             {"split_plans", str::from_u64(pipelined.split_plans)},
             {"plan_failures", str::from_u64(pipelined.plan_failures)},
+            {"fakes_armed", str::from_u64(pipelined.fakes_armed)},
+            {"fake_leaks", str::from_u64(pipelined.fake_leaks)},
+            {"shield_drops", str::from_u64(pipelined.shield_drops)},
             {"emissions_sent", str::from_u64(emissions_sent)}});
 
   const auto kernel_stats = nfq::read_queue_stats();

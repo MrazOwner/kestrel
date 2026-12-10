@@ -88,7 +88,7 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --table=NAME       nftables table name (default: kestrel)\n"
         "  --queue-out=N      nfqueue number for egress (default: 0)\n"
         "  --queue-in=N       nfqueue number for ingress (default: 1)\n"
-        "  --fake-ttl=N       hop limit for fake packets, 3..32 (default: 8)\n"
+        "  --fake-ttl=N       hop limit for fake packets, 1..32 (default: 8)\n"
         "  --fail-closed      drop traffic instead of falling open\n"
         "  --log-level=L      log level: err|warn|info|debug|trace\n"
         "  --log-format=F     log format: pretty|plain|json\n",
@@ -110,7 +110,7 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --table=NAME       nftables table name\n"
         "  --queue-out=N      nfqueue number for egress\n"
         "  --queue-in=N       nfqueue number for ingress\n"
-        "  --fake-ttl=N       hop limit for fake packets, 3..32\n"
+        "  --fake-ttl=N       hop limit for fake packets, 1..32\n"
         "  --fail-closed      drop traffic instead of falling open\n"
         "  --log-level=L      log level: err|warn|info|debug|trace\n"
         "  --log-format=F     log format: pretty|plain|json\n",
@@ -146,7 +146,7 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --table=NAME       nftables table name\n"
         "  --queue-out=N      nfqueue number for egress\n"
         "  --queue-in=N       nfqueue number for ingress\n"
-        "  --fake-ttl=N       hop limit for fake packets, 3..32\n",
+        "  --fake-ttl=N       hop limit for fake packets, 1..32\n",
         out);
     return;
   }

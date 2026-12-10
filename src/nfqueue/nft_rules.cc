@@ -57,6 +57,16 @@ std::string render_ruleset(const cfg::Config& config) {
   out.append(str::from_u64(static_cast<std::uint64_t>(k_egress_priority)));
   out.append("; policy accept; }\n");
 
+  // Raw output: our injected packets must never be tracked by conntrack (a fake
+  // sharing the 5-tuple would corrupt the real connection's state), and the
+  // mark also exempts them from the egress queue.
+  out.append("add chain inet ");
+  out.append(table);
+  out.append(" raw_out { type filter hook output priority raw; policy accept; }\n");
+  out.append("add rule inet ");
+  out.append(table);
+  out.append(" raw_out meta mark & 0x40000000 != 0 notrack accept\n");
+
   // Ingress: raw hook, before conntrack, for replies the shield will need.
   out.append("add chain inet ");
   out.append(table);

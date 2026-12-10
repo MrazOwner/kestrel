@@ -18,7 +18,7 @@ Config make_default() {
 
   Step fake;
   fake.kind = StepKind::fake;
-  fake.fake_ttl = 8;
+  fake.fake_ttl = 0;  // 0 = inherit the global fake_ttl
   fake.fool = {Fooling::ttl, Fooling::badsum, Fooling::badseq};
 
   Strategy strategy;

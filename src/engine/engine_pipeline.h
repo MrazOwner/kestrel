@@ -7,6 +7,7 @@
 #include "engine/engine_flow.h"
 #include "engine/engine_match.h"
 #include "engine/engine_plan.h"
+#include "engine/engine_shield.h"
 #include "packets/pkt.h"
 
 namespace kestrel::engine {
@@ -35,6 +36,9 @@ struct PipelineStats {
   std::uint64_t flows_created{0};
   std::uint64_t split_plans{0};
   std::uint64_t plan_failures{0};
+  std::uint64_t fakes_armed{0};
+  std::uint64_t fake_leaks{0};
+  std::uint64_t shield_drops{0};
 };
 
 // Phase 3 decision path: classify the first payload of an outgoing TCP flow,
@@ -74,6 +78,7 @@ class Pipeline {
   const cfg::Config& config_;
   PipelineOptions options_;
   FlowTable flows_;
+  Shield shield_;
   std::vector<std::uint32_t> releases_;
   std::vector<PendingPlan> plans_;
   PipelineStats stats_;

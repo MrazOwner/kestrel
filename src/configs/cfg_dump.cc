@@ -175,7 +175,7 @@ std::string schema_json() {
     "queue_out": "u16, nfqueue number for egress interception",
     "queue_in": "u16, nfqueue number for ingress observations",
     "fail_open": "bool, default true",
-    "fake_ttl": "u8, 3..32, default 8",
+    "fake_ttl": "u8, 1..32, default 8",
     "log_level": "err|warn|info|debug|trace",
     "log_format": "pretty|plain|json",
     "strategies": "array of strategy objects, at least one"
@@ -190,7 +190,7 @@ std::string schema_json() {
   "step_fields": {
     "do": "split|fake|disorder|ttl|drop|accept",
     "at": "position specifier, required for split and disorder",
-    "fake_ttl": "u8, 3..32",
+    "fake_ttl": "u8, 1..32",
     "fool": "array of ttl|badsum|badseq|md5sig"
   }
 }

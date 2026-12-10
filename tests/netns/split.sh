@@ -56,6 +56,26 @@ hello = client_hello("split.example")
 received = bytearray()
 captured = {}
 
+def checksum_ok(frame, offset, ihl, total):
+    tcp = offset + ihl
+    tcphl = (frame[tcp + 12] >> 4) * 4
+    segment = bytearray(frame[tcp:offset + total])
+    if len(segment) < 20:
+        return False
+    stored = (segment[16] << 8) | segment[17]
+    segment[16:18] = b"\x00\x00"
+    pseudo = frame[offset + 12:offset + 20] + bytes([0, 6, (len(segment) >> 8) & 0xFF, len(segment) & 0xFF])
+    data = pseudo + bytes(segment)
+    if len(data) % 2:
+        data += b"\x00"
+    total_sum = 0
+    for i in range(0, len(data), 2):
+        total_sum += int.from_bytes(data[i:i + 2], "big")
+    while total_sum >> 16:
+        total_sum = (total_sum & 0xFFFF) + (total_sum >> 16)
+    return ((~total_sum) & 0xFFFF) == stored
+
+
 def capture():
     sock = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0003))
     sock.bind(("lo", 0))
@@ -80,7 +100,7 @@ def capture():
             seq = struct.unpack("!I", frame[tcp + 4:tcp + 8])[0]
             tcphl = (frame[tcp + 12] >> 4) * 4
             payload = frame[tcp + tcphl:offset + total]
-            if dport == 8443 and payload:
+            if dport == 8443 and payload and checksum_ok(frame, offset, ihl, total):
                 captured[seq] = payload
     except socket.timeout:
         pass
@@ -147,8 +167,8 @@ if ! grep -q "split plan executed" "$work/daemon.log"; then
   cat "$work/daemon.log"
   exit 1
 fi
-if ! grep -q "emissions_sent=2" "$work/daemon.log"; then
-  echo "FAIL: expected 2 emitted segments"
+if ! grep -q "emissions_sent=3" "$work/daemon.log"; then
+  echo "FAIL: expected 3 emitted packets (fake + 2 split segments)"
   cat "$work/daemon.log"
   exit 1
 fi

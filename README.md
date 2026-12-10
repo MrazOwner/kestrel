@@ -7,10 +7,11 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
 
-**Статус:** фазы 0–4a завершены. Перехват, слой пакетов, L7 (ClientHello/HTTP,
-реассемблинг, HOLD/replay) и первый реальный десинк: **split через DROP + RAW** —
-первый сегмент потока заменяется несколькими пакетами с корректным seq и чексуммами.
-Fake/guard и shield — фаза 4b.
+**Статус:** фаза 4 завершена. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
+фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
+(TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
+детектор утечки ловит ACK, подтверждающий фейк.
 
 ## Что уже работает
 
@@ -41,6 +42,16 @@ Fake/guard и shield — фаза 4b.
   провод не уходит.
 - Netns-тест split: AF_PACKET-захват подтверждает, что на проводе 2+ сегмента,
   ни один не несёт весь hello, сервер получает поток целиком.
+- **Fake + fake_guard**: TLS-блоб генерируется шаблоном; guard применяет слои
+  (hop-limit, битая L4-сумма, out-of-window seq, TCP MD5 option) и никогда не
+  выпускает фейк без сильного слоя — TTL-only автоматически получает badsum.
+- **Shield**: входящие RST и ICMP (включая ICMP с цитатой нашего фейка) дропаются
+  на время ожидания; **детектор утечки** по ACK, покрывающему fake-seq.
+- nftables: raw-output цепочка с `notrack` для своих пакетов — коннетрак не
+  загрязняется фейками с тем же 5-tuple.
+- **Главный netns-стенд `fake-not-delivered`**: три namespace (client — router — server),
+  захват на обеих сторонах. Фейк с TTL=1 виден до роутера и не виден серверу;
+  split-сегменты доходят, сервер получает ClientHello целиком.
 - Netns-тесты без root: pass-through, GSO-проба, crash-cleanup (kill -9 не blackhole'ит трафик).
 - systemd-пакетинг: unit с hardening, sysusers/tmpfiles, install/uninstall.
 - CLI с субкомандами и стабильными exit codes (см. ниже).
@@ -109,7 +120,7 @@ src/nfqueue/    nftables-транзакции, nfq-очереди, raw_emit, shi
 src/packets/    L3/L4: разбор, сборка, пересчёт, flow                (фаза 2, готово)
 src/l7/         TLS/HTTP парсеры, reassembly                        (фаза 3, готово)
 src/split/      геометрия разрезов                                  (фаза 4)
-src/desync/     техники + fake_guard                                (фаза 4)
+src/desync/     fake, блобы, fake_guard                              (фаза 4, готово)
 src/engine/     потоки, матчинг, pipeline/HOLD (фаза 3), стратегии (фаза 5)
 src/nfqueue/    nfq, nftables, raw_emit, shield, stats              (фаза 1)
 src/capture/    black box, pcapng, аннотации                        (фаза 5)
@@ -144,5 +155,5 @@ DROP+RAW. Далее фаза 4b — fake + fake_guard (TTL/чексумма/seq
 
 ## Чего пока нет
 
-Fake/guard/shield (фаза 4b), стратегии/fallback (фаза 5), QUIC (фаза 7), автоподбора стратегий
+Стратегии/fallback (фаза 5), QUIC (фаза 7), автоподбора стратегий
 (фаза 8), Windows и non-systemd init-систем (сознательно вне v1).
