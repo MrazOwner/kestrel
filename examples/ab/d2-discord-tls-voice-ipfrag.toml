@@ -1,0 +1,55 @@
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 4
+log_level = "info"
+
+[lists]
+discord     = { file = "../lists/discord.txt" }
+discord_voice_hosts = { file = "../lists/discord-voice.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
+broad       = { file = "../lists/broad.txt" }
+youtube     = { file = "../lists/youtube.txt" }
+googlevideo = { file = "../lists/googlevideo.txt" }
+youtube_user = { file = "../lists/youtube-user.txt" }
+goog_nets   = { file = "../lists/google-ips.txt" }
+soundcloud  = { file = "../lists/soundcloud.txt" }
+
+# Discord TLS: gateways/API/CDN.
+[strategy.discord_tls]
+lists = ["discord", "discord_voice_hosts"]
+l7 = "tls"
+dports = [443]
+dpi = "checksum-aware"
+do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+md5sig+ts, dupsid)"
+
+# Discord voice: UDP fragmentation (this is the suspect for slow RTC).
+[strategy.discord_voice]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "ipfrag(abs:64)"
+
+[strategy.discord_stun]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = [443]
+do = "ipfrag(abs:64)"
+
+# YouTube: the profile that already works (03-split-fake), kept in the same file
+# so you can tune Discord and YouTube in one run.
+[strategy.youtube_tls]
+lists = ["youtube", "googlevideo", "youtube_user"]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
+
+# MSS clamp (last so it never shadows the host profiles).
+[strategy.base_mss]
+l7 = "any"
+dports = [443]
+do = "mss(mss=1360)"
+
+[strategy.default_tls]
+l7 = "tls"
+dports = [443, 8443]
+do = "split(at=sni+0) -> fake(fool=ttl+badsum)"

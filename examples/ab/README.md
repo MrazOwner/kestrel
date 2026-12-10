@@ -16,3 +16,6 @@ Report after each: does the video play; how long Discord voice takes to join RTC
 | 06-split-fake-quicblock.toml | 03 + QUIC blocked for Google nets (Shorts test) |
 | 07-disorder-fake.toml | 03 but tail-first disorder instead of split |
 | 08-split-midhost-fake.toml | 03 but split inside the SNI hostname (sni+3) |
+| d1-discord-tls-voice-passthrough.toml | Discord TLS only; voice UDP not touched |
+| d2-discord-tls-voice-ipfrag.toml | Discord TLS + voice/STUN UDP fragmentation |
+| d3-voice-only-passthrough.toml | Discord TLS only, no YouTube/other profiles |
