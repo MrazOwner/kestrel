@@ -9,26 +9,11 @@ step() {
   printf '\n==> %s\n' "$*"
 }
 
-# List the C++ sources to check: tracked files first, then an untracked fallback.
+# Lists C++ sources by walking the tree. Using the filesystem rather than
+# `git ls-files` is important: brand-new files are untracked and would otherwise
+# escape formatting and the pre-commit gate.
 gather_sources() {
-  local -a tracked=()
-  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    while IFS= read -r file; do
-      tracked+=("$file")
-    done < <(git ls-files -- '*.cc' '*.h')
-  fi
-
-  if ((${#tracked[@]} > 0)); then
-    printf '%s\n' "${tracked[@]}"
-    return 0
-  fi
-
-  local dir
-  for dir in src tests; do
-    [[ -d "$dir" ]] || continue
-    find "$dir" -type f \( -name '*.cc' -o -name '*.h' \)
-  done
-  return 0
+  find src tests -type f \( -name '*.cc' -o -name '*.h' \) 2>/dev/null | sort
 }
 
 step "build (preset: debug)"

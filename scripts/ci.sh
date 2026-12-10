@@ -11,24 +11,7 @@ step() {
 
 # Same source discovery as check.sh: tracked files first, fallback to find.
 gather_sources() {
-  local -a tracked=()
-  if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    while IFS= read -r file; do
-      tracked+=("$file")
-    done < <(git ls-files -- '*.cc' '*.h')
-  fi
-
-  if ((${#tracked[@]} > 0)); then
-    printf '%s\n' "${tracked[@]}"
-    return 0
-  fi
-
-  local dir
-  for dir in src tests; do
-    [[ -d "$dir" ]] || continue
-    find "$dir" -type f \( -name '*.cc' -o -name '*.h' \)
-  done
-  return 0
+  find src tests -type f \( -name '*.cc' -o -name '*.h' \) 2>/dev/null | sort
 }
 
 step "fast check"

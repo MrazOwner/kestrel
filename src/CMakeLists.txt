@@ -13,17 +13,43 @@ add_library(
   configs/cfg_cli.cc
   configs/cfg_dump.cc
   configs/cfg_compile.cc
+  nfqueue/nft_rules.cc
+  nfqueue/nft.cc
+  nfqueue/nfq.cc
+  nfqueue/queue_stats.cc
+  nfqueue/raw_emit.cc
+  app/caps.cc
+  app/signals.cc
+  app/sdnotify.cc
   app/cli_global.cc
   app/cli_dispatch.cc
   app/app.cc
+  app/daemon.cc
+  app/doctor.cc
+  app/selftest.cc
   app/cmd_run.cc
   app/cmd_config.cc
   app/cmd_version.cc
+  app/cmd_doctor.cc
+  app/cmd_selftest.cc
 )
 
 target_include_directories(
   kestrel_core
   PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/gen
+)
+
+target_link_libraries(
+  kestrel_core
+  PUBLIC PkgConfig::NFTABLES PkgConfig::NFQUEUE PkgConfig::MNL
+)
+
+target_compile_definitions(
+  kestrel_core
+  PRIVATE
+    KESTREL_LIBNFTABLES_VERSION="${NFTABLES_VERSION}"
+    KESTREL_LIBNFQUEUE_VERSION="${NFQUEUE_VERSION}"
+    KESTREL_LIBMNL_VERSION="${MNL_VERSION}"
 )
 
 add_executable(kestrel main.cc)

@@ -73,7 +73,14 @@ run_case "config default --json" 0 '"schema_version": 1' -- config default --jso
 run_case "config schema --json" 0 '"table"' -- config schema --json
 run_case "config check --fake-ttl 99" 1 fake_ttl -- config check --fake-ttl 99
 run_case "run --dry-run" 0 "[[strategy]]" -- run --dry-run
-run_case "run without privileges" 75 "phase 1" -- run
+run_case "run --dry-run prints ruleset" 0 "--- nftables ruleset ---" -- run --dry-run
+# `run` outside a namespace must refuse safely: capabilities are missing for an
+# unprivileged user, and the test itself never touches the host rules.
+if [[ "$(id -u)" -ne 0 ]]; then
+  run_case "run without capabilities" 2 "CAP_NET_ADMIN" -- run
+else
+  echo "skip run without capabilities: running as root, refusing to touch host rules"
+fi
 run_case "run with missing config" 1 "v1.1" -- run --config /tmp/x.toml
 run_case "--format json version" 0 -- --format json version
 run_case "unknown global flag" 1 -- --bogus

@@ -9,5 +9,7 @@ namespace kestrel::app {
 [[nodiscard]] int run_version(int argc, char** argv, const GlobalOpts& global);
 [[nodiscard]] int run_config(int argc, char** argv, const GlobalOpts& global);
 [[nodiscard]] int run_run(int argc, char** argv, const GlobalOpts& global);
+[[nodiscard]] int run_doctor(int argc, char** argv, const GlobalOpts& global);
+[[nodiscard]] int run_selftest(int argc, char** argv, const GlobalOpts& global);
 
 }  // namespace kestrel::app

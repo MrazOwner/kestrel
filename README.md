@@ -7,11 +7,21 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
 
-**Статус:** фаза 0 (скелет) завершена. Перехвата трафика ещё нет — это фаза 1.
+**Статус:** фазы 0–1 завершены. Перехват работает в режиме pass-through (правила
+nftables + две NFQUEUE-очереди, вердикты ACCEPT). Десинка ещё нет — это фазы 2–5.
 
 ## Что уже работает
 
 - Сборка CMake + Ninja с `-Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti`.
+- Менеджер nftables: одна транзакция (`destroy` + `add`), `--dry-run`, идемпотентная
+  очистка после краха, qnum/table из конфига.
+- NFQUEUE pass-through: две очереди (egress после srcnat, ingress на raw), `FAIL_OPEN`,
+  maxlen, батч-приём, счётчики; корректный shutdown (снять правила → дочитать → закрыть).
+- Демон в foreground: signalfd (TERM/INT/HUP/USR1/USR2), `sd_notify` без libsystemd,
+  watchdog-heartbeat, метрики по SIGUSR1.
+- Команды `doctor` (диагностика окружения) и `selftest` (dry-run правил без root).
+- Netns-тесты без root: pass-through и crash-cleanup (kill -9 не blackhole'ит трафик).
+- systemd-пакетинг: unit с hardening, sysusers/tmpfiles, install/uninstall.
 - CLI с субкомандами и стабильными exit codes (см. ниже).
 - Замороженный контракт конфига `schema_version = 1`: модель, слои, валидация
   с точными путями полей, канонический дамп и стабильный хеш.
@@ -24,6 +34,7 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 - Linux (Arch проверен), CMake ≥ 3.25, Ninja.
 - Компилятор с C++23: GCC ≥ 14 (проверено на 16.2), Clang ≥ 19.
 - `python3` для гейтов, `clang-format` для проверки формата, `git` для версии в `--version`.
+- `libnftables`, `libnetfilter_queue`, `libmnl` (Arch: `nftables libnetfilter_queue libmnl`).
 
 ## Быстрый старт
 
@@ -38,7 +49,7 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 ## Разработка
 
 ```bash
-./scripts/check.sh          # после каждого изменения: сборка, гейты, тесты, формат
+./scripts/check.sh          # после каждого изменения: сборка, гейты, тесты (вкл. netns), формат
 ./scripts/hooks-install.sh  # один раз: pre-commit с check.sh
 ./scripts/fmt.sh            # отформатировать код
 ./scripts/ci.sh             # полный прогон: check + ASan/UBSan сборка и тесты
@@ -49,11 +60,13 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 
 | Команда | Что делает |
 |---|---|
-| `kestrel run [--dry-run]` | запуск демона; в фазе 0 поддерживается только `--dry-run` |
+| `kestrel run [--dry-run]` | запуск демона (pass-through); `--dry-run` печатает конфиг и ruleset |
 | `kestrel config check` | провалидировать конфиг, вывести `ok` |
 | `kestrel config print [--json]` | канонический (или JSON) вид разрешённого конфига |
 | `kestrel config default [--json]` | встроенный конфиг по умолчанию |
 | `kestrel config schema [--json]` | описание схемы конфига |
+| `kestrel doctor [--json]` | проверка capabilities, netns, nftables, nfqueue, буферов |
+| `kestrel selftest` | проверить конфиг и распарсить ruleset без изменений в ядре |
 | `kestrel version` | версия, git-хеш, тип сборки, `schema_version` |
 | `kestrel help [command]` | помощь |
 
@@ -71,6 +84,7 @@ src/app/        жизненный цикл, CLI, команды, ctl, reload, n
 src/configs/    модель конфига (контракт), слои, валидация, дамп, CLI-адаптер
 src/log/        уровни, события, форматтеры, sink'и, ring buffer (позже)
 src/util/       базовые примитивы: result, bytes, str, time, checksum, rand, …
+src/nfqueue/    nftables-транзакции, nfq-очереди, raw_emit, shield  (фаза 1+)
 src/packets/    L3/L4: разбор, сборка, пересчёт, flow                (фаза 2)
 src/l7/         TLS/HTTP парсеры, reassembly                        (фаза 3)
 src/split/      геометрия разрезов                                  (фаза 4)
@@ -78,7 +92,9 @@ src/desync/     техники + fake_guard                                (фа
 src/engine/     матчинг, стратегии, план, fallback, explain         (фаза 5)
 src/nfqueue/    nfq, nftables, raw_emit, shield, stats              (фаза 1)
 src/capture/    black box, pcapng, аннотации                        (фаза 5)
-tests/          unit, golden, netns, integration, fuzz, soak, bench
+tests/          unit, golden, netns (без root), integration, fuzz, soak, bench
+packaging/      systemd unit, sysusers/tmpfiles, install/uninstall
+docs/           архитектура, ADR, systemd, troubleshooting
 tools/          sizecheck, layering, blobgen, pcapdiff
 ```
 
@@ -95,11 +111,17 @@ tools/          sizecheck, layering, blobgen, pcapdiff
 
 ## Дорожная карта
 
-Фаза 0 — скелет (готово). Далее: фаза 1 — nft-менеджер, pass-through очередей
-out/in, raw_emit, `doctor`/`selftest`, netns-гейты; фазы 2–8 — см.
-[docs/architecture.md](docs/architecture.md) §15.
+Фазы 0–1 закрыты: скелет и pass-through nftables/NFQUEUE с netns-гейтами.
+Далее фаза 2 — `packets/` (L3/L4, пересчёт контрольных сумм) и golden-тесты;
+фазы 3–8 — см. [docs/architecture.md](docs/architecture.md) §15.
+
+## Установка под systemd
+
+Кратко: `sudo ./packaging/install.sh`, затем `systemctl enable --now kestrel`.
+Подробности (логи, `doctor`, capabilities, отладка, удаление) — в
+[docs/systemd.md](docs/systemd.md).
 
 ## Чего пока нет
 
-Перехвата и десинка (фазы 1–5), QUIC (фаза 7), автоподбора стратегий (фаза 8),
-Windows и non-systemd init-систем (сознательно вне v1).
+Десинка (фазы 2–5: пакеты, L7, split, fake), QUIC (фаза 7), автоподбора стратегий
+(фаза 8), Windows и non-systemd init-систем (сознательно вне v1).

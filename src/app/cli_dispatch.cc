@@ -21,9 +21,11 @@ struct CommandSpec {
   int (*run)(int, char**, const GlobalOpts&);
 };
 
-constexpr std::array<CommandSpec, 3> k_commands = {
+constexpr std::array<CommandSpec, 5> k_commands = {
     {{"run", "intercept and desync traffic", &run_run},
      {"config", "inspect and validate configuration", &run_config},
+     {"doctor", "diagnose the environment", &run_doctor},
+     {"selftest", "validate config and ruleset (no kernel changes)", &run_selftest},
      {"version", "print version information", &run_version}}};
 
 const CommandSpec* find_command(std::string_view name) {
@@ -54,6 +56,8 @@ void print_usage(std::FILE* out) {
       "commands:\n"
       "  run       intercept and desync traffic\n"
       "  config    inspect and validate configuration\n"
+      "  doctor    diagnose the environment (capabilities, nftables, nfqueue)\n"
+      "  selftest  validate config and ruleset without touching the kernel\n"
       "  version   print version information\n"
       "\n"
       "global options:\n"
@@ -110,6 +114,39 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --fail-closed      drop traffic instead of falling open\n"
         "  --log-level=L      log level: err|warn|info|debug|trace\n"
         "  --log-format=F     log format: pretty|plain|json\n",
+        out);
+    return;
+  }
+  if (command == "doctor") {
+    std::fputs(
+        "usage: kestrel doctor [options]\n"
+        "\n"
+        "Read-only environment diagnostics: configuration, capabilities, network\n"
+        "namespace, nftables, nfqueue bindability and kernel socket buffers.\n"
+        "Warnings do not fail the command; failures return a non-zero exit code.\n"
+        "\n"
+        "options:\n"
+        "  --json             machine-readable output\n"
+        "  --table=NAME       nftables table name\n"
+        "  --queue-out=N      nfqueue number for egress\n"
+        "  --queue-in=N       nfqueue number for ingress\n",
+        out);
+    return;
+  }
+  if (command == "selftest") {
+    std::fputs(
+        "usage: kestrel selftest [options]\n"
+        "\n"
+        "Compiles the configuration and parses the generated nftables ruleset\n"
+        "with a dry run. Config checks are unprivileged; the nftables dry run\n"
+        "needs CAP_NET_ADMIN and is reported as skipped otherwise. No kernel\n"
+        "state is changed either way.\n"
+        "\n"
+        "options:\n"
+        "  --table=NAME       nftables table name\n"
+        "  --queue-out=N      nfqueue number for egress\n"
+        "  --queue-in=N       nfqueue number for ingress\n"
+        "  --fake-ttl=N       hop limit for fake packets, 3..32\n",
         out);
     return;
   }

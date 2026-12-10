@@ -1,0 +1,74 @@
+#include <string>
+
+#include "configs/cfg_defaults.h"
+#include "configs/cfg_model.h"
+#include "nfqueue/nft_rules.h"
+#include "test_framework.h"
+
+namespace {
+
+kestrel::cfg::Config default_config() {
+  return kestrel::cfg::make_default();
+}
+
+}  // namespace
+
+TEST(nft_rules_default_contains_table_and_chains) {
+  const std::string rules = kestrel::nfq::render_ruleset(default_config());
+  CHECK(rules.find("destroy table inet kestrel") != std::string::npos);
+  CHECK(rules.find("add table inet kestrel") != std::string::npos);
+  CHECK(rules.find("hook postrouting priority 101") != std::string::npos);
+  CHECK(rules.find("hook input priority raw") != std::string::npos);
+}
+
+TEST(nft_rules_exempts_marked_packets_first) {
+  const std::string rules = kestrel::nfq::render_ruleset(default_config());
+  const std::size_t mark_rule = rules.find("meta mark & 0x40000000 != 0 accept");
+  const std::size_t queue_rule = rules.find("queue num 0 bypass");
+  CHECK(mark_rule != std::string::npos);
+  CHECK(queue_rule != std::string::npos);
+  CHECK(mark_rule < queue_rule);
+}
+
+TEST(nft_rules_queues_strategy_ports) {
+  const std::string rules = kestrel::nfq::render_ruleset(default_config());
+  CHECK(rules.find("tcp dport { 443, 8443 } counter queue num 0 bypass") != std::string::npos);
+}
+
+TEST(nft_rules_includes_ingress_observations) {
+  const std::string rules = kestrel::nfq::render_ruleset(default_config());
+  CHECK(rules.find("tcp flags & (rst) != 0 counter queue num 1 bypass") != std::string::npos);
+  CHECK(rules.find("icmp type destination-unreachable") != std::string::npos);
+  CHECK(rules.find("icmpv6 type { destination-unreachable, packet-too-big }") != std::string::npos);
+}
+
+TEST(nft_rules_honours_custom_table_and_queues) {
+  kestrel::cfg::Config config = default_config();
+  config.table = "kestrel_test";
+  config.queues.out = 7;
+  config.queues.in = 9;
+  const std::string rules = kestrel::nfq::render_ruleset(config);
+  CHECK(rules.find("inet kestrel_test") != std::string::npos);
+  CHECK(rules.find("queue num 7 bypass") != std::string::npos);
+  CHECK(rules.find("queue num 9 bypass") != std::string::npos);
+}
+
+TEST(nft_rules_empty_ports_means_all_tcp) {
+  kestrel::cfg::Config config = default_config();
+  config.strategies[0].dports.clear();
+  const std::string rules = kestrel::nfq::render_ruleset(config);
+  CHECK(rules.find("out tcp counter queue num 0 bypass") != std::string::npos);
+}
+
+TEST(nft_rules_deduplicates_ports) {
+  kestrel::cfg::Config config = default_config();
+  config.strategies.push_back(config.strategies.front());
+  config.strategies.back().name = "second";
+  const std::string rules = kestrel::nfq::render_ruleset(config);
+  CHECK(rules.find("tcp dport { 443, 8443 } counter") != std::string::npos);
+  CHECK(rules.find("443, 443") == std::string::npos);
+}
+
+TEST(nft_rules_destroy_is_idempotent_command) {
+  CHECK_EQ(kestrel::nfq::render_destroy("kestrel"), std::string("destroy table inet kestrel\n"));
+}

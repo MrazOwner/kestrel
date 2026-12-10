@@ -1,0 +1,112 @@
+#include "nfqueue/nft_rules.h"
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "util/str.h"
+
+namespace kestrel::nfq {
+
+namespace {
+
+std::string port_set(const std::vector<std::uint16_t>& ports) {
+  std::string out;
+  for (std::size_t i = 0; i < ports.size(); ++i) {
+    if (i != 0) {
+      out.append(", ");
+    }
+    out.append(str::from_u64(ports[i]));
+  }
+  return out;
+}
+
+std::vector<std::uint16_t> strategy_ports(const cfg::Config& config) {
+  std::vector<std::uint16_t> ports;
+  for (const cfg::Strategy& strategy : config.strategies) {
+    ports.insert(ports.end(), strategy.dports.begin(), strategy.dports.end());
+  }
+  std::sort(ports.begin(), ports.end());
+  ports.erase(std::unique(ports.begin(), ports.end()), ports.end());
+  return ports;
+}
+
+}  // namespace
+
+std::string render_ruleset(const cfg::Config& config) {
+  const std::string& table = config.table;
+  const std::string queue_out = str::from_u64(config.queues.out);
+  const std::string queue_in = str::from_u64(config.queues.in);
+
+  std::string out;
+  out.reserve(1024);
+
+  // Start from a clean table: `destroy` is idempotent and also cleans up rules
+  // left behind by a previous crash.
+  out.append("destroy table inet ");
+  out.append(table);
+  out.append("\nadd table inet ");
+  out.append(table);
+  out.push_back('\n');
+
+  // Egress: postrouting after source NAT (srcnat is priority 100), so raw
+  // injections must carry the already NATed source address.
+  out.append("add chain inet ");
+  out.append(table);
+  out.append(" out { type filter hook postrouting priority ");
+  out.append(str::from_u64(static_cast<std::uint64_t>(k_egress_priority)));
+  out.append("; policy accept; }\n");
+
+  // Ingress: raw hook, before conntrack, for replies the shield will need.
+  out.append("add chain inet ");
+  out.append(table);
+  out.append(" in { type filter hook input priority raw; policy accept; }\n");
+
+  // Kestrel's own raw packets must never re-enter the queue (requeue loop).
+  out.append("add rule inet ");
+  out.append(table);
+  out.append(" out meta mark & 0x40000000 != 0 accept\n");
+
+  // One deduplicated port rule for all strategies. Empty port list means "all
+  // TCP", which is explicit rather than a silent no-op.
+  const std::vector<std::uint16_t> ports = strategy_ports(config);
+  out.append("add rule inet ");
+  out.append(table);
+  out.append(" out tcp");
+  if (!ports.empty()) {
+    out.append(" dport { ");
+    out.append(port_set(ports));
+    out.append(" }");
+  }
+  out.append(" counter queue num ");
+  out.append(queue_out);
+  out.append(" bypass\n");
+
+  // Ingress observations only: RST and ICMP errors are what the leak detector
+  // and the shield consume. Ordinary inbound traffic stays in the kernel.
+  out.append("add rule inet ");
+  out.append(table);
+  out.append(" in tcp flags & (rst) != 0 counter queue num ");
+  out.append(queue_in);
+  out.append(" bypass\n");
+
+  out.append("add rule inet ");
+  out.append(table);
+  out.append(" in icmp type destination-unreachable counter queue num ");
+  out.append(queue_in);
+  out.append(" bypass\n");
+
+  out.append("add rule inet ");
+  out.append(table);
+  out.append(" in icmpv6 type { destination-unreachable, packet-too-big } counter queue num ");
+  out.append(queue_in);
+  out.append(" bypass\n");
+
+  return out;
+}
+
+std::string render_destroy(const std::string& table) {
+  return "destroy table inet " + table + "\n";
+}
+
+}  // namespace kestrel::nfq

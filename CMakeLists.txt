@@ -25,6 +25,12 @@ add_compile_options(
   -fno-rtti
 )
 
+# Runtime dependencies: nftables (rules), nfqueue (packet interception).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(NFTABLES REQUIRED IMPORTED_TARGET libnftables)
+pkg_check_modules(NFQUEUE REQUIRED IMPORTED_TARGET libnetfilter_queue)
+pkg_check_modules(MNL REQUIRED IMPORTED_TARGET libmnl)
+
 # Embed version and git revision.
 find_package(Git QUIET)
 set(KESTREL_GIT_HASH "unknown")

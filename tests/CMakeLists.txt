@@ -5,6 +5,7 @@ add_executable(
   unit/test_str.cc
   unit/test_log_fmt.cc
   unit/test_cfg.cc
+  unit/test_nft_rules.cc
 )
 
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)
@@ -16,3 +17,27 @@ add_test(
   COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/cli_test.sh $<TARGET_FILE:kestrel>
 )
 set_tests_properties(cli PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+add_test(
+  NAME netns_passthrough
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/passthrough.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_passthrough
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 120
+)
+
+add_test(
+  NAME netns_crash_cleanup
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/crash-cleanup.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_crash_cleanup
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 120
+)

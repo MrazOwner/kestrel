@@ -1,0 +1,64 @@
+[Unit]
+Description=Kestrel DPI bypass daemon
+Documentation=file:///usr/share/doc/kestrel/README.md file:///usr/share/doc/kestrel/systemd.md
+# Start as early as possible, but never block the network: a failure here is
+# not fatal and Kestrel also starts on a host with no connectivity yet.
+After=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=notify
+# Only the daemon itself may send READY=1/WATCHDOG=1; sd_notify is a no-op
+# when NOTIFY_SOCKET is not set, so foreground runs outside systemd stay clean.
+NotifyAccess=main
+ExecStart=/usr/bin/kestrel run
+ExecReload=/bin/kill -HUP $MAINPID
+# Belt and braces for crashes and SIGKILL: the daemon already destroys the
+# table on SIGTERM. `destroy` is idempotent, so a second run is harmless;
+# the leading `-` keeps a failed cleanup from marking the unit failed.
+ExecStopPost=-/usr/bin/nft 'destroy table inet kestrel'
+
+# Restart on crash, watchdog timeout or unclean exit only: a deliberate
+# `systemctl stop` must stay stopped.
+Restart=on-failure
+RestartSec=2
+TimeoutStartSec=15
+TimeoutStopSec=20
+WatchdogSec=30
+
+# The daemon runs unprivileged; systemd creates the state/runtime/log dirs and
+# hands them to kestrel. ProtectSystem=strict keeps the rest of the FS read-only.
+User=kestrel
+Group=kestrel
+StateDirectory=kestrel
+RuntimeDirectory=kestrel
+RuntimeDirectoryMode=0750
+LogsDirectory=kestrel
+
+# Ambient capabilities survive the setuid to kestrel; the bounding set is
+# trimmed to exactly the two privileges nftables/NFQUEUE and raw sockets need.
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+NoNewPrivileges=yes
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+# AF_NETLINK is required by nftables, AF_PACKET by raw emission. Network
+# namespace isolation (PrivateNetwork=) is deliberately absent: Kestrel must
+# operate on the host network namespace to intercept real traffic.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
