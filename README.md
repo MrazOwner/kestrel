@@ -104,6 +104,31 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 
 Дерево файлов и статусы (done/planned/merged) — [docs/tree.txt](docs/tree.txt);
 его сверяет `tools/treecheck.py` в `scripts/check.sh`.
+
+## Флаги обхода
+
+Единственный источник правды — [docs/flags.txt](docs/flags.txt), его сверяет
+`tools/flagscheck.py` (enum'ы `StepKind`/`Fooling` не могут разойтись с документом).
+
+**Сейчас работает (done, фаза 4):**
+
+| Категория | Флаг | Что делает |
+|---|---|---|
+| шаг | `split` | режет payload на 2+ TCP-сегмента по `abs:N`/`sni`/`host` ± N |
+| шаг | `disorder` | шлёт хвост раньше головы |
+| шаг | `ipfrag` | IPv4-фрагментация (граница 8 байт); IPv6 — фаза 6 |
+| шаг | `fake` | decoy-пакет перед реальными байтами; `ttl` + набор fooling |
+| шаг | `drop` / `accept` | терминальные решения |
+| слой | `ttl` | hop-limit кламп (никогда не единственная защита) |
+| слой | `badsum` | битая L4-чексумма |
+| слой | `badseq` | out-of-window sequence |
+| слой | `md5sig` | TCP MD5 option (kind 19) |
+
+**Запланировано:** фаза 5 — `ttl`, `seqovl`, `oob`, `tlsrec`, `wssize`, `mss`, `dup`,
+fooling `datanoack`/`ts`/`badack`, опции fake (`repeats`, `delay`, `source=real-ch`,
+`dupsid`, `padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
+`stateless`, `ech`); фаза 6 — `ipid`, `hopbyhop`, `hopbyhop2`; фаза 7 — `tamper`,
+`quic-block`.
 | `kestrel version` | версия, git-хеш, тип сборки, `schema_version` |
 | `kestrel help [command]` | помощь |
 

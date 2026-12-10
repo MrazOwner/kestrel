@@ -1,0 +1,54 @@
+# Kestrel bypass flags — единственный источник правды по техникам обхода.
+#
+# Проверяется tools/flagscheck.py в scripts/check.sh:
+#   * каждый enum StepKind/Fooling обязан иметь запись step:/fool: здесь;
+#   * запись со статусом done обязана существовать в enum;
+#   * у done-записи файл реализации обязан существовать.
+#
+# Формат: категория:имя|статус|фаза|параметры|что делает|реализация
+# Статус: done (работает, покрыто тестами) | planned (фаза в поле 3).
+# В колонке "параметры" — то, что уже принимает шаг стратегии или примет в фазе.
+
+# --- структурные шаги стратегии (StepKind) -----------------------------------
+step:split|done|4|at=abs:N, sni, host, sni±N, host±N|режет payload на 2+ TCP-сегмента|src/split/split_tcp.cc
+step:disorder|done|4|at=...|шлёт хвост раньше головы (out-of-order)|src/split/split_disorder.cc
+step:ipfrag|done|4|at=...|IPv4-фрагментация (граница 8 байт); IPv6 — фаза 6|src/split/split_ip.cc
+step:fake|done|4|ttl=0..32, fool=[...]|шлёт decoy-пакет перед реальными байтами|src/desync/desync_fake.cc
+step:drop|done|4|—|терминальный: дропнуть поток|src/engine/engine_steps.cc
+step:accept|done|4|—|терминальный: пропустить без десинка|src/engine/engine_steps.cc
+step:ttl|planned|5|ttl=N|переписать TTL реального пакета без fake|src/engine/engine_steps.cc
+step:seqovl|planned|5|overlap=N, pattern|sequence overlap с префиксом|src/desync/desync_seqovl.cc
+step:oob|planned|5|at=..., byte|1 байт через URG (out-of-band)|src/desync/desync_flags.cc
+step:tlsrec|planned|5|at=...|переупаковка ClientHello в 2 TLS-записи|src/l7/l7_tls_rec.cc
+step:wssize|planned|5|size, wscale|уменьшить окно и спрятать сертификат|src/desync/desync_window.cc
+step:mss|planned|5|mss=N|MSS clamp|src/desync/desync_window.cc
+step:dup|planned|5|count=N|дубликат сегмента с другим TTL|src/desync/desync_dup.cc
+step:tamper|planned|7|proto=...|мутация не-TLS UDP (wireguard/stun/dht)|src/desync/desync_blob.cc
+step:quic-block|planned|7|—|дропнуть QUIC, чтобы браузер ушёл на TCP|src/quic/quic_split.cc
+
+# --- защитные слои fake (Fooling) --------------------------------------------
+fool:ttl|done|4|ttl=1..32|hop-limit кламп (никогда не единственная защита)|src/desync/desync_ttl.cc
+fool:badsum|done|4|—|битая L4-чексумма|src/desync/desync_checksum.cc
+fool:badseq|done|4|increment=10000|out-of-window sequence|src/desync/desync_seq.cc
+fool:md5sig|done|4|—|TCP MD5 option (kind 19) с рандомным дайджестом|src/desync/desync_md5.cc
+fool:datanoack|planned|5|—|снять ACK с fake-данных|src/desync/desync_fake.cc
+fool:ts|planned|5|increment|манипуляция TCP timestamps|src/desync/desync_fake.cc
+fool:badack|planned|5|increment|неверный ACK|src/desync/desync_seq.cc
+fool:ipid|planned|6|mode=seq,rnd,zero|мимикрия IP ID (анти-детект)|src/desync/desync_ipopt.cc
+fool:hopbyhop|planned|6|—|IPv6 hop-by-hop заголовок|src/desync/desync_ipopt.cc
+fool:hopbyhop2|planned|6|—|два extension-заголовка (гарантированно невалидно)|src/desync/desync_ipopt.cc
+
+# --- опции построения fake (появятся вместе с параметрами шага) --------------
+fakeopt:repeats|planned|5|count=N|повторить fake N раз|src/desync/desync_fake.cc
+fakeopt:delay|planned|5|us=N|задержка перед реальными байтами|src/engine/engine_steps.cc
+fakeopt:source|planned|5|blob,real-ch|фейк из шаблона или из настоящего ClientHello|src/l7/l7_tls_build.cc
+fakeopt:dupsid|planned|5|—|подставить session id реального CH|src/l7/l7_tls_build.cc
+fakeopt:padencap|planned|5|bytes|padding внутри ECH/CH|src/l7/l7_tls_build.cc
+fakeopt:tcp-flags|planned|5|set=..., unset=...|явные TCP-флаги на fake|src/desync/desync_flags.cc
+fakeopt:fakedsplit-pattern|planned|5|hex|payload-паттерн для fakedsplit|src/desync/desync_blob.cc
+
+# --- классы DPI: выбор набора fooling по поведению провайдера ----------------
+dpi:checksum-aware|planned|5|—|DPI валидирует чексумму: badsum выключается|src/desync/desync_fooling.cc
+dpi:reassembling|planned|5|—|DPI собирает поток: seqovl/tlsrec/hostfakesplit|src/desync/desync_fooling.cc
+dpi:stateless|planned|5|—|фейки бесполезны: только ipfrag/split|src/desync/desync_fooling.cc
+dpi:ech|planned|5|—|SNI скрыт ECH: только split/disorder|src/desync/desync_fooling.cc

@@ -28,6 +28,9 @@ python3 tools/layering.py .
 step "tree check (docs/tree.txt vs src/)"
 python3 tools/treecheck.py .
 
+step "flags check (docs/flags.txt vs cfg enums)"
+python3 tools/flagscheck.py .
+
 step "tests (ctest, preset: debug)"
 ctest --test-dir build/debug --output-on-failure --no-tests=error
 

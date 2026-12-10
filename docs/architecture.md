@@ -270,6 +270,9 @@ IP/host**: агрессивные повторы провоцируют бан I
 - Golden-конфиги (`tests/fixtures/config/`) + property `load(print(load(x))) == load(x)`.
 - `kestrel config check|print|default|schema --json` — генерируется из модели.
 - Стратегия — данные, закрытый словарь `do={split,disorder,ipfrag,fake,ttl,drop,accept}`;
+  полный список техник, защитных слоёв fake и классов DPI со статусами и фазами —
+  **[docs/flags.txt](../docs/flags.txt)** (проверяется `tools/flagscheck.py`: enum'ы
+  `StepKind`/`Fooling` обязаны совпадать с ним);
   новая техника = новое значение, не новый формат. `fake_ttl = 0` у шага означает
   «наследовать глобальный `fake_ttl`» (диапазон 1..32).
 
@@ -339,6 +342,11 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 | `src/capture` | planned, фаза 5 |
 | `src/crypto`, `src/quic` | planned, фаза 7 |
 | `tests/`, `tools/`, `docs/`, `packaging/` | актуально |
+
+Второй источник правды — **[docs/flags.txt](../docs/flags.txt)**: какие техники обхода
+реализованы (`done`), какие запланированы и в какой фазе, что каждая делает на уровне
+пакета, и какие защитные слои есть у fake. `tools/flagscheck.py` не даёт enum'ам
+`StepKind`/`Fooling` и документу разойтись.
 
 ### 13.1. Отклонения от первоначального плана (осознанные)
 
