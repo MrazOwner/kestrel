@@ -53,7 +53,12 @@ int run_config(int argc, char** argv, const GlobalOpts& /*global*/) {
 
   cfg::Config config = cfg::make_default();
   if (subcommand != "default") {
-    config = cfg::apply_cli(config, parsed->overrides).config;
+    const auto loaded = cfg::load_config(*parsed);
+    if (!loaded) {
+      log_err(log::Sub::cfg, log::Event::cfg_compile_failed, loaded.error().message);
+      return exit_code(loaded.error().code);
+    }
+    config = cfg::apply_cli(*loaded, parsed->overrides).config;
   }
 
   if (subcommand == "schema") {

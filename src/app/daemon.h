@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <string>
 
-#include "configs/cfg_model.h"
+#include "configs/cfg_compile.h"
 
 namespace kestrel::app {
 
@@ -16,6 +16,7 @@ struct DaemonOptions {
 
 // Foreground daemon: binds both nfqueue queues, installs the nftables table,
 // runs the poll loop (queue, signals, control socket) and cleans up on SIGTERM.
-[[nodiscard]] int run_daemon(const cfg::Config& config, const DaemonOptions& options = {});
+[[nodiscard]] int run_daemon(const cfg::CompiledConfig& compiled,
+                             const DaemonOptions& options = {});
 
 }  // namespace kestrel::app

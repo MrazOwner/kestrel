@@ -133,7 +133,7 @@ int run_explain(int argc, char** argv, const GlobalOpts& /*global*/) {
     return exit_code(Err::runtime);
   }
 
-  engine::Pipeline pipeline(compiled->cfg);
+  engine::Pipeline pipeline(*compiled);
   const engine::Verdict verdict = pipeline.on_packet(*view, 1, /*egress=*/true);
   (void)verdict;
   const auto explanation = pipeline.last_explanation();

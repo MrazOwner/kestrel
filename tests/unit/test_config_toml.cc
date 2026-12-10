@@ -1,0 +1,143 @@
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "configs/cfg_compile.h"
+#include "configs/cfg_defaults.h"
+#include "configs/cfg_do.h"
+#include "configs/cfg_dump.h"
+#include "configs/cfg_toml.h"
+#include "test_framework.h"
+
+namespace {
+
+const std::string kConfig = R"CFG(
+schema_version = 2
+fake_ttl = 6
+
+[lists]
+main = ["example.com", "cdn.example.com", "10.0.0.0/8"]
+
+[strategy.web]
+lists = ["main"]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni) -> fake(ttl=4, fool=ttl+badsum)"
+)CFG";
+
+}  // namespace
+
+TEST(config_toml_parses_v2_lists_and_do) {
+  const auto parsed = kestrel::cfg::parse_config(kConfig, "test.toml");
+  CHECK(parsed.has_value());
+  CHECK_EQ(parsed->schema_version, 2u);
+  CHECK_EQ(parsed->fake_ttl, 6);
+  CHECK_EQ(parsed->lists.size(), 1u);
+  CHECK_EQ(parsed->lists[0].name, std::string("main"));
+  CHECK_EQ(parsed->lists[0].domains.size(), 2u);
+  CHECK_EQ(parsed->lists[0].nets.size(), 1u);
+  CHECK_EQ(parsed->strategies.size(), 1u);
+  CHECK_EQ(parsed->strategies[0].name, std::string("web"));
+  CHECK_EQ(parsed->strategies[0].steps.size(), 2u);
+  CHECK(parsed->strategies[0].steps[0].kind == kestrel::cfg::StepKind::split);
+  CHECK(parsed->strategies[0].steps[0].at == "sni");
+  CHECK(parsed->strategies[0].steps[1].kind == kestrel::cfg::StepKind::fake);
+  CHECK_EQ(parsed->strategies[0].steps[1].fake_ttl, 4);
+  CHECK_EQ(parsed->strategies[0].steps[1].fool.size(), 2u);
+}
+
+TEST(config_toml_rejects_v1_with_migration_hint) {
+  const auto parsed = kestrel::cfg::parse_config(
+      "schema_version = 1\n[strategy.a]\ndo = \"split(sni)\"\n", "old.toml");
+  CHECK(!parsed.has_value());
+  CHECK(parsed.error().message.find("ADR-5") != std::string::npos);
+}
+
+TEST(config_toml_reports_unknown_keys_with_position) {
+  const auto parsed = kestrel::cfg::parse_config("schema_version = 2\nbogus = 1\n", "bad.toml");
+  CHECK(!parsed.has_value());
+  CHECK(parsed.error().message.find("line 2") != std::string::npos);
+  CHECK(parsed.error().message.find("bogus") != std::string::npos);
+}
+
+TEST(config_toml_reports_do_syntax_errors_with_column) {
+  const auto parsed = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.a]\ndo = \"fake(fool=badsm)\"\n", "dsl.toml");
+  CHECK(!parsed.has_value());
+  CHECK(parsed.error().message.find("line 3") != std::string::npos);
+  CHECK(parsed.error().message.find("badsm") != std::string::npos);
+}
+
+TEST(config_toml_rejects_unknown_list_reference) {
+  const auto parsed = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.a]\nlists = [\"missing\"]\ndo = \"split(sni)\"\n",
+      "refs.toml");
+  CHECK(!parsed.has_value());
+  CHECK(parsed.error().message.find("unknown list") != std::string::npos);
+}
+
+TEST(config_do_parses_and_serializes_round_trip) {
+  kestrel::cfg::DoError error;
+  const auto steps = kestrel::cfg::parse_do(
+      "split(sni+1) -> fake(ttl=4, sni='google.com', fool=badsum+md5sig) -> seqovl(overlap=8)",
+      error);
+  CHECK(steps.has_value());
+  CHECK_EQ(steps->size(), 3u);
+  CHECK(steps->at(0).at == "sni+1");
+
+  const std::string text = kestrel::cfg::serialize_do(*steps);
+  kestrel::cfg::DoError second_error;
+  const auto reparsed = kestrel::cfg::parse_do(text, second_error);
+  CHECK(reparsed.has_value());
+  CHECK_EQ(reparsed->size(), steps->size());
+  CHECK(reparsed->at(1).sni == "google.com");
+  CHECK_EQ(reparsed->at(2).overlap, 8);
+}
+
+TEST(config_dump_v2_round_trips_through_toml_parser) {
+  const auto config = kestrel::cfg::make_default();
+  const std::string text = kestrel::cfg::dump_text(config);
+  const auto parsed = kestrel::cfg::parse_config(text, "dumped.toml");
+  CHECK(parsed.has_value());
+  CHECK_EQ(parsed->strategies.size(), config.strategies.size());
+  CHECK_EQ(kestrel::cfg::dump_text(*parsed), text);
+}
+
+TEST(config_compiles_lists_into_matchers) {
+  const auto parsed = kestrel::cfg::parse_config(kConfig, "test.toml");
+  CHECK(parsed.has_value());
+  const auto compiled = kestrel::cfg::compile(*parsed);
+  CHECK(compiled.has_value());
+  CHECK_EQ(compiled->strategies.size(), 1u);
+  const auto& match = compiled->strategies[0];
+  CHECK_EQ(match.domains.size(), 2u);
+  CHECK_EQ(match.nets.size(), 1u);
+  CHECK_EQ(match.nets[0].prefix, 8);
+  CHECK(kestrel::cfg::domain_matches(match.domains, "cdn.example.com"));
+  CHECK(kestrel::cfg::domain_matches(match.domains, "www.cdn.example.com"));
+  CHECK(!kestrel::cfg::domain_matches(match.domains, "evil-example.com"));
+}
+
+TEST(config_compiles_list_files_and_detects_nets) {
+  const std::string fixture = "tests/fixtures/config/basic.toml";
+  const auto config = kestrel::cfg::load_config_file(fixture);
+  if (!config.has_value()) {
+    std::fprintf(stderr, "fixture load failed: %s\n", config.error().message.c_str());
+  }
+  CHECK(config.has_value());
+  CHECK_EQ(config->lists.size(), 3u);
+  bool youtube_found = false;
+  bool extra_found = false;
+  for (const kestrel::cfg::ListDef& list : config->lists) {
+    if (list.name == "youtube") {
+      youtube_found = list.domains.size() == 3;
+    }
+    if (list.name == "extra") {
+      extra_found = list.domains.size() == 3;  // file: yt3, i.ytimg, googlevideo
+    }
+  }
+  CHECK(youtube_found);
+  CHECK(extra_found);
+}

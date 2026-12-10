@@ -13,6 +13,9 @@ add_library(
   configs/cfg_defaults.cc
   configs/cfg_layers.cc
   configs/cfg_cli.cc
+  configs/cfg_do.cc
+  configs/cfg_toml.cc
+  configs/cfg_match.cc
   configs/cfg_dump.cc
   configs/cfg_compile.cc
   packets/pkt_parse.cc

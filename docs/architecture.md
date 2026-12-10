@@ -1,14 +1,16 @@
 # Kestrel — архитектура
 
 **Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика,
-фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl:
+фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl, фаза 6c — конфиг v2 (ADR-7):
 скелет, pass-through, пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake +
 fake_guard + shield + детектор утечки, компилируемый профиль, per-host fallback,
 reason codes, `kestrel explain`, ctl-сокет (`status`/`dump`), аннотированный
 pcapng и blackbox-кольцо, IPv4+IPv6-фрагментация, слои `ipid`/`hopbyhop`,
 фильтр инжектированных RST/ICMP redirect, ECH/no-SNI fallback, техники
 `ttl` (rewrite hop limit), `dup` (низкий TTL у дубликатов), `seqovl`
-(префикс с seq-N) и `fakeopt:repeats`. Инвариант «фейк не принимается сервером» проверяется
+(префикс с seq-N) и `fakeopt:repeats`; конфиг v2: `[lists]` (домены/CIDR/файлы),
+`[strategy.<name>]` с DSL `do`, `--config`/`--do`, компиляция списков в ноль
+аллокаций, обратимый dump, ADR-7. Инвариант «фейк не принимается сервером» проверяется
 трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
 Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».
@@ -263,19 +265,24 @@ IP/host**: агрессивные повторы провоцируют бан I
 
 ---
 
-## 9. Конфиг (ADR-5)
+## 9. Конфиг (ADR-5, ADR-7)
 
-- `cfg_model` (v1) замораживается как контракт: только аддитивно, `schema_version`
-  обязателен, изменение схемы = ADR.
+- `cfg_model` — контракт: только аддитивно, `schema_version` обязателен,
+  изменение схемы = ADR. Текущая версия — **2** (ADR-7): `[lists]`,
+  `[strategy.<name>]`, pipeline-DSL `do`; v1 отклоняется с миграционной ошибкой.
 - Цепочка: layers (defaults ← file ← env ← CLI, у каждого значения `source`) →
   `cfg_compile` → immutable `CompiledConfig` (+ `cfg_hash`). Engine видит только compiled.
 - Два класса полей: `reloadable` и `restart_required`; SIGHUP при затронутом restart-классе
   → `WRN cfg.restart_required fields=[…]`, старый конфиг продолжает работать.
-- Ошибки с местом: `strategy[2].steps[1].at: ожидалось "sni+N"|"abs:N" (может, "sni+0"?)`, exit 1.
-  Неизвестный ключ — WARN, неизвестное значение enum — ERR.
+- Ошибки с местом: `file:line:col: message`, exit 1; DSL-ошибки указывают смещение
+  внутри `do`; неизвестные ключи — ERR (не WARN: молчаливое игнорирование опаснее).
 - Golden-конфиги (`tests/fixtures/config/`) + property `load(print(load(x))) == load(x)`.
 - `kestrel config check|print|default|schema --json` — генерируется из модели.
-- Стратегия — данные, закрытый словарь `do={split,disorder,ipfrag,fake,ttl,drop,accept}`;
+- Матчинг списков компилируется: домены — сортированный lowercase-массив +
+  суффиксный бинарный поиск; сети — группы по префиксу с маской и бинарным поиском;
+  ноль аллокаций на пакет. При известном SNI решают доменные списки, IP/CIDR —
+  только при пустом host (ECH/нет SNI).
+- Стратегия — данные, закрытый словарь `do={split,disorder,ipfrag,fake,ttl,dup,seqovl,drop,accept}`;
   полный список техник, защитных слоёв fake и классов DPI со статусами и фазами —
   **[docs/flags.txt](../docs/flags.txt)** (проверяется `tools/flagscheck.py`: enum'ы
   `StepKind`/`Fooling` обязаны совпадать с ним);

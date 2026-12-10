@@ -1,6 +1,7 @@
 #include <string>
 #include <vector>
 
+#include "configs/cfg_compile.h"
 #include "configs/cfg_defaults.h"
 #include "configs/cfg_model.h"
 #include "engine/engine_strategy.h"
@@ -20,7 +21,9 @@ kestrel::engine::MatchInput input(std::uint16_t dport, kestrel::l7::Proto proto,
 }  // namespace
 
 TEST(profile_compiles_default_config) {
-  const auto profile = kestrel::engine::Profile::compile(kestrel::cfg::make_default());
+  const auto compiled = kestrel::cfg::compile(kestrel::cfg::make_default());
+  CHECK(compiled.has_value());
+  const auto profile = kestrel::engine::Profile::compile(*compiled);
   CHECK(profile.has_value());
   CHECK_EQ(profile->size(), 1u);
   const auto candidates = profile->candidates(input(443, kestrel::l7::Proto::tls, "example.com"));
@@ -36,7 +39,9 @@ TEST(profile_filters_by_l7_port_and_host) {
   second.hosts.clear();
   config.strategies.push_back(second);
 
-  const auto profile = kestrel::engine::Profile::compile(config);
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  const auto profile = kestrel::engine::Profile::compile(*compiled);
   CHECK(profile.has_value());
 
   // Both match the special host; only the second matches other hosts.
@@ -52,7 +57,9 @@ TEST(profile_filters_by_l7_port_and_host) {
 }
 
 TEST(profile_by_index_and_match) {
-  const auto profile = kestrel::engine::Profile::compile(kestrel::cfg::make_default());
+  const auto compiled = kestrel::cfg::compile(kestrel::cfg::make_default());
+  CHECK(compiled.has_value());
+  const auto profile = kestrel::engine::Profile::compile(*compiled);
   CHECK(profile.has_value());
   const auto* strategy = profile->by_index(0);
   CHECK(strategy != nullptr);
@@ -67,7 +74,9 @@ TEST(profile_by_index_and_match) {
 TEST(profile_rejects_empty_config) {
   kestrel::cfg::Config config = kestrel::cfg::make_default();
   config.strategies.clear();
-  const auto profile = kestrel::engine::Profile::compile(config);
+  kestrel::cfg::CompiledConfig compiled;
+  compiled.cfg = config;
+  const auto profile = kestrel::engine::Profile::compile(compiled);
   CHECK(!profile.has_value());
 }
 
@@ -79,7 +88,9 @@ TEST(profile_skips_host_restricted_strategies_without_a_host) {
   hostless.hosts.clear();
   config.strategies.push_back(hostless);
 
-  const auto profile = kestrel::engine::Profile::compile(config);
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  const auto profile = kestrel::engine::Profile::compile(*compiled);
   CHECK(profile.has_value());
 
   // ECH / no SNI: the empty host must not silently match a restricted strategy.

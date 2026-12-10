@@ -13,6 +13,8 @@
 #include "l7/l7_tls.h"
 #include "log/log.h"
 #include "packets/pkt_flow.h"
+#include "packets/pkt_ipv4.h"
+#include "packets/pkt_ipv6.h"
 #include "packets/pkt_tcp.h"
 #include "util/checksum.h"
 #include "util/str.h"
@@ -45,9 +47,9 @@ bool is_icmp_redirect(const pkt::PktView& view) {
 
 }  // namespace
 
-Pipeline::Pipeline(const cfg::Config& config, PipelineOptions options)
-    : config_(config), options_(options) {
-  auto profile = Profile::compile(config);
+Pipeline::Pipeline(const cfg::CompiledConfig& compiled, PipelineOptions options)
+    : compiled_(&compiled), config_(&compiled.cfg), options_(options) {
+  auto profile = Profile::compile(*compiled_);
   if (profile.has_value()) {
     profile_ = std::move(*profile);
   } else {
@@ -78,6 +80,23 @@ void Pipeline::record(Reason reason, const pkt::FlowKey* key, const FlowState* f
   explanation.detail = std::move(detail);
   explain_.push(std::move(explanation));
   ++stats_.explanations;
+}
+
+MatchInput Pipeline::make_match_input(const pkt::PktView& view, std::uint16_t dport,
+                                      l7::Proto proto, bool ech) const {
+  MatchInput input;
+  input.dport = dport;
+  input.proto = proto;
+  input.ech = ech;
+  input.dst_ipv6 = view.version == pkt::IpVersion::v6;
+  if (input.dst_ipv6) {
+    const auto dst = pkt::ipv6_dst(view.bytes);
+    std::copy(dst.begin(), dst.end(), input.dst.begin());
+  } else {
+    const auto dst = pkt::ipv4_dst(view.bytes);
+    std::copy(dst.begin(), dst.end(), input.dst.begin() + 12);
+  }
+  return input;
 }
 
 FlowState* Pipeline::find_flow_by_inbound(const pkt::PktView& view) const {
@@ -175,7 +194,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       return Verdict::accept;
     }
     PendingPlan plan;
-    if (build_plan(strategy->steps, view, flow.sni_offset, config_.fake_ttl, plan)) {
+    if (build_plan(strategy->steps, view, flow.sni_offset, config_->fake_ttl, plan)) {
       plan.drop_ids.push_back(id);
       plan.reason = "retransmit " + plan.reason;
       ++stats_.split_plans;
@@ -200,7 +219,9 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         flow.host = host->host;
         flow.sni_offset = host->offset;
         flow.tls = false;
-        decide(flow, tcp->dst_port);
+        MatchInput input = make_match_input(view, tcp->dst_port, l7::Proto::http, false);
+        input.host = flow.host;
+        decide(flow, input);
       } else {
         flow.stage = FlowStage::done;
         record(Reason::hello_incomplete, &flow.key, &flow, "HTTP headers are incomplete");
@@ -252,7 +273,9 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
   flow.host = hello.sni;
   flow.ech = hello.ech;
   flow.sni_offset = hello.sni.empty() ? std::nullopt : std::optional<std::size_t>(hello.sni_offset);
-  decide(flow, tcp->dst_port);
+  MatchInput tls_input = make_match_input(view, tcp->dst_port, l7::Proto::tls, flow.ech);
+  tls_input.host = flow.host;
+  decide(flow, tls_input);
 
   const bool current_is_first = flow.has_first_packet && flow.first_packet_id == id;
   if (flow.strategy_index.has_value() && flow.has_first_packet && profile_.has_value()) {
@@ -261,7 +284,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         std::span<const std::uint8_t>(flow.first_packet.data(), flow.first_packet.size()));
     PendingPlan plan;
     if (strategy != nullptr && first_view.has_value() &&
-        build_plan(strategy->steps, *first_view, flow.sni_offset, config_.fake_ttl, plan)) {
+        build_plan(strategy->steps, *first_view, flow.sni_offset, config_->fake_ttl, plan)) {
       const cfg::Step* fake_step = nullptr;
       for (const cfg::Step& step : strategy->steps) {
         if (step.kind == cfg::StepKind::fake) {
@@ -277,7 +300,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           fake_params.badseq = fake_params.badseq || fooling == cfg::Fooling::badseq;
           fake_params.md5sig = fake_params.md5sig || fooling == cfg::Fooling::md5sig;
         }
-        const auto fake = desync::make_fake(*first_view, fake_params, flow.host, config_.fake_ttl);
+        const auto fake = desync::make_fake(*first_view, fake_params, flow.host, config_->fake_ttl);
         if (fake.has_value()) {
           const std::size_t copies =
               fake_step->repeats == 0 ? 1 : static_cast<std::size_t>(fake_step->repeats);
@@ -336,18 +359,12 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
   return Verdict::accept;
 }
 
-void Pipeline::decide(FlowState& flow, std::uint16_t dport) {
+void Pipeline::decide(FlowState& flow, const MatchInput& input) {
   if (!profile_.has_value()) {
     flow.stage = FlowStage::done;
     record(Reason::no_strategy, &flow.key, &flow, "profile is not compiled");
     return;
   }
-
-  MatchInput input;
-  input.dport = dport;
-  input.proto = flow.tls ? l7::Proto::tls : l7::Proto::http;
-  input.host = flow.host;
-  input.ech = flow.ech;
 
   const std::vector<std::size_t> candidates = profile_->candidates(input);
   if (candidates.empty()) {

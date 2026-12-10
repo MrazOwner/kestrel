@@ -41,7 +41,7 @@ TEST(cfg_hash_tracks_content) {
 
 TEST(cfg_rejects_bad_schema_version) {
   auto config = default_config();
-  config.schema_version = 2;
+  config.schema_version = 1;
   const auto compiled = kestrel::cfg::compile(config);
   CHECK(!compiled.has_value());
   CHECK(compiled.error().message.find("schema_version") != std::string::npos);
@@ -100,16 +100,14 @@ TEST(cfg_rejects_terminal_step_not_last) {
 TEST(cfg_dump_text_is_canonical) {
   const auto config = default_config();
   const std::string text = kestrel::cfg::dump_text(config);
-  CHECK(text.find("schema_version = 1") != std::string::npos);
-  CHECK(text.find("[[strategy]]") != std::string::npos);
-  CHECK(text.find("do = split") != std::string::npos);
-  CHECK(text.find("do = fake") != std::string::npos);
-  CHECK(text.find("fool = ttl,badsum,badseq") != std::string::npos);
+  CHECK(text.find("schema_version = 2") != std::string::npos);
+  CHECK(text.find("[strategy.default]") != std::string::npos);
+  CHECK(text.find("do = \"split(at=sni+0) -> fake(fool=ttl+badsum+badseq)\"") != std::string::npos);
 }
 
 TEST(cfg_dump_json_has_schema_version) {
   const std::string json = kestrel::cfg::dump_json(default_config());
-  CHECK(json.find("\"schema_version\": 1") != std::string::npos);
+  CHECK(json.find("\"schema_version\": 2") != std::string::npos);
   CHECK(json.find("\"strategies\"") != std::string::npos);
 }
 

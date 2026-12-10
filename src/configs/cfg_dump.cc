@@ -1,5 +1,11 @@
 #include "configs/cfg_dump.h"
 
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "configs/cfg_do.h"
 #include "log/log_fmt.h"
 #include "util/str.h"
 
@@ -14,81 +20,105 @@ void append_key(std::string& out, std::string_view key, std::string_view value) 
   out.push_back('\n');
 }
 
+std::string toml_string(std::string_view value) {
+  std::string out = "\"";
+  for (const char symbol : value) {
+    if (symbol == '"' || symbol == '\\') {
+      out.push_back('\\');
+    }
+    out.push_back(symbol);
+  }
+  out.push_back('"');
+  return out;
+}
+
+std::string toml_array(const std::vector<std::string>& items) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    if (i != 0) {
+      out.append(", ");
+    }
+    out.append(toml_string(items[i]));
+  }
+  out.push_back(']');
+  return out;
+}
+
+std::string port_array(const std::vector<std::uint16_t>& ports) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < ports.size(); ++i) {
+    if (i != 0) {
+      out.append(", ");
+    }
+    out.append(str::from_u64(ports[i]));
+  }
+  out.push_back(']');
+  return out;
+}
+
 std::string bool_text(bool value) {
   return value ? "true" : "false";
-}
-
-std::string dports_text(const std::vector<std::uint16_t>& dports) {
-  std::vector<std::string> parts;
-  parts.reserve(dports.size());
-  for (const std::uint16_t port : dports) {
-    parts.push_back(str::from_u64(port));
-  }
-  return str::join(parts, ",");
-}
-
-std::string fooling_text(const std::vector<Fooling>& fool) {
-  std::vector<std::string> parts;
-  parts.reserve(fool.size());
-  for (const Fooling value : fool) {
-    parts.emplace_back(to_string(value));
-  }
-  return str::join(parts, ",");
 }
 
 }  // namespace
 
 std::string dump_text(const Config& config) {
   std::string out;
+  out.append("# Kestrel config (schema_version = ").append(str::from_u64(k_schema_version));
+  out.append(")\n");
   append_key(out, "schema_version", str::from_u64(config.schema_version));
-  append_key(out, "table", config.table);
+  append_key(out, "table", toml_string(config.table));
   append_key(out, "queue_out", str::from_u64(config.queues.out));
   append_key(out, "queue_in", str::from_u64(config.queues.in));
   append_key(out, "fail_open", bool_text(config.fail_open));
   append_key(out, "fake_ttl", str::from_u64(config.fake_ttl));
-  append_key(out, "log_level", log::to_json(config.log_level));
+  append_key(out, "log_level", toml_string(log::to_json(config.log_level)));
   append_key(out, "log_format",
-             config.log_format == log::Format::pretty
-                 ? "pretty"
-                 : (config.log_format == log::Format::plain ? "plain" : "json"));
+             toml_string(config.log_format == log::Format::pretty
+                             ? "pretty"
+                             : (config.log_format == log::Format::plain ? "plain" : "json")));
+
+  if (!config.lists.empty()) {
+    out.append("\n[lists]\n");
+    for (const ListDef& list : config.lists) {
+      if (list.file.empty()) {
+        std::vector<std::string> entries = list.domains;
+        entries.insert(entries.end(), list.nets.begin(), list.nets.end());
+        out.append(list.name);
+        out.append(" = ");
+        out.append(toml_array(entries));
+        out.push_back('\n');
+      } else {
+        out.append(list.name);
+        out.append(" = { file = ");
+        out.append(toml_string(list.file));
+        out.append(" }\n");
+      }
+    }
+  }
 
   for (const Strategy& strategy : config.strategies) {
-    out.append("\n[[strategy]]\n");
-    append_key(out, "name", strategy.name);
-    append_key(out, "dports", dports_text(strategy.dports));
-    append_key(out, "l7", to_string(strategy.l7));
+    out.push_back('\n');
+    out.append("[strategy.");
+    out.append(strategy.name);
+    out.append("]\n");
+    if (!strategy.dports.empty()) {
+      append_key(out, "dports", port_array(strategy.dports));
+    }
+    append_key(out, "l7", toml_string(to_string(strategy.l7)));
+    if (!strategy.lists.empty()) {
+      append_key(out, "lists", toml_array(strategy.lists));
+    }
     if (!strategy.hosts.empty()) {
-      append_key(out, "hosts", str::join(strategy.hosts, ","));
+      append_key(out, "hosts", toml_array(strategy.hosts));
     }
-    for (const Step& step : strategy.steps) {
-      out.append("\n[[strategy.step]]\n");
-      append_key(out, "do", to_string(step.kind));
-      if (!step.at.empty()) {
-        append_key(out, "at", step.at);
-      }
-      if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
-        append_key(out, "fake_ttl", str::from_u64(step.fake_ttl));
-      }
-      if (step.kind == StepKind::seqovl) {
-        append_key(out, "overlap", str::from_u64(step.overlap));
-        if (!step.pattern.empty()) {
-          append_key(out, "pattern", step.pattern);
-        }
-      }
-      if (step.repeats != 0) {
-        append_key(out, "repeats", str::from_u64(step.repeats));
-      }
-      if (!step.fool.empty()) {
-        append_key(out, "fool", fooling_text(step.fool));
-      }
-    }
+    append_key(out, "do", toml_string(serialize_do(strategy.steps)));
   }
   return out;
 }
 
 std::string dump_json(const Config& config) {
-  std::string out;
-  out.append("{\n  \"schema_version\": ");
+  std::string out = "{\n  \"schema_version\": ";
   out.append(str::from_u64(config.schema_version));
   out.append(",\n  \"table\": \"");
   out.append(log::json_escape(config.table));
@@ -106,11 +136,46 @@ std::string dump_json(const Config& config) {
   out.append(config.log_format == log::Format::pretty
                  ? "pretty"
                  : (config.log_format == log::Format::plain ? "plain" : "json"));
-  out.append("\",\n  \"strategies\": [");
-
-  for (std::size_t i = 0; i < config.strategies.size(); ++i) {
-    const Strategy& strategy = config.strategies[i];
+  out.append("\",\n  \"lists\": {");
+  for (std::size_t i = 0; i < config.lists.size(); ++i) {
     if (i != 0) {
+      out.push_back(',');
+    }
+    const ListDef& list = config.lists[i];
+    out.append("\n    \"");
+    out.append(log::json_escape(list.name));
+    out.append("\": {");
+    if (!list.file.empty()) {
+      out.append("\"file\": \"");
+      out.append(log::json_escape(list.file));
+      out.push_back('"');
+    } else {
+      out.append("\"domains\": [");
+      for (std::size_t d = 0; d < list.domains.size(); ++d) {
+        if (d != 0) {
+          out.append(", ");
+        }
+        out.push_back('"');
+        out.append(log::json_escape(list.domains[d]));
+        out.push_back('"');
+      }
+      out.append("], \"nets\": [");
+      for (std::size_t n = 0; n < list.nets.size(); ++n) {
+        if (n != 0) {
+          out.append(", ");
+        }
+        out.push_back('"');
+        out.append(log::json_escape(list.nets[n]));
+        out.push_back('"');
+      }
+      out.push_back(']');
+    }
+    out.push_back('}');
+  }
+  out.append("\n  },\n  \"strategies\": [");
+  for (std::size_t s = 0; s < config.strategies.size(); ++s) {
+    const Strategy& strategy = config.strategies[s];
+    if (s != 0) {
       out.push_back(',');
     }
     out.append("\n    {\n      \"name\": \"");
@@ -124,75 +189,37 @@ std::string dump_json(const Config& config) {
     }
     out.append("],\n      \"l7\": \"");
     out.append(to_string(strategy.l7));
-    out.append("\"");
-    if (!strategy.hosts.empty()) {
-      out.append(",\n      \"hosts\": [");
-      for (std::size_t h = 0; h < strategy.hosts.size(); ++h) {
-        if (h != 0) {
-          out.append(", ");
-        }
-        out.push_back('"');
-        out.append(log::json_escape(strategy.hosts[h]));
-        out.push_back('"');
+    out.append("\",\n      \"lists\": [");
+    for (std::size_t l = 0; l < strategy.lists.size(); ++l) {
+      if (l != 0) {
+        out.append(", ");
       }
-      out.push_back(']');
-    }
-    out.append(",\n      \"steps\": [");
-    for (std::size_t s = 0; s < strategy.steps.size(); ++s) {
-      const Step& step = strategy.steps[s];
-      if (s != 0) {
-        out.push_back(',');
-      }
-      out.append("\n        {\"do\": \"");
-      out.append(to_string(step.kind));
       out.push_back('"');
-      if (!step.at.empty()) {
-        out.append(", \"at\": \"");
-        out.append(log::json_escape(step.at));
-        out.push_back('"');
-      }
-      if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
-        out.append(", \"fake_ttl\": ");
-        out.append(str::from_u64(step.fake_ttl));
-      }
-      if (step.kind == StepKind::seqovl) {
-        out.append(", \"overlap\": ");
-        out.append(str::from_u64(step.overlap));
-        if (!step.pattern.empty()) {
-          out.append(", \"pattern\": \"");
-          out.append(log::json_escape(step.pattern));
-          out.push_back('"');
-        }
-      }
-      if (step.repeats != 0) {
-        out.append(", \"repeats\": ");
-        out.append(str::from_u64(step.repeats));
-      }
-      if (!step.fool.empty()) {
-        out.append(", \"fool\": [");
-        for (std::size_t f = 0; f < step.fool.size(); ++f) {
-          if (f != 0) {
-            out.append(", ");
-          }
-          out.push_back('"');
-          out.append(to_string(step.fool[f]));
-          out.push_back('"');
-        }
-        out.push_back(']');
-      }
-      out.push_back('}');
+      out.append(log::json_escape(strategy.lists[l]));
+      out.push_back('"');
     }
-    out.append("\n      ]\n    }");
+    out.append("],\n      \"hosts\": [");
+    for (std::size_t h = 0; h < strategy.hosts.size(); ++h) {
+      if (h != 0) {
+        out.append(", ");
+      }
+      out.push_back('"');
+      out.append(log::json_escape(strategy.hosts[h]));
+      out.push_back('"');
+    }
+    out.append("],\n      \"do\": \"");
+    out.append(log::json_escape(serialize_do(strategy.steps)));
+    out.append("\"\n    }");
   }
   out.append("\n  ]\n}\n");
   return out;
 }
 
 std::string schema_json() {
-  return R"({
-  "schema_version": 1,
+  return R"JSON({
+  "schema_version": 2,
   "fields": {
-    "schema_version": "u32, must equal 1",
+    "schema_version": "u32, must equal 2 (v1 configs must be migrated, see ADR-5)",
     "table": "string, [a-z0-9_], length 1..31, default \"kestrel\"",
     "queue_out": "u16, nfqueue number for egress interception",
     "queue_in": "u16, nfqueue number for ingress observations",
@@ -200,26 +227,36 @@ std::string schema_json() {
     "fake_ttl": "u8, 1..32, default 8",
     "log_level": "err|warn|info|debug|trace",
     "log_format": "pretty|plain|json",
-    "strategies": "array of strategy objects, at least one"
+    "lists": "named lists: youtube = [\"youtube.com\"] or general = { file = \"/path/list.txt\" }",
+    "strategies": "array of [strategy.<name>] tables, at least one"
   },
   "strategy_fields": {
-    "name": "string, unique, non-empty",
-    "dports": "array of u16, 1..65535",
-    "l7": "any|tls|http",
-    "hosts": "array of host patterns (exact or parent domain), empty means any",
-    "steps": "array of step objects, non-empty; drop/accept may only be the last step"
+    "name": "table suffix, unique, non-empty",
+    "dports": "array of u16, 1..65535, empty means any port",
+    "l7": "any|tls|http (quic lands with phase 7)",
+    "lists": "array of [lists] names; empty means any host (fallback strategy)",
+    "hosts": "array of host patterns, exact or parent domain",
+    "do": "pipeline DSL: step(args) -> step(args) -> ..."
   },
   "step_fields": {
     "do": "split|disorder|ipfrag|fake|ttl|dup|seqovl|drop|accept",
-    "at": "position specifier, required for split|disorder|ipfrag",
-    "fake_ttl": "u8, 0..32; 0 means inherit the global fake_ttl",
-    "overlap": "u16, 1..1024, required for seqovl",
-    "pattern": "hex string for seqovl prefix, empty = zero fill",
-    "repeats": "u8, 0..16; fake or dup copies, 0 means the technique default",
-    "fool": "array of ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2"
-  }
+    "at": "position: abs:N|sni|host|sni+N|sni-N|host+N|host-N (split/disorder/ipfrag)",
+    "ttl": "u8, 0..32; 0 means inherit the global fake_ttl (fake/ttl)",
+    "fool": "ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2 joined with +",
+    "overlap": "u16, 1..1024 (seqovl)",
+    "pattern": "hex prefix payload (seqovl)",
+    "repeats": "u8, 0..16 (fake/dup copies)",
+    "sni": "fake SNI override (source=real-ch, stage 2)",
+    "source": "blob | real-ch",
+    "dupsid": "keep the real SessionID (source=real-ch)"
+  },
+  "do_examples": [
+    "fake(ttl=4, sni='google.com', fool=badsum+md5sig) -> disorder(at=sni+1)",
+    "split(sni) -> fake(fool=ttl+badseq)",
+    "seqovl(overlap=8, pattern=0011223344556677)"
+  ]
 }
-)";
+)JSON";
 }
 
 }  // namespace kestrel::cfg

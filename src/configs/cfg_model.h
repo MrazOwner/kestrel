@@ -13,7 +13,7 @@ namespace kestrel::cfg {
 
 // Version of the configuration contract. Bumping it requires an ADR and a
 // migration path: old configs must keep working or fail with a clear message.
-inline constexpr std::uint32_t k_schema_version = 1;
+inline constexpr std::uint32_t k_schema_version = 2;
 
 // Fields are append-only. Renaming a field is a breaking change.
 enum class L7 : std::uint8_t { any = 0, tls = 1, http = 2 };
@@ -52,16 +52,33 @@ struct Step {
   std::uint8_t repeats{0};
   // 'seqovl': prefix payload as hex ("00ff..."); empty means zero-filled.
   std::string pattern;
+  // 'fake': SNI to put into the fake ClientHello (source=real-ch).
+  std::string sni;
+  // 'fake': where the fake payload comes from: "blob" (template) or "real-ch".
+  std::string source;
+  // 'fake': keep the real SessionID instead of randomizing it.
+  bool dupsid{false};
   // Protection layers requested for the fake packet.
   std::vector<Fooling> fool;
+};
+
+// A named list of domains and/or IP networks from the [lists] section. External
+// `file` entries are expanded at load time (never on the hot path).
+struct ListDef {
+  std::string name;
+  std::vector<std::string> domains;
+  std::vector<std::string> nets;
+  std::string file;  // original file reference, empty for inline lists
 };
 
 struct Strategy {
   std::string name;
   std::vector<std::uint16_t> dports;
   L7 l7{L7::any};
-  // Host patterns: exact or parent-domain match ("example.com" also matches
-  // "cdn.example.com"). Empty means "any host".
+  // Names of [lists] entries this strategy matches.
+  std::vector<std::string> lists;
+  // Direct host patterns: exact or parent-domain match ("example.com" also
+  // matches "cdn.example.com"). Empty means "any host".
   std::vector<std::string> hosts;
   std::vector<Step> steps;
 };
@@ -77,6 +94,7 @@ struct Config {
   QueueCfg queues{};
   bool fail_open{true};
   std::uint8_t fake_ttl{8};
+  std::vector<ListDef> lists;
   log::Level log_level{log::Level::info};
   log::Format log_format{log::Format::pretty};
   std::vector<Strategy> strategies;

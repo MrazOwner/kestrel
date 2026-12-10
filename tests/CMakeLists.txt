@@ -4,6 +4,7 @@ add_executable(
   unit/test_bytes.cc
   unit/test_str.cc
   unit/test_log_fmt.cc
+  unit/test_config_toml.cc
   unit/test_cfg.cc
   unit/test_nft_rules.cc
   unit/test_checksum.cc
@@ -30,6 +31,7 @@ add_executable(
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)
 
 add_test(NAME unit COMMAND kestrel_unit)
+set_tests_properties(unit PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 add_executable(golden_runner golden/golden_runner.cc)
 target_link_libraries(golden_runner PRIVATE kestrel_core)

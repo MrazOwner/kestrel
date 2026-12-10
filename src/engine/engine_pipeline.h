@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include "configs/cfg_compile.h"
 #include "configs/cfg_model.h"
 #include "engine/engine_explain.h"
 #include "engine/engine_fallback.h"
@@ -34,7 +35,7 @@ struct PipelineOptions {
 // and record an explanation for every decision.
 class Pipeline {
  public:
-  explicit Pipeline(const cfg::Config& config, PipelineOptions options = {});
+  explicit Pipeline(const cfg::CompiledConfig& compiled, PipelineOptions options = {});
 
   [[nodiscard]] Verdict on_packet(const pkt::PktView& view, std::uint32_t id, bool egress);
 
@@ -65,14 +66,17 @@ class Pipeline {
   }
 
  private:
-  void decide(FlowState& flow, std::uint16_t dport);
+  void decide(FlowState& flow, const MatchInput& input);
   void release_flow(FlowState& flow);
   void abort_flow(FlowState& flow);
   void record(Reason reason, const pkt::FlowKey* key, const FlowState* flow, std::string detail,
               std::size_t emissions = 0);
   [[nodiscard]] FlowState* find_flow_by_inbound(const pkt::PktView& view) const;
+  [[nodiscard]] MatchInput make_match_input(const pkt::PktView& view, std::uint16_t dport,
+                                            l7::Proto proto, bool ech) const;
 
-  const cfg::Config& config_;
+  const cfg::CompiledConfig* compiled_{nullptr};
+  const cfg::Config* config_{nullptr};
   PipelineOptions options_;
   std::optional<Profile> profile_;
   FlowTable flows_;

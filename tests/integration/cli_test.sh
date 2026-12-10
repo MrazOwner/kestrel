@@ -72,18 +72,18 @@ run_case "explain tls packet" 0 "reason=strategy_applied" "strategy=default" -- 
 run_case "explain json" 0 '"reason":"strategy_applied"' -- explain --json --hex "$hello_hex"
 run_case "explain without packet" 1 "needs a packet" -- explain
 
-run_case "--version" 0 "kestrel " "schema_version: 1" -- --version
+run_case "--version" 0 "kestrel " "schema_version: 2" -- --version
 run_case "version" 0 -- version
 run_case "--help" 0 "usage: kestrel" -- --help
 run_case "no arguments" 1
 run_case "help run" 0 -- help run
 run_case "unknown command" 1 -- frobnicate
 run_case "config check" 0 ok -- config check
-run_case "config print --json" 0 '"schema_version": 1' -- config print --json
-run_case "config default --json" 0 '"schema_version": 1' -- config default --json
+run_case "config print --json" 0 '"schema_version": 2' -- config print --json
+run_case "config default --json" 0 '"schema_version": 2' -- config default --json
 run_case "config schema --json" 0 '"table"' -- config schema --json
 run_case "config check --fake-ttl 99" 1 fake_ttl -- config check --fake-ttl 99
-run_case "run --dry-run" 0 "[[strategy]]" -- run --dry-run
+run_case "run --dry-run" 0 "[strategy.default]" -- run --dry-run
 run_case "run --dry-run prints ruleset" 0 "--- nftables ruleset ---" -- run --dry-run
 # `run` outside a namespace must refuse safely: capabilities are missing for an
 # unprivileged user, and the test itself never touches the host rules.
@@ -92,7 +92,12 @@ if [[ "$(id -u)" -ne 0 ]]; then
 else
   echo "skip run without capabilities: running as root, refusing to touch host rules"
 fi
-run_case "run with missing config" 1 "v1.1" -- run --config /tmp/x.toml
+run_case "run with missing config" 1 "cannot open config" -- run --config /tmp/does-not-exist.toml
+run_case "config check --do" 0 "ok" -- config check --do "split(sni) -> fake(fool=ttl+badsum)"
+run_case "config print --do" 0 'split(at=sni)' -- config print --do "split(sni)"
+run_case "config check bad --do" 1 "unknown fooling" -- config check --do "fake(fool=badsm)"
+run_case "config check fixture" 0 "ok" -- config check --config tests/fixtures/config/basic.toml
+run_case "config print fixture" 0 "[strategy.youtube]" -- config print --config tests/fixtures/config/basic.toml
 run_case "--format json version" 0 -- --format json version
 run_case "unknown global flag" 1 -- --bogus
 run_case "-q version" 0 -- -q version

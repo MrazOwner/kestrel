@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -15,6 +16,9 @@ struct MatchInput {
   l7::Proto proto{l7::Proto::unknown};
   std::string_view host;  // empty when unknown
   bool ech{false};
+  // Destination address (IPv4 packed into the last 4 bytes) for IP/CIDR lists.
+  std::array<std::uint8_t, 16> dst{};
+  bool dst_ipv6{false};
 };
 
 // Returns the index of the first matching strategy, or nullopt.

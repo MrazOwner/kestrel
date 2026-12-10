@@ -68,7 +68,7 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 - Netns-тесты без root: pass-through, GSO-проба, crash-cleanup (kill -9 не blackhole'ит трафик).
 - systemd-пакетинг: unit с hardening, sysusers/tmpfiles, install/uninstall.
 - CLI с субкомандами и стабильными exit codes (см. ниже).
-- Замороженный контракт конфига `schema_version = 1`: модель, слои, валидация
+- Контракт конфига `schema_version = 2`: `[lists]`, `[strategy.<name>]`, pipeline-DSL `do`, ADR-7
   с точными путями полей, канонический дамп и стабильный хеш.
 - Логи: уровни, подсистемы, стабильные event-id, форматы `pretty`/`plain`/`json`.
 - Юнит-тесты (29) и интеграционные тесты CLI, `.sh`-гейты CI.
@@ -81,12 +81,39 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 - `python3` для гейтов, `clang-format` для проверки формата, `git` для версии в `--version`.
 - `libnftables`, `libnetfilter_queue`, `libmnl` (Arch: `nftables libnetfilter_queue libmnl`).
 
+## Конфиг (v2)
+
+```toml
+schema_version = 2
+fake_ttl = 4
+
+[lists]
+youtube = ["youtube.com", "googlevideo.com", "ytimg.com"]
+blocked_nets = ["203.0.113.0/24"]
+
+[strategy.youtube]
+lists = ["youtube"]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni) -> fake(ttl=4, fool=ttl+badsum+badseq)"
+
+[strategy.default]
+do = "split(at=sni+0) -> fake(fool=ttl+badsum)"
+```
+
+`[lists]` умеет `general = { file = "/path/list.txt" }` (читается при загрузке,
+относительно файла конфига). Полный контракт — [docs/architecture.md](docs/architecture.md) §9,
+ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
+
 ## Быстрый старт
 
 ```bash
 ./scripts/build.sh                    # configure + build (build/debug/kestrel)
 ./build/debug/kestrel --version
-./build/debug/kestrel config check    # валидация конфига: "ok"
+./build/debug/kestrel config check --config ./kestrel.toml   # валидация файла: "ok"
+./build/debug/kestrel config print --config ./kestrel.toml   # канонический v2 TOML
+./build/debug/kestrel run --config ./kestrel.toml            # запуск с файлом
+./build/debug/kestrel run --do "split(sni) -> fake(fool=ttl+badsum)"  # без файла
 ./build/debug/kestrel config print    # канонический вид конфига
 ./build/debug/kestrel run --dry-run   # собрать конфиг и выйти
 ```
@@ -105,10 +132,10 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 
 | Команда | Что делает |
 |---|---|
-| `kestrel run [--dry-run]` | запуск демона (pass-through); `--dry-run` печатает конфиг и ruleset |
-| `kestrel config check` | провалидировать конфиг, вывести `ok` |
-| `kestrel config print [--json]` | канонический (или JSON) вид разрешённого конфига |
-| `kestrel config default [--json]` | встроенный конфиг по умолчанию |
+| `kestrel run [--dry-run] [--config FILE] [--do DSL]` | запуск демона; `--dry-run` печатает конфиг и ruleset |
+| `kestrel config check [--config FILE] [--do DSL]` | провалидировать конфиг, вывести `ok` |
+| `kestrel config print [--json] [--config FILE]` | канонический (или JSON) вид разрешённого конфига |
+| `kestrel config default [--json]` | встроенный конфиг v2 по умолчанию |
 | `kestrel config schema [--json]` | описание схемы конфига |
 | `kestrel doctor [--json]` | проверка capabilities, netns, nftables, nfqueue, буферов |
 | `kestrel selftest` | проверить конфиг и распарсить ruleset без изменений в ядре |

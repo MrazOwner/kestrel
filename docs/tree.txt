@@ -50,12 +50,18 @@ src/configs/cfg_compile.cc|done||
 src/configs/cfg_compile.h|done||
 src/configs/cfg_defaults.cc|done||
 src/configs/cfg_defaults.h|done||
+src/configs/cfg_do.cc|done||
+src/configs/cfg_do.h|done||
 src/configs/cfg_dump.cc|done||
 src/configs/cfg_dump.h|done||
 src/configs/cfg_layers.cc|done||
 src/configs/cfg_layers.h|done||
+src/configs/cfg_match.cc|done||
+src/configs/cfg_match.h|done||
 src/configs/cfg_model.cc|done||
 src/configs/cfg_model.h|done||
+src/configs/cfg_toml.cc|done||
+src/configs/cfg_toml.h|done||
 src/desync/desync_blob.cc|done||
 src/desync/desync_blob.h|done||
 src/desync/desync_checksum.cc|done||
@@ -181,8 +187,6 @@ src/l7/l7_tls_build.cc|planned|5|fake from a real ClientHello
 src/l7/l7_tls_build.h|planned|5|
 src/l7/l7_tls_rec.cc|planned|5|tlsrec technique
 src/l7/l7_tls_rec.h|planned|5|
-src/configs/cfg_toml.cc|planned|v1.1|TOML adapter
-src/configs/cfg_toml.h|planned|v1.1|
 src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink
 src/nfqueue/ctview.h|planned|6|
 src/crypto/sha256.cc|planned|7|QUIC

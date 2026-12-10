@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "configs/cfg_compile.h"
 #include "configs/cfg_model.h"
 #include "engine/engine_match.h"
 #include "util/result.h"
@@ -19,13 +20,15 @@ struct CompiledStrategy {
   std::string name;
   cfg::L7 l7{cfg::L7::any};
   std::vector<std::uint16_t> dports;
-  std::vector<std::string> hosts;
+  std::vector<std::string> domains;    // sorted, lowercased
+  std::vector<cfg::PrefixGroup> nets;  // compiled [lists] networks
+  bool fallback{false};                // matches any host
   std::vector<cfg::Step> steps;
 };
 
 class Profile {
  public:
-  [[nodiscard]] static Result<Profile> compile(const cfg::Config& config);
+  [[nodiscard]] static Result<Profile> compile(const cfg::CompiledConfig& compiled);
 
   [[nodiscard]] const CompiledStrategy* match(const MatchInput& input) const;
   [[nodiscard]] std::vector<std::size_t> candidates(const MatchInput& input) const;

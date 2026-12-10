@@ -1,6 +1,13 @@
 #include "configs/cfg_compile.h"
 
+#include <arpa/inet.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "configs/cfg_dump.h"
 #include "util/str.h"
@@ -51,6 +58,24 @@ Result<bool> validate(const Config& config) {
     return fail(Err::config, "strategies: at least one strategy is required");
   }
 
+  // --- [lists] ------------------------------------------------------------
+  for (std::size_t l = 0; l < config.lists.size(); ++l) {
+    const ListDef& list = config.lists[l];
+    if (list.name.empty()) {
+      return fail(Err::config, "lists[" + str::from_u64(l) + "].name: must not be empty");
+    }
+    for (std::size_t earlier = 0; earlier < l; ++earlier) {
+      if (config.lists[earlier].name == list.name) {
+        return fail(Err::config,
+                    "lists[" + str::from_u64(l) + "]: duplicate list '" + list.name + "'");
+      }
+    }
+    if (list.domains.empty() && list.nets.empty()) {
+      return fail(Err::config,
+                  "lists[" + str::from_u64(l) + "]: list '" + list.name + "' is empty");
+    }
+  }
+
   for (std::size_t s = 0; s < config.strategies.size(); ++s) {
     const Strategy& strategy = config.strategies[s];
     if (strategy.name.empty()) {
@@ -86,6 +111,20 @@ Result<bool> validate(const Config& config) {
       return fail(Err::config, path("strategies", s, ".steps") + ": must not be empty");
     }
 
+    for (std::size_t l = 0; l < strategy.lists.size(); ++l) {
+      bool found = false;
+      for (const ListDef& definition : config.lists) {
+        if (definition.name == strategy.lists[l]) {
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        return fail(Err::config, path("strategies", s, ".lists") + "[" + str::from_u64(l) +
+                                     "]: unknown list '" + strategy.lists[l] + "'");
+      }
+    }
+
     for (std::size_t i = 0; i < strategy.steps.size(); ++i) {
       const Step& step = strategy.steps[i];
       const std::string base = path("strategies", s, ".steps");
@@ -112,6 +151,26 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config,
                     where + ".repeats: expected 0..16, got " + str::from_u64(step.repeats));
       }
+      if (!step.source.empty() && step.source != "blob" && step.source != "real-ch") {
+        return fail(Err::config,
+                    where + ".source: expected blob|real-ch, got '" + step.source + "'");
+      }
+      if (step.source == "real-ch") {
+        return fail(Err::config,
+                    where + ".source=real-ch is not implemented yet (stage 2 of the config work)");
+      }
+      if (!step.sni.empty() && step.source != "real-ch") {
+        return fail(Err::config, where + ".sni: requires source=real-ch");
+      }
+      if (step.dupsid && step.source != "real-ch") {
+        return fail(Err::config, where + ".dupsid: requires source=real-ch");
+      }
+      if (!step.pattern.empty() && step.kind != StepKind::seqovl) {
+        return fail(Err::config, where + ".pattern: only used by 'seqovl'");
+      }
+      if (step.sni.size() > 255) {
+        return fail(Err::config, where + ".sni: longer than 255 bytes");
+      }
       if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
         if (step.fake_ttl > 32) {
           return fail(Err::config, where + ".fake_ttl: expected 0..32 (0 = inherit), got " +
@@ -126,6 +185,95 @@ Result<bool> validate(const Config& config) {
   }
 
   return true;
+}
+
+Result<NetRange> parse_net(std::string_view token) {
+  NetRange net;
+  std::string_view address = token;
+  const std::size_t slash = token.find('/');
+  if (slash != std::string_view::npos) {
+    address = token.substr(0, slash);
+    const auto parsed = str::parse_u64(token.substr(slash + 1));
+    if (!parsed.has_value()) {
+      return fail(Err::config, "list entry '" + std::string(token) + "': invalid prefix");
+    }
+    net.prefix = static_cast<std::uint8_t>(*parsed);
+  }
+  const std::string text(address);
+  std::array<std::uint8_t, 16> bytes{};
+  if (::inet_pton(AF_INET, text.c_str(), bytes.data() + 12) == 1) {
+    net.address = bytes;
+    net.ipv6 = false;
+    if (slash == std::string_view::npos) {
+      net.prefix = 32;
+    }
+    if (net.prefix > 32) {
+      return fail(Err::config, "list entry '" + std::string(token) + "': IPv4 prefix > 32");
+    }
+    return net;
+  }
+  if (::inet_pton(AF_INET6, text.c_str(), bytes.data()) == 1) {
+    net.address = bytes;
+    net.ipv6 = true;
+    if (slash == std::string_view::npos) {
+      net.prefix = 128;
+    }
+    if (net.prefix > 128) {
+      return fail(Err::config, "list entry '" + std::string(token) + "': IPv6 prefix > 128");
+    }
+    return net;
+  }
+  return fail(Err::config, "list entry '" + std::string(token) + "': invalid IP address");
+}
+
+void mask_into(std::array<std::uint8_t, 16>& address, std::uint8_t prefix) {
+  const std::size_t full = prefix / 8u;
+  const std::size_t bits = prefix % 8u;
+  for (std::size_t i = 0; i < 16; ++i) {
+    if (i > full) {
+      address[i] = 0;
+    } else if (i == full && bits != 0) {
+      const auto mask = static_cast<std::uint8_t>(0xFFu << (8u - bits));
+      address[i] = static_cast<std::uint8_t>(address[i] & mask);
+    }
+  }
+}
+
+Result<void> merge_net(std::vector<PrefixGroup>& groups, const NetRange& net) {
+  std::array<std::uint8_t, 16> masked = net.address;
+  mask_into(masked, net.prefix);
+  for (PrefixGroup& group : groups) {
+    if (group.prefix == net.prefix && group.ipv6 == net.ipv6) {
+      group.masked.push_back(masked);
+      return {};
+    }
+  }
+  PrefixGroup group;
+  group.prefix = net.prefix;
+  group.ipv6 = net.ipv6;
+  group.masked.push_back(masked);
+  groups.push_back(std::move(group));
+  return {};
+}
+
+void normalize(CompiledStrategyMatch& match) {
+  std::sort(match.domains.begin(), match.domains.end());
+  match.domains.erase(std::unique(match.domains.begin(), match.domains.end()), match.domains.end());
+  for (PrefixGroup& group : match.nets) {
+    std::sort(group.masked.begin(), group.masked.end());
+    group.masked.erase(std::unique(group.masked.begin(), group.masked.end()), group.masked.end());
+  }
+  match.fallback = match.domains.empty() && match.nets.empty();
+}
+
+std::string lower_host(std::string_view host) {
+  std::string out(host);
+  for (char& symbol : out) {
+    if (symbol >= 'A' && symbol <= 'Z') {
+      symbol = static_cast<char>(symbol - 'A' + 'a');
+    }
+  }
+  return out;
 }
 
 }  // namespace
@@ -148,6 +296,73 @@ Result<CompiledConfig> compile(const Config& config) {
 
   CompiledConfig compiled;
   compiled.cfg = config;
+
+  // --- compiled [lists]: sorted domains + prefix groups -------------------
+  for (const ListDef& definition : config.lists) {
+    CompiledList list;
+    list.name = definition.name;
+    for (const std::string& domain : definition.domains) {
+      list.domains.push_back(lower_host(domain));
+    }
+    std::sort(list.domains.begin(), list.domains.end());
+    list.domains.erase(std::unique(list.domains.begin(), list.domains.end()), list.domains.end());
+    for (const std::string& token : definition.nets) {
+      const auto net = parse_net(token);
+      if (!net) {
+        return std::unexpected(net.error());
+      }
+      const auto merged = merge_net(list.nets, *net);
+      if (!merged) {
+        return std::unexpected(merged.error());
+      }
+    }
+    std::sort(list.nets.begin(), list.nets.end(),
+              [](const PrefixGroup& left, const PrefixGroup& right) {
+                if (left.ipv6 != right.ipv6) {
+                  return !left.ipv6;
+                }
+                return left.prefix > right.prefix;  // longest prefix first
+              });
+    compiled.lists.push_back(std::move(list));
+  }
+
+  // --- compiled per-strategy matchers -------------------------------------
+  for (const Strategy& strategy : config.strategies) {
+    CompiledStrategyMatch match;
+    for (const std::string& host : strategy.hosts) {
+      match.domains.push_back(lower_host(host));
+    }
+    for (const std::string& list_name : strategy.lists) {
+      for (const CompiledList& list : compiled.lists) {
+        if (list.name != list_name) {
+          continue;
+        }
+        match.domains.insert(match.domains.end(), list.domains.begin(), list.domains.end());
+        for (const PrefixGroup& group : list.nets) {
+          for (const auto& masked : group.masked) {
+            NetRange net;
+            net.address = masked;
+            net.prefix = group.prefix;
+            net.ipv6 = group.ipv6;
+            const auto merged = merge_net(match.nets, net);
+            if (!merged) {
+              return std::unexpected(merged.error());
+            }
+          }
+        }
+      }
+    }
+    std::sort(match.nets.begin(), match.nets.end(),
+              [](const PrefixGroup& left, const PrefixGroup& right) {
+                if (left.ipv6 != right.ipv6) {
+                  return !left.ipv6;
+                }
+                return left.prefix > right.prefix;
+              });
+    normalize(match);
+    compiled.strategies.push_back(std::move(match));
+  }
+
   compiled.hash = hash_bytes(dump_text(config));
   return compiled;
 }

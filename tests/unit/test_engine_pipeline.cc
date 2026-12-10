@@ -1,4 +1,6 @@
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -15,13 +17,28 @@
 namespace {
 
 struct FlowHarness {
+  struct Built {
+    std::unique_ptr<kestrel::cfg::CompiledConfig> compiled;
+    std::unique_ptr<kestrel::engine::Pipeline> pipeline;
+  };
+
   kestrel::cfg::Config config;
-  kestrel::engine::Pipeline pipeline;
+  Built built;
+  kestrel::engine::Pipeline& pipeline;
   std::uint16_t sport{50000};
   std::uint32_t seq{1000};
 
+  static Built make_built(const kestrel::cfg::Config& cfg) {
+    const auto result = kestrel::cfg::compile(cfg);
+    CHECK(result.has_value());
+    Built built;
+    built.compiled = std::make_unique<kestrel::cfg::CompiledConfig>(*result);
+    built.pipeline = std::make_unique<kestrel::engine::Pipeline>(*built.compiled);
+    return built;
+  }
+
   explicit FlowHarness(kestrel::cfg::Config cfg = kestrel::cfg::make_default())
-      : config(std::move(cfg)), pipeline(config) {}
+      : config(std::move(cfg)), built(make_built(config)), pipeline(*built.pipeline) {}
 
   kestrel::engine::Verdict feed(const std::vector<std::uint8_t>& chunk, std::uint32_t id) {
     kestrel::pkt::BuildSpec spec;

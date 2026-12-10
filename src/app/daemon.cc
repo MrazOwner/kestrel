@@ -221,7 +221,8 @@ void drain_queue(nfq::Nfq& queue) {
 
 }  // namespace
 
-int run_daemon(const cfg::Config& config, const DaemonOptions& options) {
+int run_daemon(const cfg::CompiledConfig& compiled, const DaemonOptions& options) {
+  const cfg::Config& config = compiled.cfg;
   if (!has_required_capabilities()) {
     log_err(log::Sub::cap, log::Event::caps_missing, "CAP_NET_ADMIN and CAP_NET_RAW are required",
             {{"hint", "run as root or grant the capabilities (systemd AmbientCapabilities)"}});
@@ -260,7 +261,7 @@ int run_daemon(const cfg::Config& config, const DaemonOptions& options) {
 
   engine::PipelineOptions pipeline_options;
   pipeline_options.desync_enabled = emitter.has_value();
-  engine::Pipeline pipeline(config, pipeline_options);
+  engine::Pipeline pipeline(compiled, pipeline_options);
   Decider decider{&pipeline, capture != nullptr ? capture.get() : nullptr};
   auto queue = nfq::Nfq::open(config, k_queue_maxlen, &decide, &decider);
   if (!queue) {

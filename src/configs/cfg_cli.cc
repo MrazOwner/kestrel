@@ -1,9 +1,13 @@
 #include "configs/cfg_cli.h"
 
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
 
+#include "configs/cfg_defaults.h"
+#include "configs/cfg_do.h"
+#include "configs/cfg_toml.h"
 #include "log/log.h"
 #include "util/str.h"
 
@@ -25,6 +29,38 @@ Flag split_flag(std::string_view argument) {
 }
 
 }  // namespace
+
+Result<Config> load_config(const ParsedArgs& args) {
+  if (args.config_path.has_value() && args.do_string.has_value()) {
+    return fail(Err::usage, "--config and --do are mutually exclusive");
+  }
+
+  if (args.do_string.has_value()) {
+    DoError dsl_error;
+    const auto steps = parse_do(*args.do_string, dsl_error);
+    if (!steps) {
+      return fail(Err::usage,
+                  "do: col " + str::from_u64(dsl_error.offset + 1) + ": " + dsl_error.message);
+    }
+    Config config = make_default();
+    Strategy strategy = config.strategies.front();
+    strategy.name = "cli";
+    strategy.steps = *steps;
+    config.strategies = {strategy};
+    return config;
+  }
+
+  std::optional<std::string> path = args.config_path;
+  if (!path.has_value()) {
+    if (const char* env = std::getenv("KESTREL_CONFIG"); env != nullptr && *env != '\0') {
+      path = std::string(env);
+    }
+  }
+  if (path.has_value()) {
+    return load_config_file(*path);
+  }
+  return make_default();
+}
 
 Result<ParsedArgs> parse_args(int argc, char** argv) {
   ParsedArgs parsed;
@@ -51,9 +87,33 @@ Result<ParsedArgs> parse_args(int argc, char** argv) {
       parsed.overrides.fail_open = false;
       continue;
     }
-    if (argument == "--config") {
-      return fail(Err::usage,
-                  "--config: config files are not supported yet (v1.1); use CLI flags for now");
+    if (argument == "--config" || argument.rfind("--config=", 0) == 0) {
+      std::string_view value;
+      if (argument.size() > 9 && argument[8] == '=') {
+        value = argument.substr(9);
+      } else {
+        if (i + 1 >= argc) {
+          return fail(Err::usage, "--config: missing value");
+        }
+        ++i;
+        value = argv[i];
+      }
+      parsed.config_path = std::string(value);
+      continue;
+    }
+    if (argument == "--do" || argument == "-s" || argument.rfind("--do=", 0) == 0) {
+      std::string_view value;
+      if (argument.rfind("--do=", 0) == 0) {
+        value = argument.substr(5);
+      } else {
+        if (i + 1 >= argc) {
+          return fail(Err::usage, std::string(argument) + ": missing value");
+        }
+        ++i;
+        value = argv[i];
+      }
+      parsed.do_string = std::string(value);
+      continue;
     }
 
     const Flag flag = split_flag(argument);

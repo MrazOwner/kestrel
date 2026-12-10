@@ -98,7 +98,12 @@ int run_run(int argc, char** argv, const GlobalOpts& /*global*/) {
                   parsed->overrides.log_format.value_or(log.format()));
   }
 
-  const cfg::LayeredConfig layered = cfg::apply_cli(cfg::make_default(), parsed->overrides);
+  const auto base = cfg::load_config(*parsed);
+  if (!base) {
+    log_err(log::Sub::cfg, log::Event::cfg_compile_failed, base.error().message);
+    return exit_code(base.error().code);
+  }
+  const cfg::LayeredConfig layered = cfg::apply_cli(*base, parsed->overrides);
   RunOptions options;
   options.capture_path = flags->capture_path;
   options.capture_ring = flags->capture_ring;

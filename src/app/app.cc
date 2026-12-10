@@ -36,7 +36,7 @@ int run(const cfg::Config& config, bool dry_run, const RunOptions& options) {
     daemon_options.capture_path = options.capture_path;
     daemon_options.capture_ring = options.capture_ring;
     daemon_options.capture_only_decisions = options.capture_only_decisions;
-    return run_daemon(compiled->cfg, daemon_options);
+    return run_daemon(*compiled, daemon_options);
   }
 
   const std::string config_text = cfg::dump_text(compiled->cfg);
