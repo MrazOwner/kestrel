@@ -1,0 +1,25 @@
+# Static analysis configuration for clang-tidy.
+# The goal is to catch real defects, not to enforce style: formatting is
+# clang-format's job, and naming/shape rules are covered by review.
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  misc-*,
+  modernize-use-nullptr,
+  modernize-use-override,
+  modernize-use-transparent-functors,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-pro-type-reinterpret-cast,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-optional-value-conversion,
+  -misc-non-private-member-variables-in-classes,
+  -misc-const-correctness,
+  -misc-use-internal-linkage,
+  -misc-use-anonymous-namespace,
+  -misc-include-cleaner,
+  -performance-inefficient-string-concatenation
+WarningsAsErrors: ''
+HeaderFilterRegex: '^.*/src/.*\.h$'
+FormatStyle: file

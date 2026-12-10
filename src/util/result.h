@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <string>
 #include <utility>
@@ -7,7 +8,7 @@
 namespace kestrel {
 
 // Exit codes are part of the CLI contract (docs/architecture.md §11).
-enum class Err : int {
+enum class Err : std::uint8_t {
   ok = 0,
   usage = 1,
   config = 1,

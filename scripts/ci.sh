@@ -66,8 +66,10 @@ else
       echo "clang-tidy: no C++ sources found, skipping"
     else
       echo "clang-tidy: checking ${#files[@]} file(s) with database $compile_db"
+      # NOTE: no trailing '--': clang-tidy >= 19 treats everything after it as
+      # options and reports "no input files".
       printf '%s\0' "${files[@]}" |
-        xargs -0 clang-tidy -p "$compile_db" --quiet --
+        xargs -0 clang-tidy -p "$compile_db" --quiet
     fi
   fi
 fi

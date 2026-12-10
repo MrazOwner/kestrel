@@ -87,9 +87,9 @@ Result<ParsedArgs> parse_args(int argc, char** argv) {
                                     std::string(*value) + "\"");
       }
       if (flag.name == "--queue-out") {
-        parsed.overrides.queue_out = *number;
+        parsed.overrides.queue_out = number.value();
       } else {
-        parsed.overrides.queue_in = *number;
+        parsed.overrides.queue_in = number.value();
       }
       continue;
     }
@@ -116,7 +116,7 @@ Result<ParsedArgs> parse_args(int argc, char** argv) {
         return fail(Err::usage, "--log-level: expected one of err|warn|info|debug|trace, got \"" +
                                     std::string(*value) + "\"");
       }
-      parsed.overrides.log_level = *level;
+      parsed.overrides.log_level = level.value();
       continue;
     }
     if (flag.name == "--log-format") {
@@ -129,7 +129,7 @@ Result<ParsedArgs> parse_args(int argc, char** argv) {
         return fail(Err::usage, "--log-format: expected one of pretty|plain|json, got \"" +
                                     std::string(*value) + "\"");
       }
-      parsed.overrides.log_format = *format;
+      parsed.overrides.log_format = format.value();
       continue;
     }
 

@@ -45,7 +45,7 @@ std::string json_escape(std::string_view text) {
   std::string out;
   out.reserve(text.size() + 8);
   for (const char raw : text) {
-    const auto byte = static_cast<unsigned char>(raw);
+    const unsigned byte = static_cast<unsigned char>(raw);
     switch (raw) {
       case '"':
         out.append("\\\"");
@@ -71,8 +71,8 @@ std::string json_escape(std::string_view text) {
       default:
         if (byte < 0x20) {
           out.append("\\u00");
-          out.push_back(k_hex[byte >> 4]);
-          out.push_back(k_hex[byte & 0x0F]);
+          out.push_back(k_hex[byte >> 4u]);
+          out.push_back(k_hex[byte & 0x0Fu]);
         } else {
           out.push_back(static_cast<char>(byte));
         }
