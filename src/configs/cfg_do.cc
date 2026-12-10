@@ -230,6 +230,18 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
         return std::unexpected(number.error());
       }
       step.repeats = static_cast<std::uint8_t>(*number);
+    } else if (key == "window") {
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number) {
+        return std::unexpected(number.error());
+      }
+      step.window = static_cast<std::uint16_t>(*number);
+    } else if (key == "mss") {
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number) {
+        return std::unexpected(number.error());
+      }
+      step.mss = static_cast<std::uint16_t>(*number);
     } else if (key == "delay") {
       const auto number = parse_number(*value, error, value_offset);
       if (!number) {
@@ -344,6 +356,10 @@ Result<Step> parse_step(Cursor& cursor, DoError& error) {
     step.kind = StepKind::tamper;
   } else if (name == "quic-block") {
     step.kind = StepKind::quic_block;
+  } else if (name == "wssize") {
+    step.kind = StepKind::wssize;
+  } else if (name == "mss") {
+    step.kind = StepKind::mss;
   } else if (name == "drop") {
     step.kind = StepKind::drop;
   } else if (name == "accept") {
@@ -476,6 +492,12 @@ std::string serialize_do(const std::vector<Step>& steps) {
     }
     if (step.repeats != 0) {
       arguments.push_back("repeats=" + str::from_u64(step.repeats));
+    }
+    if (step.window != 0) {
+      arguments.push_back("window=" + str::from_u64(step.window));
+    }
+    if (step.mss != 0) {
+      arguments.push_back("mss=" + str::from_u64(step.mss));
     }
     if (!step.fool.empty()) {
       std::string fools;

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "util/result.h"
 
@@ -14,6 +15,13 @@ namespace kestrel::pkt {
 
 // In-place TTL / hop-limit update (recomputes the IPv4 header checksum).
 [[nodiscard]] Result<void> set_ttl(std::span<std::uint8_t> packet, std::uint8_t ttl);
+
+// In-place TCP window size update (recomputes checksums).
+[[nodiscard]] Result<void> set_tcp_window(std::span<std::uint8_t> packet, std::uint16_t window);
+
+// Rewrites the MSS option in a SYN packet (inserts one if absent), growing the
+// packet and fixing IP/TCP lengths. Recomputes all checksums.
+[[nodiscard]] Result<void> set_tcp_mss(std::vector<std::uint8_t>& packet, std::uint16_t mss);
 
 // In-place TCP sequence number update. Call recompute_checksums afterwards.
 [[nodiscard]] Result<void> set_tcp_seq(std::span<std::uint8_t> packet, std::uint32_t seq);

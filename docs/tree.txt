@@ -184,8 +184,8 @@ src/app/state_lock.cc|planned|6|single-instance flock, phase 6
 src/app/state_lock.h|planned|6|
 src/desync/desync_flags.cc|merged|6|oob lives in engine_steps (URG byte)
 src/desync/desync_flags.h|merged|6|oob lives in engine_steps (URG byte)
-src/desync/desync_window.cc|planned|5|
-src/desync/desync_window.h|planned|5|
+src/desync/desync_window.cc|merged|6|wssize/mss live in pkt_rewrite + engine_steps
+src/desync/desync_window.h|merged|6|wssize/mss live in pkt_rewrite + engine_steps
 src/desync/desync_fooling.cc|merged|6|DPI classes live in engine_pipeline/engine_strategy
 src/desync/desync_fooling.h|merged|6|DPI classes live in engine_pipeline/engine_strategy
 src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink

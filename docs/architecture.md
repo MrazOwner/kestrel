@@ -4,7 +4,7 @@
 фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl, фаза 6c — конфиг v2 (ADR-7), фаза 6d — fake из реального ClientHello,
 фаза 6e — оставшиеся техники (tlsrec/oob/ts/datanoack/badack/pattern),
 фаза 6f — diagnostics/finalization (probe, DPI-классы, delay/padencap/tcp-flags),
-фаза 7 (MVP) — QUIC:
+фаза 7 (MVP) — QUIC, затем база техник закрыта (`wssize`/`mss`):
 скелет, pass-through, пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake +
 fake_guard + shield + детектор утечки, компилируемый профиль, per-host fallback,
 reason codes, `kestrel explain`, ctl-сокет (`status`/`dump`), аннотированный

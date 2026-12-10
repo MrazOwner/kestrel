@@ -1,0 +1,11 @@
+# Google / YouTube IP ranges for ECH/no-SNI and QUIC matching.
+# Check and extend these when Google changes networks.
+142.250.0.0/15
+172.217.0.0/16
+216.58.192.0/19
+74.125.0.0/16
+173.194.0.0/16
+209.85.128.0/17
+2a00:1450::/32
+2a02:26f0::/48
+2607:f8b0::/32

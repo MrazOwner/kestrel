@@ -1,0 +1,27 @@
+# Discord / Discord CDN and gateway domains
+discord.com
+*.discord.com
+discord.*
+discordapp.com
+*.discordapp.com
+discordapp.net
+*.discordapp.net
+discord.gg
+*.discord.gg
+discord.media
+discordcdn.com
+discordstatus.com
+
+# Extended web/API/CDN/gateway hosts (2026-12-06).
+canary.discord.com
+ptb.discord.com
+www.discord.com
+support.discord.com
+blog.discord.com
+status.discord.com
+gateway.discord.gg
+cdn.discordapp.com
+media.discordapp.net
+images-ext-1.discordapp.net
+images-ext-2.discordapp.net
+discord-attachments-uploads-prd.storage.googleapis.com

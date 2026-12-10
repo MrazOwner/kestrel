@@ -113,3 +113,37 @@ TEST(rewrite_rejects_non_tcp_sequence_update) {
   CHECK(udp.has_value());
   CHECK(!kestrel::pkt::set_tcp_seq(*udp, 1).has_value());
 }
+
+TEST(rewrite_sets_tcp_window_and_mss) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 443;
+  spec.seq = 100;
+  spec.flags = 0x02;  // SYN
+  spec.window = 65535;
+  const std::vector<std::uint8_t> payload = {1, 2, 3};
+  spec.payload = payload;
+  auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+
+  CHECK(kestrel::pkt::set_tcp_window(*packet, 1024).has_value());
+  const auto window_view = kestrel::pkt::parse(*packet);
+  CHECK(window_view.has_value());
+  const auto window_tcp = kestrel::pkt::tcp_parse(window_view->l4_bytes(),
+                                                  window_view->l3_len - window_view->l4_offset);
+  CHECK(window_tcp.has_value());
+  CHECK_EQ(window_tcp->window, 1024);
+
+  CHECK(kestrel::pkt::set_tcp_mss(*packet, 1200).has_value());
+  const auto mss_view = kestrel::pkt::parse(*packet);
+  CHECK(mss_view.has_value());
+  const auto mss_tcp =
+      kestrel::pkt::tcp_parse(mss_view->l4_bytes(), mss_view->l3_len - mss_view->l4_offset);
+  CHECK(mss_tcp.has_value());
+  CHECK(mss_tcp->has_mss);
+  CHECK_EQ(mss_tcp->mss, 1200);
+  CHECK_EQ(mss_view->payload_len, payload.size());
+}

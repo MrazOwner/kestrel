@@ -62,6 +62,48 @@ bool domain_matches(const std::vector<std::string>& sorted_domains, std::string_
   }
 }
 
+namespace {
+
+bool glob_impl(std::string_view pattern, std::string_view text) {
+  std::size_t p = 0;
+  std::size_t t = 0;
+  std::size_t star = std::string_view::npos;
+  std::size_t match = 0;
+  while (t < text.size()) {
+    if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == text[t])) {
+      ++p;
+      ++t;
+    } else if (p < pattern.size() && pattern[p] == '*') {
+      star = p++;
+      match = t;
+    } else if (star != std::string_view::npos) {
+      p = star + 1;
+      t = ++match;
+    } else {
+      return false;
+    }
+  }
+  while (p < pattern.size() && pattern[p] == '*') {
+    ++p;
+  }
+  return p == pattern.size();
+}
+
+}  // namespace
+
+bool glob_matches(const std::vector<std::string>& globs, std::string_view host) {
+  if (host.empty()) {
+    return false;
+  }
+  const std::string lowered = lower_copy(host);
+  for (const std::string& pattern : globs) {
+    if (glob_impl(pattern, lowered)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool net_matches(const std::vector<PrefixGroup>& groups, std::span<const std::uint8_t> address,
                  bool ipv6) {
   if (address.size() < 16) {

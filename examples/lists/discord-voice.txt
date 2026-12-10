@@ -1,0 +1,24 @@
+# Discord voice/gateway/CDN hosts.  Voice media itself is UDP to the IPs
+# returned by the gateway; keep these in the same TLS list and use
+# etc/lists/discord-ips.txt for the UDP IP side.
+discord.com
+*.discord.com
+discordapp.com
+*.discordapp.com
+discordapp.net
+*.discordapp.net
+discord.gg
+*.discord.gg
+discord.media
+discordcdn.com
+discordstatus.com
+canary.discord.com
+ptb.discord.com
+www.discord.com
+status.discord.com
+gateway.discord.gg
+cdn.discordapp.com
+media.discordapp.net
+images-ext-1.discordapp.net
+images-ext-2.discordapp.net
+discord-attachments-uploads-prd.storage.googleapis.com

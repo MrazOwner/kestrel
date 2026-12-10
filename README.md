@@ -145,6 +145,38 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 Дерево файлов и статусы (done/planned/merged) — [docs/tree.txt](docs/tree.txt);
 его сверяет `tools/treecheck.py` в `scripts/check.sh`.
 
+## Примеры и запуск
+
+```bash
+# 1) сборка release
+cmake --preset release && cmake --build --preset release
+
+# 2) проверка профиля без запуска
+./build/release/kestrel config check --config examples/kestrel.toml
+./build/release/kestrel probe --config examples/kestrel.toml --host youtubei.googleapis.com
+
+# 3) foreground с логами (нужны CAP_NET_ADMIN/CAP_NET_RAW)
+sudo ./build/release/kestrel run --config examples/kestrel.toml --log-level=debug
+
+# 4) отладка на живом демоне
+sudo ./build/release/kestrel status --json
+sudo ./build/release/kestrel dump --last 10
+sudo ./build/release/kestrel explain --packet tests/golden/cases/ipv4_tcp_tls_clienthello.txt
+```
+
+В `examples/kestrel.toml` профили для Discord (TLS + голосовой UDP), YouTube
+(TLS + QUIC через IP-фрагментацию, **без** `quic-block`), SoundCloud и broad-список
+(github/reddit/twitch/roblox/…). Списки — в `examples/lists/` (из твоих файлов).
+
+Systemd-установка:
+
+```bash
+sudo ./packaging/install.sh
+sudo systemctl start kestrel
+journalctl -u kestrel -f
+sudo ./packaging/uninstall.sh
+```
+
 ## Флаги обхода
 
 Единственный источник правды — [docs/flags.txt](docs/flags.txt), его сверяет

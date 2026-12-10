@@ -194,3 +194,45 @@ TEST(engine_steps_oob_emits_urgent_out_of_window_byte) {
   CHECK_EQ(real->payload_len, payload.size());
   CHECK(plan.reason.find("oob") != std::string::npos);
 }
+
+TEST(engine_steps_wssize_rewrites_the_window) {
+  auto spec = step_spec(0);
+  const std::vector<std::uint8_t> payload = {1, 2, 3};
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  auto wssize_step = step(kestrel::cfg::StepKind::wssize);
+  wssize_step.window = 2048;
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({wssize_step}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 1u);
+  const auto rewritten = kestrel::pkt::parse(plan.emissions[0].bytes);
+  CHECK(rewritten.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(rewritten->l4_bytes(), rewritten->l3_len - rewritten->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK_EQ(tcp->window, 2048);
+}
+
+TEST(engine_steps_mss_rewrites_syn_option) {
+  auto spec = step_spec(0);
+  spec.flags = 0x02;  // SYN
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  auto mss_step = step(kestrel::cfg::StepKind::mss);
+  mss_step.mss = 1360;
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({mss_step}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 1u);
+  const auto rewritten = kestrel::pkt::parse(plan.emissions[0].bytes);
+  CHECK(rewritten.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(rewritten->l4_bytes(), rewritten->l3_len - rewritten->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK(tcp->has_mss);
+  CHECK_EQ(tcp->mss, 1360);
+}

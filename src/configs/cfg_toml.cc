@@ -347,8 +347,14 @@ struct Parser {
       return {};
     }
     std::string domain = lower(value);
-    if (domain.find_first_of("* \t/") != std::string::npos) {
-      return fail_at(column, "invalid domain entry '" + value + "'");
+    // '*' is allowed for wildcard entries; any other odd character is not.
+    for (const char symbol : domain) {
+      const bool valid = (symbol >= 'a' && symbol <= 'z') || (symbol >= '0' && symbol <= '9') ||
+                         symbol == '.' || symbol == '-' || symbol == '_' || symbol == '*' ||
+                         symbol == '?';
+      if (!valid) {
+        return fail_at(column, "invalid domain entry '" + value + "'");
+      }
     }
     definition.domains.push_back(std::move(domain));
     return {};

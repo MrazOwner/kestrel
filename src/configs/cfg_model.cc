@@ -12,9 +12,9 @@ constexpr std::array<std::string_view, 5> k_l7_names = {"any", "tls", "http", "q
 constexpr std::array<std::string_view, 10> k_fooling_names = {
     "ttl",      "badsum",    "badseq", "md5sig",    "ipid",
     "hopbyhop", "hopbyhop2", "ts",     "datanoack", "badack"};
-constexpr std::array<std::string_view, 13> k_step_names = {
-    "split", "fake",   "disorder", "ttl", "drop",   "accept",    "ipfrag",
-    "dup",   "seqovl", "tlsrec",   "oob", "tamper", "quic-block"};
+constexpr std::array<std::string_view, 15> k_step_names = {
+    "split",  "fake",   "disorder", "ttl",    "drop",       "accept", "ipfrag", "dup",
+    "seqovl", "tlsrec", "oob",      "tamper", "quic-block", "wssize", "mss"};
 
 }  // namespace
 

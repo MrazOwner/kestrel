@@ -243,6 +243,35 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     return Verdict::accept;
   }
 
+  if (view.l4 == pkt::L4Proto::tcp && view.payload_len == 0 && egress) {
+    const auto syn = pkt::tcp_parse(view.l4_bytes(), view.l3_len - view.l4_offset);
+    if (!syn || !pkt::has_flag(syn->flags, pkt::TcpFlag::syn) || !profile_.has_value()) {
+      return Verdict::accept;
+    }
+    MatchInput input = make_match_input(view, syn->dst_port, l7::Proto::unknown, false);
+    const std::vector<std::size_t> candidates = profile_->candidates(input);
+    if (candidates.empty()) {
+      return Verdict::accept;
+    }
+    const std::size_t chosen = fallback_.choose("", candidates, time::monotonic_ms());
+    const CompiledStrategy* strategy = profile_->by_index(chosen);
+    if (strategy == nullptr) {
+      return Verdict::accept;
+    }
+    const std::vector<cfg::Step> steps = effective_steps(*strategy);
+    PendingPlan plan;
+    if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
+      plan.drop_ids.push_back(id);
+      ++stats_.split_plans;
+      log_debug(log::Sub::eng, log::Event::packet_trace, "syn plan ready",
+                {{"reason", plan.reason}});
+      record(Reason::strategy_applied, nullptr, nullptr, plan.reason, plan.emissions.size());
+      plans_.push_back(std::move(plan));
+      return Verdict::hold;
+    }
+    return Verdict::accept;
+  }
+
   if (view.l4 != pkt::L4Proto::tcp || view.payload_len == 0) {
     return Verdict::accept;
   }

@@ -20,8 +20,8 @@ step:ttl|done|6|ttl=N|переписать hop limit реального паке
 step:seqovl|done|6|overlap=N, pattern=hex|prefix-сегмент с seq-N и decoy-байтами + реальный payload|src/desync/desync_seqovl.cc
 step:oob|done|6|pattern=hex|1 байт вне окна через URG (DPI видит, сервер отбрасывает)|src/engine/engine_steps.cc
 step:tlsrec|done|6|at=...|ClientHello разрезается на 2 валидные TLS-записи|src/l7/l7_tls_rec.cc
-step:wssize|planned|6|size, wscale|уменьшить окно и спрятать сертификат|src/desync/desync_window.cc
-step:mss|planned|6|mss=N|MSS clamp|src/desync/desync_window.cc
+step:wssize|done|6|window=N|переписать TCP window реального пакета|src/packets/pkt_rewrite.cc
+step:mss|done|6|mss=N|переписать/вставить MSS-опцию в SYN|src/packets/pkt_rewrite.cc
 step:dup|done|6|repeats=N|N копий: N-1 с TTL=1 (DPI видит, сервер нет), последняя нормальная|src/desync/desync_dup.cc
 step:tamper|done|7|at=...|порча байта UDP/TCP payload (DPI видит, сервер дропает)|src/engine/engine_steps.cc
 step:quic-block|done|7|—|дропать UDP/QUIC к матч-портам: клиент уходит на TCP|src/engine/engine_pipeline.cc

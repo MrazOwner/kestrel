@@ -22,6 +22,7 @@ struct CompiledList {
 // Per-strategy matcher: direct hosts plus every referenced list.
 struct CompiledStrategyMatch {
   std::vector<std::string> domains;
+  std::vector<std::string> globs;
   std::vector<PrefixGroup> nets;
   // True when the strategy matches any host/network (fallback strategy).
   bool fallback{false};

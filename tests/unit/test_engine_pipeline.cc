@@ -550,3 +550,44 @@ TEST(pipeline_udp_tamper_corrupts_one_byte) {
   CHECK(tampered.has_value());
   CHECK(tampered->payload()[8] != view->payload()[8]);
 }
+
+TEST(pipeline_rewrites_mss_on_syn) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies.clear();
+  kestrel::cfg::Strategy mss_strategy;
+  mss_strategy.name = "mss";
+  mss_strategy.l7 = kestrel::cfg::L7::any;
+  mss_strategy.dports = {443};
+  kestrel::cfg::Step mss_step;
+  mss_step.kind = kestrel::cfg::StepKind::mss;
+  mss_step.mss = 1300;
+  mss_strategy.steps = {mss_step};
+  config.strategies.push_back(mss_strategy);
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 443;
+  spec.seq = 100;
+  spec.flags = 0x02;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  CHECK(pipeline.on_packet(*view, 700, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  const auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 1u);
+  const auto rewritten = kestrel::pkt::parse(plans[0].emissions[0].bytes);
+  CHECK(rewritten.has_value());
+  const auto tcp =
+      kestrel::pkt::tcp_parse(rewritten->l4_bytes(), rewritten->l3_len - rewritten->l4_offset);
+  CHECK(tcp.has_value());
+  CHECK(tcp->has_mss);
+  CHECK_EQ(tcp->mss, 1300);
+}

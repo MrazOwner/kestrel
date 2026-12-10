@@ -45,6 +45,8 @@ enum class StepKind : std::uint8_t {
   oob = 10,
   tamper = 11,
   quic_block = 12,
+  wssize = 13,
+  mss = 14,
 };
 
 struct Step {
@@ -71,6 +73,9 @@ struct Step {
   std::uint16_t padencap{0};
   std::uint16_t flags_set{0};
   std::uint16_t flags_unset{0};
+  // 'wssize'/'mss' rewrite values.
+  std::uint16_t window{0};
+  std::uint16_t mss{0};
   // Protection layers requested for the fake packet.
   std::vector<Fooling> fool;
 };

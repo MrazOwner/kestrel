@@ -50,7 +50,8 @@ bool strategy_host_matches(const CompiledStrategy& strategy, const MatchInput& i
   }
   if (!input.host.empty()) {
     // Domain lists take precedence whenever the SNI is known.
-    return cfg::domain_matches(strategy.domains, input.host);
+    return cfg::domain_matches(strategy.domains, input.host) ||
+           cfg::glob_matches(strategy.globs, input.host);
   }
   // ECH / no SNI: only IP/CIDR lists can decide, domain strategies cannot.
   return !strategy.nets.empty() && cfg::net_matches(strategy.nets, input.dst, input.dst_ipv6);
@@ -73,6 +74,7 @@ Result<Profile> Profile::compile(const cfg::CompiledConfig& source) {
     compiled.dpi = strategy.dpi;
     if (index < source.strategies.size()) {
       compiled.domains = source.strategies[index].domains;
+      compiled.globs = source.strategies[index].globs;
       compiled.nets = source.strategies[index].nets;
       compiled.fallback = source.strategies[index].fallback;
     } else {

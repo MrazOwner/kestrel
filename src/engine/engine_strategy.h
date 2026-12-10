@@ -22,6 +22,7 @@ struct CompiledStrategy {
   std::vector<std::uint16_t> dports;
   std::vector<cfg::DportRange> dport_ranges;
   std::vector<std::string> domains;    // sorted, lowercased
+  std::vector<std::string> globs;      // wildcard patterns
   std::vector<cfg::PrefixGroup> nets;  // compiled [lists] networks
   bool fallback{false};                // matches any host
   std::string dpi;                     // DPI behaviour class (may be empty)

@@ -4,6 +4,29 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.16.0] - 2026-12-10
+
+### Добавлено (закрытие базы техник)
+
+- `step:wssize(window=N)`: перепись TCP window реального пакета (v4/v6) с
+  пересчётом чексумм.
+- `step:mss(mss=N)`: перепись MSS-опции в SYN (или вставка новой, с ростом
+  заголовка и исправлением IP/TCP длин) — работает на payloadless SYN-пути
+  pipeline.
+- Поддержка wildcard-доменов в списках: `*.youtube.com`, `rr*.googlevideo.com`,
+  `soundcloud.*` (glob-матчинг, регистронезависимый); списки из старых конфигов
+  подходят без правок.
+- `examples/kestrel.toml` + `examples/lists/*` на реальных списках пользователя:
+  Discord (TLS + голос UDP), YouTube (TLS + QUIC через `ipfrag`, без `quic-block`),
+  SoundCloud, broad-список, fallback; MSS-профиль.
+- Тестов 198 (+4: rewrite window/MSS, plan builders, SYN-path).
+
+### Изменено
+
+- `docs/flags.txt`: `wssize`, `mss` → done. **Все 37 флагов done, 0 planned**
+  (не-QUIC база и QUIC-MVP закрыты).
+- README: раздел «Примеры и запуск» с командами и логами.
+
 ## [0.15.0] - 2026-12-10
 
 ### Добавлено (фаза 7 MVP: QUIC)

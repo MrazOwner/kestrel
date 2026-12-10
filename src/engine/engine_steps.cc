@@ -13,6 +13,7 @@
 #include "packets/pkt_build.h"
 #include "packets/pkt_ipv4.h"
 #include "packets/pkt_ipv6.h"
+#include "packets/pkt_rewrite.h"
 #include "packets/pkt_tcp.h"
 #include "split/split.h"
 #include "util/str.h"
@@ -65,8 +66,8 @@ bool from_split_plan(const split::Plan& source, PendingPlan& plan) {
 bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
                 std::optional<std::size_t> sni_offset, std::uint8_t default_ttl,
                 PendingPlan& plan) {
-  if (!first_packet.has_l4() || first_packet.payload_len == 0) {
-    plan.reason = "first packet has no payload";
+  if (!first_packet.has_l4()) {
+    plan.reason = "first packet has no L4 header";
     return false;
   }
 
@@ -80,6 +81,10 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
       case cfg::StepKind::split:
       case cfg::StepKind::disorder:
       case cfg::StepKind::ipfrag: {
+        if (first_packet.payload_len == 0) {
+          plan.reason = "step requires a payload";
+          return false;
+        }
         split::Technique technique = split::Technique::tcp_split;
         split::Order order = split::Order::forward;
         if (step.kind == cfg::StepKind::disorder) {
@@ -116,6 +121,10 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         break;
       }
       case cfg::StepKind::dup: {
+        if (first_packet.payload_len == 0) {
+          plan.reason = "dup requires a payload";
+          return false;
+        }
         const unsigned count = step.repeats == 0 ? 2u : step.repeats;
         const auto dup = desync::plan_dup(first_packet, count);
         if (!dup) {
@@ -127,6 +136,10 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         break;
       }
       case cfg::StepKind::seqovl: {
+        if (first_packet.payload_len == 0) {
+          plan.reason = "seqovl requires a payload";
+          return false;
+        }
         std::vector<std::uint8_t> pattern;
         if (!step.pattern.empty()) {
           const auto parsed = str::parse_hex(step.pattern);
@@ -147,6 +160,10 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         break;
       }
       case cfg::StepKind::tlsrec: {
+        if (first_packet.payload_len == 0) {
+          plan.reason = "tlsrec requires a payload";
+          return false;
+        }
         const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
         if (!offset.has_value()) {
           plan.reason = "tlsrec position '" + step.at + "' does not resolve";
@@ -178,7 +195,33 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         plan.reason = "tlsrec@" + str::from_u64(*offset) + " parts=2";
         return true;
       }
+      case cfg::StepKind::wssize: {
+        std::vector<std::uint8_t> bytes(first_packet.bytes.begin(), first_packet.bytes.end());
+        const auto rewritten = pkt::set_tcp_window(bytes, step.window);
+        if (!rewritten) {
+          plan.reason = rewritten.error().message;
+          return false;
+        }
+        plan.emissions = {Emission{std::move(bytes)}};
+        plan.reason = "wssize=" + str::from_u64(step.window);
+        return true;
+      }
+      case cfg::StepKind::mss: {
+        std::vector<std::uint8_t> bytes(first_packet.bytes.begin(), first_packet.bytes.end());
+        const auto rewritten = pkt::set_tcp_mss(bytes, step.mss);
+        if (!rewritten) {
+          plan.reason = rewritten.error().message;
+          return false;
+        }
+        plan.emissions = {Emission{std::move(bytes)}};
+        plan.reason = "mss=" + str::from_u64(step.mss);
+        return true;
+      }
       case cfg::StepKind::tamper: {
+        if (first_packet.payload_len == 0) {
+          plan.reason = "tamper requires a payload";
+          return false;
+        }
         const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
         if (!offset.has_value()) {
           plan.reason = "tamper position '" + step.at + "' does not resolve";
@@ -196,6 +239,10 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         return true;
       }
       case cfg::StepKind::oob: {
+        if (first_packet.payload_len == 0) {
+          plan.reason = "oob requires a payload";
+          return false;
+        }
         const auto tcp =
             pkt::tcp_parse(first_packet.l4_bytes(), first_packet.l3_len - first_packet.l4_offset);
         if (!tcp) {

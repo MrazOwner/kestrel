@@ -151,6 +151,18 @@ Result<bool> validate(const Config& config) {
           !str::parse_hex(step.pattern).has_value()) {
         return fail(Err::config, where + ".pattern: invalid hex string");
       }
+      if (step.kind == StepKind::wssize && step.window == 0) {
+        return fail(Err::config, where + ".window: expected 1..65535 for 'wssize'");
+      }
+      if (step.kind == StepKind::mss && (step.mss == 0 || step.mss > 65495)) {
+        return fail(Err::config, where + ".mss: expected 1..65495 for 'mss'");
+      }
+      if (step.window != 0 && step.kind != StepKind::wssize) {
+        return fail(Err::config, where + ".window: only used by 'wssize'");
+      }
+      if (step.mss != 0 && step.kind != StepKind::mss) {
+        return fail(Err::config, where + ".mss: only used by 'mss'");
+      }
       if (step.delay_us > 50'000) {
         return fail(Err::config, where + ".delay: expected 0..50000 us");
       }
@@ -281,7 +293,7 @@ void normalize(CompiledStrategyMatch& match) {
     std::sort(group.masked.begin(), group.masked.end());
     group.masked.erase(std::unique(group.masked.begin(), group.masked.end()), group.masked.end());
   }
-  match.fallback = match.domains.empty() && match.nets.empty();
+  match.fallback = match.domains.empty() && match.globs.empty() && match.nets.empty();
 }
 
 std::string lower_host(std::string_view host) {
@@ -348,14 +360,24 @@ Result<CompiledConfig> compile(const Config& config) {
   for (const Strategy& strategy : config.strategies) {
     CompiledStrategyMatch match;
     for (const std::string& host : strategy.hosts) {
-      match.domains.push_back(lower_host(host));
+      if (host.find('*') != std::string::npos) {
+        match.globs.push_back(lower_host(host));
+      } else {
+        match.domains.push_back(lower_host(host));
+      }
     }
     for (const std::string& list_name : strategy.lists) {
       for (const CompiledList& list : compiled.lists) {
         if (list.name != list_name) {
           continue;
         }
-        match.domains.insert(match.domains.end(), list.domains.begin(), list.domains.end());
+        for (const std::string& domain : list.domains) {
+          if (domain.find('*') != std::string::npos) {
+            match.globs.push_back(domain);
+          } else {
+            match.domains.push_back(domain);
+          }
+        }
         for (const PrefixGroup& group : list.nets) {
           for (const auto& masked : group.masked) {
             NetRange net;

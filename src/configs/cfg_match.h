@@ -28,6 +28,10 @@ struct PrefixGroup {
 [[nodiscard]] bool domain_matches(const std::vector<std::string>& sorted_domains,
                                   std::string_view host);
 
+// Wildcard patterns ("*.youtube.com", "rr*.googlevideo.com"): '*' matches any
+// sequence, comparison is case-insensitive.
+[[nodiscard]] bool glob_matches(const std::vector<std::string>& globs, std::string_view host);
+
 [[nodiscard]] bool net_matches(const std::vector<PrefixGroup>& groups,
                                std::span<const std::uint8_t> address, bool ipv6);
 

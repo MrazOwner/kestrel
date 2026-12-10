@@ -1,0 +1,99 @@
+# Kestrel example profile set for discord / youtube / soundcloud / broad TLS.
+# Run from the repository root:
+#   ./build/release/kestrel config check --config examples/kestrel.toml
+#   sudo ./build/release/kestrel -v run --config examples/kestrel.toml
+# Lists live in examples/lists/ (re-read when the daemon is restarted; SIGHUP
+# reload lands in the next slice).
+
+schema_version = 2
+table = "kestrel"
+queue_out = 0
+queue_in = 1
+fail_open = true
+fake_ttl = 4
+log_level = "info"
+log_format = "pretty"
+
+[lists]
+broad        = { file = "lists/broad.txt" }
+youtube      = { file = "lists/youtube.txt" }
+googlevideo  = { file = "lists/googlevideo.txt" }
+youtube_user = { file = "lists/youtube-user.txt" }
+goog_nets    = { file = "lists/google-ips.txt" }
+discord      = { file = "lists/discord.txt" }
+discord_voice_hosts = { file = "lists/discord-voice.txt" }
+discord_nets = { file = "lists/discord-ips.txt" }
+soundcloud   = { file = "lists/soundcloud.txt" }
+soundcloud_nets = { file = "lists/soundcloud-ips.txt" }
+
+# --- YouTube ----------------------------------------------------------------
+# TLS part: DPI here reassembles streams, so prefer tlsrec over simple split.
+[strategy.youtube_tls]
+lists = ["youtube", "googlevideo", "youtube_user"]
+l7 = "tls"
+dports = [443]
+dpi = "reassembling"
+do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq+ts, padencap=96)"
+
+# QUIC part: do NOT block it. Fragment the QUIC Initial datagram instead: the
+# receiver reassembles it, while a DPI that parses UDP payloads sees fragments.
+[strategy.youtube_quic]
+lists = ["goog_nets"]
+l7 = "quic"
+dports = [443]
+do = "ipfrag(abs:64)"
+
+# --- Discord ----------------------------------------------------------------
+# TLS: gateways/API/CDN. checksum-aware: Discord fronts validate checksums,
+# so the fake uses md5sig/ts instead of a broken checksum.
+[strategy.discord_tls]
+lists = ["discord", "discord_voice_hosts"]
+l7 = "tls"
+dports = [443]
+dpi = "checksum-aware"
+do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+md5sig+ts, dupsid)"
+
+# Voice media is encrypted UDP; there is no SNI to match. Fragment datagrams so
+# a DPI that inspects QUIC/STUN/RTP payloads cannot parse a full packet.
+[strategy.discord_voice]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "ipfrag(abs:64)"
+
+# Discord STUN on 443/UDP (also used for NAT traversal).
+[strategy.discord_stun]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = [443]
+do = "ipfrag(abs:64)"
+
+# --- SoundCloud -------------------------------------------------------------
+# Plain TLS with a conservative profile: no aggressive checksum tricks.
+[strategy.soundcloud_tls]
+lists = ["soundcloud"]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
+
+# --- Broad fallback ---------------------------------------------------------
+# Everything else from broad.txt (github, reddit, twitch, roblox, etc.).
+[strategy.broad_tls]
+lists = ["broad"]
+l7 = "tls"
+dports = [443]
+do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
+
+# Last resort for TLS hosts that are in no list: same recipe without tlsrec.
+[strategy.default_tls]
+l7 = "tls"
+dports = [443, 8443]
+do = "split(at=sni+0) -> fake(fool=ttl+badsum)"
+
+# --- SYN handling (keep LAST) ----------------------------------------------
+# Clamp MSS for outgoing TCP handshakes on 443. This payloadless strategy is
+# matched only for SYN packets; it must stay last so it never shadows the
+# host-specific TLS strategies above.
+[strategy.base_mss]
+l7 = "any"
+dports = [443]
+do = "mss(mss=1360)"
