@@ -13,3 +13,6 @@ Lists are shared with `examples/lists/`. Run one at a time:
 | 05-mss-only.toml | YouTube: MSS clamp only, no payload desync |
 
 Report after each: does the video play; how long Discord voice takes to join RTC.
+| 06-split-fake-quicblock.toml | 03 + QUIC blocked for Google nets (Shorts test) |
+| 07-disorder-fake.toml | 03 but tail-first disorder instead of split |
+| 08-split-midhost-fake.toml | 03 but split inside the SNI hostname (sni+3) |
