@@ -4,6 +4,33 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.8.0] - 2026-12-10
+
+### Добавлено (фаза 5b: диагностика)
+
+- `capture/`: минимальный pcapng-писатель без libpcap (LINKTYPE_RAW, EPB с
+  комментарием на пакет), blackbox-кольцо с JSONL-дампом, политика захвата и
+  формирование аннотаций `dir/reason/flow/host/strategy/emissions`.
+- `run --capture FILE [--capture-ring N] [--capture-only-decisions]`: пишет
+  аннотированный pcapng буферами между батчами nfqueue; blackbox в памяти,
+  SIGUSR2 выгружает `<FILE>.blackbox.jsonl`; файл дописывается при остановке.
+- `app/ctl`: unix-сокет (0600, путь из `KESTREL_SOCKET`/`XDG_RUNTIME_DIR`/`/tmp`),
+  команды `status`, `status json`, `stats`, `dump [N] [json]`.
+- CLI: `kestrel status [--json]`, `kestrel dump [--last N] [--json]` — живое
+  состояние и последние решения без root.
+- HTTP: `parse_http_host` возвращает offset хоста, поэтому `at="host"` работает
+  и для HTTP-стратегий (раньше только TLS SNI).
+- netns-тест `ctl`: daemon + status/dump + SIGUSR2 blackbox + проверка pcapng
+  magic — без root.
+- Тестов 143 (+4 capture) и 10 ctest-наборов.
+
+### Изменено
+
+- `docs/tree.txt`: capture/, ctl, cmd_status/cmd_dump переведены в `done`;
+  `reload` перенесён в v1.1 (нужны конфиг-файлы), `netmon`/`state_lock` — в фазу 6,
+  `ctl_proto` — merged (протокол текстовый, внутри ctl.cc); объяснено в
+  architecture.md §13.1.
+
 ## [0.7.0] - 2026-12-10
 
 ### Добавлено (фаза 5a: движок решений)

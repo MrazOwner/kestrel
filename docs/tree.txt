@@ -15,11 +15,15 @@ src/app/cli_global.cc|done||
 src/app/cli_global.h|done||
 src/app/cmd_config.cc|done||
 src/app/cmd_doctor.cc|done||
+src/app/cmd_dump.cc|done||
 src/app/cmd_explain.cc|done||
 src/app/cmd_run.cc|done||
 src/app/cmd_selftest.cc|done||
+src/app/cmd_status.cc|done||
 src/app/cmd_version.cc|done||
 src/app/commands.h|done||
+src/app/ctl.cc|done||
+src/app/ctl.h|done||
 src/app/daemon.cc|done||
 src/app/daemon.h|done||
 src/app/doctor.cc|done||
@@ -30,6 +34,16 @@ src/app/selftest.cc|done||
 src/app/selftest.h|done||
 src/app/signals.cc|done||
 src/app/signals.h|done||
+src/capture/capture.cc|done||
+src/capture/capture.h|done||
+src/capture/capture_annotate.cc|done||
+src/capture/capture_annotate.h|done||
+src/capture/capture_pcapng.cc|done||
+src/capture/capture_pcapng.h|done||
+src/capture/capture_policy.cc|done||
+src/capture/capture_policy.h|done||
+src/capture/capture_ring.cc|done||
+src/capture/capture_ring.h|done||
 src/configs/cfg_cli.cc|done||
 src/configs/cfg_cli.h|done||
 src/configs/cfg_compile.cc|done||
@@ -144,25 +158,13 @@ src/util/str.cc|done||
 src/util/str.h|done||
 src/util/time.cc|done||
 src/util/time.h|done||
-src/capture/capture.cc|planned|5|blackbox/pcap capture
-src/capture/capture.h|planned|5|
-src/capture/capture_ring.cc|planned|5|
-src/capture/capture_ring.h|planned|5|
-src/capture/capture_pcapng.cc|planned|5|
-src/capture/capture_pcapng.h|planned|5|
-src/capture/capture_policy.cc|planned|5|
-src/capture/capture_policy.h|planned|5|
-src/capture/capture_annotate.cc|planned|5|
-src/capture/capture_annotate.h|planned|5|
-src/app/reload.cc|planned|5|SIGHUP reload
-src/app/reload.h|planned|5|
-src/app/netmon.cc|planned|5|link/route monitor
-src/app/netmon.h|planned|5|
-src/app/ctl.cc|planned|5|unix control socket
-src/app/ctl.h|planned|5|
-src/app/ctl_proto.h|planned|5|
-src/app/state_lock.cc|planned|5|
-src/app/state_lock.h|planned|5|
+src/app/reload.cc|planned|v1.1|config files land in v1.1; SIGHUP reload needs them
+src/app/reload.h|planned|v1.1|
+src/app/netmon.cc|planned|6|link/route monitoring, phase 6
+src/app/netmon.h|planned|6|
+src/app/ctl_proto.h|merged|5|protocol is line-based text inside ctl.cc
+src/app/state_lock.cc|planned|6|single-instance flock, phase 6
+src/app/state_lock.h|planned|6|
 src/desync/desync_seqovl.cc|planned|5|seqovl technique
 src/desync/desync_seqovl.h|planned|5|
 src/desync/desync_flags.cc|planned|5|

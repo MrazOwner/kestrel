@@ -21,12 +21,14 @@ struct CommandSpec {
   int (*run)(int, char**, const GlobalOpts&);
 };
 
-constexpr std::array<CommandSpec, 6> k_commands = {
+constexpr std::array<CommandSpec, 8> k_commands = {
     {{"run", "intercept and desync traffic", &run_run},
      {"config", "inspect and validate configuration", &run_config},
      {"doctor", "diagnose the environment", &run_doctor},
      {"selftest", "validate config and ruleset (no kernel changes)", &run_selftest},
      {"explain", "explain the decision for a given packet", &run_explain},
+     {"status", "show live daemon status over the control socket", &run_status},
+     {"dump", "print the most recent decisions from a running daemon", &run_dump},
      {"version", "print version information", &run_version}}};
 
 const CommandSpec* find_command(std::string_view name) {
@@ -60,6 +62,8 @@ void print_usage(std::FILE* out) {
       "  doctor    diagnose the environment (capabilities, nftables, nfqueue)\n"
       "  selftest  validate config and ruleset without touching the kernel\n"
       "  explain   explain the decision for a given packet\n"
+      "  status    show live daemon status (control socket)\n"
+      "  dump      print recent decisions of a running daemon\n"
       "  version   print version information\n"
       "\n"
       "global options:\n"
@@ -82,8 +86,8 @@ void print_command_help(std::FILE* out, std::string_view command) {
     std::fputs(
         "usage: kestrel run [--dry-run] [options]\n"
         "\n"
-        "Compiles the configuration and starts the desync engine. Phase 0 only supports\n"
-        "--dry-run: the nfqueue backend arrives in phase 1.\n"
+        "Compiles the configuration and starts the desync engine. Use --dry-run to only\n"
+        "print the resolved configuration and the nftables ruleset.\n"
         "\n"
         "options:\n"
         "  --dry-run          print the resolved configuration and exit\n"
@@ -92,6 +96,9 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --queue-in=N       nfqueue number for ingress (default: 1)\n"
         "  --fake-ttl=N       hop limit for fake packets, 1..32 (default: 8)\n"
         "  --fail-closed      drop traffic instead of falling open\n"
+        "  --capture=FILE     write an annotated pcapng of queued packets\n"
+        "  --capture-ring=N   blackbox ring capacity, 1..4096 (default: 256)\n"
+        "  --capture-only-decisions  capture only packets that produced a decision\n"
         "  --log-level=L      log level: err|warn|info|debug|trace\n"
         "  --log-format=F     log format: pretty|plain|json\n",
         out);
@@ -164,6 +171,25 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --hex 'HEX BYTES'  packet bytes as text\n"
         "  --packet <file>    packet bytes from a file (same text format)\n"
         "  --json             machine-readable output\n",
+        out);
+    return;
+  }
+  if (command == "status") {
+    std::fputs(
+        "usage: kestrel status [--json]\n"
+        "\n"
+        "Asks the running daemon for its live state over the control socket\n"
+        "(uptime, flows, counters, capture state, queue counters). No root needed.\n",
+        out);
+    return;
+  }
+  if (command == "dump") {
+    std::fputs(
+        "usage: kestrel dump [--last N] [--json]\n"
+        "\n"
+        "Prints the most recent engine decisions (reason, host, strategy) recorded\n"
+        "by the running daemon. This is the same data as `kestrel explain`, but for\n"
+        "live traffic instead of one supplied packet.\n",
         out);
     return;
   }

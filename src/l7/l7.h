@@ -24,8 +24,14 @@ struct Info {
 
 [[nodiscard]] bool looks_like_tls_handshake(std::span<const std::uint8_t> payload);
 
+struct HttpHost {
+  std::string host;
+  // Offset of the host value from the payload start (usable as a split marker).
+  std::size_t offset{0};
+};
+
 // Extracts the Host header value from an HTTP/1.x request. Returns nullopt when
 // the request line or header block is incomplete/invalid.
-[[nodiscard]] std::optional<std::string> parse_http_host(std::span<const std::uint8_t> payload);
+[[nodiscard]] std::optional<HttpHost> parse_http_host(std::span<const std::uint8_t> payload);
 
 }  // namespace kestrel::l7

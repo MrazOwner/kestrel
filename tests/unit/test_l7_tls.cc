@@ -103,7 +103,9 @@ TEST(l7_parse_http_host) {
                                               request.size());
   const auto host = kestrel::l7::parse_http_host(payload);
   CHECK(host.has_value());
-  CHECK_EQ(host.value_or(std::string()), std::string("Example.COM"));
+  CHECK_EQ(host->host, std::string("Example.COM"));
+  CHECK(host->offset > 0);
+  CHECK_EQ(payload[host->offset], static_cast<std::uint8_t>('E'));
 }
 
 TEST(l7_parse_http_host_requires_complete_headers) {

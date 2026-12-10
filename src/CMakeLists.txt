@@ -53,6 +53,11 @@ add_library(
   engine/engine_explain.cc
   nfqueue/nft_rules.cc
   nfqueue/nft.cc
+  capture/capture_annotate.cc
+  capture/capture_pcapng.cc
+  capture/capture_ring.cc
+  capture/capture_policy.cc
+  capture/capture.cc
   nfqueue/nfq.cc
   nfqueue/nfq_loop.cc
   nfqueue/nfq_verdict.cc
@@ -73,6 +78,9 @@ add_library(
   app/cmd_doctor.cc
   app/cmd_selftest.cc
   app/cmd_explain.cc
+  app/ctl.cc
+  app/cmd_status.cc
+  app/cmd_dump.cc
 )
 
 target_include_directories(

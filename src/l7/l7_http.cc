@@ -21,7 +21,7 @@ std::string_view as_view(std::span<const std::uint8_t> data) {
 
 }  // namespace
 
-std::optional<std::string> parse_http_host(std::span<const std::uint8_t> payload) {
+std::optional<HttpHost> parse_http_host(std::span<const std::uint8_t> payload) {
   const std::string_view text = as_view(payload);
   const std::size_t limit = std::min(text.size(), k_http_header_limit);
   const std::string_view view = text.substr(0, limit);
@@ -47,7 +47,16 @@ std::optional<std::string> parse_http_host(std::span<const std::uint8_t> payload
     if (colon != std::string_view::npos) {
       const std::string_view name = str::trim(line.substr(0, colon));
       if (str::iequals(name, "host")) {
-        return std::string(str::trim(line.substr(colon + 1)));
+        HttpHost host;
+        host.host = std::string(str::trim(line.substr(colon + 1)));
+        // Offset of the trimmed value inside the whole payload.
+        std::size_t value_start = line_start + colon + 1;
+        while (value_start < view.size() &&
+               (view[value_start] == ' ' || view[value_start] == '\t')) {
+          ++value_start;
+        }
+        host.offset = value_start;
+        return host;
       }
     }
     line_start = line_end + 2;

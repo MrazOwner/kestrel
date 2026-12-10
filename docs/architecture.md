@@ -1,9 +1,10 @@
 # Kestrel — архитектура
 
-**Статус:** фазы 0–4 завершены, фаза 5a — движок решений: скелет, pass-through,
-пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake + fake_guard + shield + детектор
-утечки, компилируемый профиль, per-host fallback с backoff, reason codes и
-`kestrel explain`. Инвариант «фейк не принимается сервером» проверяется
+**Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика:
+скелет, pass-through, пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake +
+fake_guard + shield + детектор утечки, компилируемый профиль, per-host fallback,
+reason codes, `kestrel explain`, ctl-сокет (`status`/`dump`), аннотированный
+pcapng и blackbox-кольцо. Инвариант «фейк не принимается сервером» проверяется
 трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
 Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».
@@ -285,7 +286,14 @@ IP/host**: агрессивные повторы провоцируют бан I
   plan_invalid, fallback_exhausted, queue_overflow, shield_hit, ech_no_sni, hold_timeout`.
 - **`kestrel explain (--hex DATA | --packet FILE) [--json]`** — прогоняет один
   IP-пакет через движок без root и печатает решение: reason code, flow, host,
-  стратегию, число emissions, hint. Реализовано в фазе 5a; live/pcap-режимы — позже.
+  стратегию, число emissions, hint.
+- **`kestrel status [--json]` / `kestrel dump [--last N] [--json]`** — живое
+  состояние и последние решения через ctl-сокет (`KESTREL_SOCKET`, затем
+  `$XDG_RUNTIME_DIR/kestrel.sock`); без root.
+- **`run --capture FILE`** — аннотированный pcapng (LINKTYPE_RAW, комментарий на
+  пакет: dir/reason/flow/host/strategy/emissions) + blackbox-кольцо в памяти;
+  SIGUSR2 пишет `<FILE>.blackbox.jsonl`, файл pcapng пишется буферами между
+  батчами nfqueue.
 - **Black box:** кольцо последних ~4096 решений в памяти + crash-safe дамп `last.pcapng`/`last.jsonl`
   при фатальной ошибке/SIGUSR2. `kestrel dump --last 60s [--flow]`.
 - **`kestrel capture --pcapng out [--tuple] --annotate`** — аннотации на пакет: strategy, verdict,

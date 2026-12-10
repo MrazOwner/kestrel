@@ -7,11 +7,17 @@
 #include <csignal>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "app/caps.h"
+#include "app/ctl.h"
 #include "app/sdnotify.h"
 #include "app/signals.h"
+#include "capture/capture.h"
+#include "engine/engine_explain.h"
 #include "engine/engine_pipeline.h"
 #include "engine/engine_plan.h"
 #include "log/log.h"
@@ -72,9 +78,23 @@ void log_queue_stats(const nfq::Nfq& queue, const engine::Pipeline& pipeline,
   }
 }
 
+struct Decider {
+  engine::Pipeline* pipeline{nullptr};
+  capture::Capture* capture{nullptr};
+};
+
 nfq::Verdict decide(void* user, const pkt::PktView& view, std::uint32_t id, bool egress) {
-  auto& pipeline = *static_cast<engine::Pipeline*>(user);
-  switch (pipeline.on_packet(view, id, egress)) {
+  auto& decider = *static_cast<Decider*>(user);
+  const std::uint64_t explanations_before = decider.pipeline->stats().explanations;
+  const engine::Verdict verdict = decider.pipeline->on_packet(view, id, egress);
+  if (decider.capture != nullptr) {
+    std::optional<engine::Explanation> decision;
+    if (decider.pipeline->stats().explanations != explanations_before) {
+      decision = decider.pipeline->last_explanation();
+    }
+    decider.capture->on_packet(view.bytes, egress, decision, time::monotonic_ms() * 1000);
+  }
+  switch (verdict) {
     case engine::Verdict::accept:
       return nfq::Verdict::accept;
     case engine::Verdict::drop:
@@ -83,6 +103,26 @@ nfq::Verdict decide(void* user, const pkt::PktView& view, std::uint32_t id, bool
       return nfq::Verdict::hold;
   }
   return nfq::Verdict::accept;
+}
+
+const std::string& blackbox_path(const capture::Capture& capture) {
+  static std::string path;
+  path = capture.pcap_path() + ".blackbox.jsonl";
+  return path;
+}
+
+void dump_blackbox_if_enabled(const capture::Capture* capture) {
+  if (capture == nullptr) {
+    return;
+  }
+  const std::string& path = blackbox_path(*capture);
+  const auto dumped = capture->dump_blackbox(path);
+  if (!dumped) {
+    log_warn(log::Sub::app, log::Event::daemon_stats, dumped.error().message);
+    return;
+  }
+  log_info(log::Sub::app, log::Event::daemon_stats, "blackbox dumped",
+           {{"path", path}, {"events", str::from_u64(capture->ring_size())}});
 }
 
 std::uint64_t execute_plans(std::vector<engine::PendingPlan> plans, nfq::Nfq& queue,
@@ -181,7 +221,7 @@ void drain_queue(nfq::Nfq& queue) {
 
 }  // namespace
 
-int run_daemon(const cfg::Config& config) {
+int run_daemon(const cfg::Config& config, const DaemonOptions& options) {
   if (!has_required_capabilities()) {
     log_err(log::Sub::cap, log::Event::caps_missing, "CAP_NET_ADMIN and CAP_NET_RAW are required",
             {{"hint", "run as root or grant the capabilities (systemd AmbientCapabilities)"}});
@@ -201,10 +241,28 @@ int run_daemon(const cfg::Config& config) {
     log_warn(log::Sub::nfq, log::Event::nfq_error,
              "raw emitter unavailable, desync is disabled: " + emitter.error().message);
   }
+  std::unique_ptr<capture::Capture> capture;
+  if (!options.capture_path.empty()) {
+    capture::CaptureConfig capture_config;
+    capture_config.pcap_path = options.capture_path;
+    capture_config.ring_capacity = options.capture_ring;
+    capture_config.policy.only_decisions = options.capture_only_decisions;
+    auto opened = capture::Capture::open(capture_config);
+    if (opened.has_value()) {
+      capture = std::move(*opened);
+      log_info(log::Sub::app, log::Event::daemon_stats, "capture enabled",
+               {{"pcap", capture->pcap_path()}, {"ring", str::from_u64(options.capture_ring)}});
+    } else {
+      log_warn(log::Sub::app, log::Event::daemon_stats,
+               "capture disabled: " + opened.error().message);
+    }
+  }
+
   engine::PipelineOptions pipeline_options;
   pipeline_options.desync_enabled = emitter.has_value();
   engine::Pipeline pipeline(config, pipeline_options);
-  auto queue = nfq::Nfq::open(config, k_queue_maxlen, &decide, &pipeline);
+  Decider decider{&pipeline, capture != nullptr ? capture.get() : nullptr};
+  auto queue = nfq::Nfq::open(config, k_queue_maxlen, &decide, &decider);
   if (!queue) {
     log_err(log::Sub::nfq, log::Event::nfq_error, queue.error().message);
     return exit_code(queue.error().code);
@@ -215,6 +273,24 @@ int run_daemon(const cfg::Config& config) {
     log_err(log::Sub::nft, log::Event::nft_install_failed, applied.error().message);
     return exit_code(applied.error().code);
   }
+  const std::string socket_path = ctl_socket_path();
+  auto ctl_fd = ctl_listen(socket_path);
+  if (!ctl_fd) {
+    log_warn(log::Sub::app, log::Event::daemon_ready,
+             "control socket unavailable: " + ctl_fd.error().message,
+             {{"hint", "'kestrel status'/'kestrel dump' will not work"}});
+  } else {
+    log_info(log::Sub::app, log::Event::daemon_ready, "control socket ready",
+             {{"socket", socket_path}});
+  }
+  const std::uint64_t started_ms = time::monotonic_ms();
+  app::CtlContext ctl_context;
+  ctl_context.pipeline = &pipeline;
+  ctl_context.queue = (*queue).get();
+  ctl_context.capture = capture != nullptr ? capture.get() : nullptr;
+  ctl_context.started_ms = started_ms;
+  ctl_context.socket_path = socket_path;
+
   log_info(log::Sub::nft, log::Event::nft_installed, "nftables table installed",
            {{"table", config.table},
             {"queue_out", str::from_u64(config.queues.out)},
@@ -228,13 +304,15 @@ int run_daemon(const cfg::Config& config) {
   int result = 0;
   bool running = true;
   while (running) {
-    pollfd descriptors[2] = {};
+    pollfd descriptors[3] = {};
     descriptors[0].fd = (*queue)->fd();
     descriptors[0].events = POLLIN;
     descriptors[1].fd = signals.fd();
     descriptors[1].events = POLLIN;
+    descriptors[2].fd = ctl_fd.has_value() ? *ctl_fd : -1;
+    descriptors[2].events = POLLIN;
 
-    const int ready = ::poll(descriptors, 2, k_poll_timeout_ms);
+    const int ready = ::poll(descriptors, 3, k_poll_timeout_ms);
     if (ready < 0) {
       if (errno == EINTR) {
         continue;
@@ -252,6 +330,15 @@ int run_daemon(const cfg::Config& config) {
           result = exit_code(handled.error().code);
           break;
         }
+        if (capture != nullptr) {
+          const auto flushed = capture->flush();
+          if (!flushed) {
+            log_warn(log::Sub::app, log::Event::daemon_stats, flushed.error().message);
+          }
+        }
+      }
+      if (pollin(descriptors[2]) && ctl_fd.has_value()) {
+        ctl_serve(*ctl_fd, ctl_context);
       }
       if (pollin(descriptors[1])) {
         int signal = 0;
@@ -271,8 +358,14 @@ int run_daemon(const cfg::Config& config) {
               log_queue_stats(**queue, pipeline, emissions_sent);
               break;
             case SIGUSR2:
-              log_info(log::Sub::app, log::Event::signal_received, "SIGUSR2 received",
-                       {{"action", "ignored in phase 1"}});
+              if (capture != nullptr) {
+                log_info(log::Sub::app, log::Event::signal_received, "SIGUSR2 received",
+                         {{"action", "dump blackbox"}});
+                dump_blackbox_if_enabled(capture.get());
+              } else {
+                log_info(log::Sub::app, log::Event::signal_received, "SIGUSR2 received",
+                         {{"action", "ignored: capture is disabled"}});
+              }
               break;
             default:
               break;
@@ -298,6 +391,18 @@ int run_daemon(const cfg::Config& config) {
              {{"hint", "'kestrel run' removes stale rules on the next start"}});
   } else {
     log_info(log::Sub::nft, log::Event::nft_removed, "nftables table removed");
+  }
+
+  if (capture != nullptr) {
+    const auto flushed = capture->flush();
+    if (!flushed) {
+      log_warn(log::Sub::app, log::Event::daemon_stats, flushed.error().message);
+    }
+    dump_blackbox_if_enabled(capture.get());
+  }
+  if (ctl_fd.has_value()) {
+    ::close(*ctl_fd);
+    ::unlink(socket_path.c_str());
   }
 
   emissions_sent +=

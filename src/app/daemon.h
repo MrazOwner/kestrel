@@ -1,12 +1,21 @@
 #pragma once
 
+#include <cstddef>
+#include <string>
+
 #include "configs/cfg_model.h"
 
 namespace kestrel::app {
 
+struct DaemonOptions {
+  // Empty means capture is off.
+  std::string capture_path;
+  std::size_t capture_ring{256};
+  bool capture_only_decisions{false};
+};
+
 // Foreground daemon: binds both nfqueue queues, installs the nftables table,
-// runs the poll loop and cleans up on SIGTERM. Phase 1 is pass-through; the
-// engine will decide verdicts from phase 3 on.
-[[nodiscard]] int run_daemon(const cfg::Config& config);
+// runs the poll loop (queue, signals, control socket) and cleans up on SIGTERM.
+[[nodiscard]] int run_daemon(const cfg::Config& config, const DaemonOptions& options = {});
 
 }  // namespace kestrel::app

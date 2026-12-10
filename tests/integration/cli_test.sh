@@ -62,6 +62,12 @@ run_case() {
 }
 
 hello_hex="$(sed -n 's/^packet: //p' tests/golden/cases/ipv4_tcp_tls_clienthello.txt | head -1)"
+# Deterministic control-socket path so status/dump never reach a real daemon.
+export KESTREL_SOCKET="$PWD/build/no-daemon.sock"
+
+run_case "status without daemon" 1 "kestrel is not running" -- status
+run_case "dump without daemon" 1 "kestrel is not running" -- dump
+
 run_case "explain tls packet" 0 "reason=strategy_applied" "strategy=default" -- explain --hex "$hello_hex"
 run_case "explain json" 0 '"reason":"strategy_applied"' -- explain --json --hex "$hello_hex"
 run_case "explain without packet" 1 "needs a packet" -- explain

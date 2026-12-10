@@ -8,7 +8,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
 
 **Статус:** фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
-(профиль, fallback по host, reason codes, `kestrel explain`). Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+(профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика
+(ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox). Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
 реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
@@ -55,6 +56,10 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 - **Главный netns-стенд `fake-not-delivered`**: три namespace (client — router — server),
   захват на обеих сторонах. Фейк с TTL=1 виден до роутера и не виден серверу;
   split-сегменты доходят, сервер получает ClientHello целиком.
+- Диагностика: `run --capture FILE` пишет аннотированный pcapng (комментарий на
+  каждый пакет: решение/хост/стратегия/emissions) и держит blackbox-кольцо;
+  SIGUSR2 выгружает `<FILE>.blackbox.jsonl`. `kestrel status`/`dump` — через
+  unix-сокет, без root.
 - Движок решений: компилируемый профиль стратегий (`engine_strategy`), per-host
   fallback с backoff после видимого провала (RST/ICMP/утечка фейка), reason codes
   (`reason.h`) и `kestrel explain` для одного пакета без root.
@@ -134,6 +139,8 @@ fooling `datanoack`/`ts`/`badack`, опции fake (`repeats`, `delay`, `source=
 `stateless`, `ech`); фаза 6 — `ipid`, `hopbyhop`, `hopbyhop2`; фаза 7 — `tamper`,
 `quic-block`.
 | `kestrel explain (--hex | --packet) [--json]` | прогнать один пакет и объяснить решение |
+| `kestrel status [--json]` | живое состояние демона через ctl-сокет |
+| `kestrel dump [--last N] [--json]` | последние решения живого демона |
 | `kestrel version` | версия, git-хеш, тип сборки, `schema_version` |
 | `kestrel help [command]` | помощь |
 

@@ -165,7 +165,8 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     if (proto == l7::Proto::http) {
       flow.stage = FlowStage::collecting;
       if (const auto host = l7::parse_http_host(payload); host.has_value()) {
-        flow.host = *host;
+        flow.host = host->host;
+        flow.sni_offset = host->offset;
         flow.tls = false;
         decide(flow, tcp->dst_port);
       } else {

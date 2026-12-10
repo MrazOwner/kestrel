@@ -24,7 +24,7 @@ void log_hash(const cfg::CompiledConfig& compiled) {
 
 }  // namespace
 
-int run(const cfg::Config& config, bool dry_run) {
+int run(const cfg::Config& config, bool dry_run, const RunOptions& options) {
   const auto compiled = cfg::compile(config);
   if (!compiled) {
     log_err(log::Sub::cfg, log::Event::cfg_compile_failed, compiled.error().message);
@@ -32,7 +32,11 @@ int run(const cfg::Config& config, bool dry_run) {
   }
 
   if (!dry_run) {
-    return run_daemon(compiled->cfg);
+    DaemonOptions daemon_options;
+    daemon_options.capture_path = options.capture_path;
+    daemon_options.capture_ring = options.capture_ring;
+    daemon_options.capture_only_decisions = options.capture_only_decisions;
+    return run_daemon(compiled->cfg, daemon_options);
   }
 
   const std::string config_text = cfg::dump_text(compiled->cfg);

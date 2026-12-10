@@ -23,6 +23,7 @@ add_executable(
   unit/test_engine_fallback.cc
   unit/test_engine_watch.cc
   unit/test_engine_explain.cc
+  unit/test_capture.cc
 )
 
 target_link_libraries(kestrel_unit PRIVATE kestrel_core)
@@ -96,6 +97,18 @@ add_test(
 )
 set_tests_properties(
   netns_fake_not_delivered
+  PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    SKIP_RETURN_CODE 77
+    TIMEOUT 180
+)
+
+add_test(
+  NAME netns_ctl
+  COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/netns/ctl.sh $<TARGET_FILE:kestrel>
+)
+set_tests_properties(
+  netns_ctl
   PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     SKIP_RETURN_CODE 77
