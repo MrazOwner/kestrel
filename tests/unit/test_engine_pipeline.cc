@@ -591,3 +591,24 @@ TEST(pipeline_rewrites_mss_on_syn) {
   CHECK(tcp->has_mss);
   CHECK_EQ(tcp->mss, 1300);
 }
+
+TEST(pipeline_skips_oversized_fake_and_keeps_the_split) {
+  // Real ClientHellos are ~2 KB: a real-ch fake of that size cannot be sent as
+  // one raw packet, so it must be skipped while the split plan still applies.
+  const auto hello = kestrel::testutil::build_client_hello("big.example", 1900);
+  CHECK(hello.size() > 1200);
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  for (kestrel::cfg::Step& step : config.strategies[0].steps) {
+    if (step.kind == kestrel::cfg::StepKind::fake) {
+      step.source = "real-ch";
+    }
+  }
+  FlowHarness harness(std::move(config));
+  CHECK(harness.feed(hello, 900) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(harness.pipeline.stats().fakes_armed, 0u);
+  // Split chunks only: 63-byte head + the rest chunked at 1400.
+  CHECK(plans[0].emissions.size() >= 2u);
+  CHECK(plans[0].reason.find("split@") != std::string::npos);
+}

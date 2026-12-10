@@ -458,7 +458,10 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
                      {"ttl", str::from_u64(fake->ttl)},
                      {"payload_len", str::from_u64(fake->payload_len)}});
         } else {
-          record(Reason::error, &flow.key, &flow, "fake not built: " + fake.error().message);
+          log_warn(log::Sub::eng, log::Event::packet_trace,
+                   "fake skipped, split plan continues: " + fake.error().message,
+                   {{"host", flow.host}});
+          record(Reason::error, &flow.key, &flow, "fake skipped: " + fake.error().message);
         }
       }
       if (fake_step != nullptr && strategy->dpi != "stateless" && plan.emissions.size() > 1) {

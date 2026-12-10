@@ -25,6 +25,12 @@ namespace kestrel::desync {
 
 namespace {
 
+// A raw IP packet larger than the path MTU cannot be sent with IP_HDRINCL+DF:
+// the kernel returns EMSGSIZE, our transactional executor then abandons the
+// whole plan (split included), and no desync happens at all. Real ClientHellos
+// are often ~2 KB, so a fake must stay below a safe MSS.
+constexpr std::size_t k_max_fake_payload = 1200;
+
 void append_layer(std::string& layers, std::string_view layer) {
   if (!layers.empty()) {
     layers.push_back('+');
@@ -134,13 +140,18 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     }
   } else if (!params.pattern.empty()) {
     payload = params.pattern;
-    if (payload.size() > 1400) {
-      payload.resize(1400);
+    if (payload.size() > k_max_fake_payload) {
+      payload.resize(k_max_fake_payload);
     }
     append_layer(layers, "pattern");
   } else {
     const std::string fake_sni = sni.empty() ? std::string("www.example.com") : std::string(sni);
     payload = tls_client_hello(fake_sni);
+  }
+  if (payload.size() > k_max_fake_payload) {
+    return fail(Err::runtime, "fake payload is " + str::from_u64(payload.size()) + " bytes (> " +
+                                  str::from_u64(k_max_fake_payload) +
+                                  "); a raw packet this large cannot be sent, fake skipped");
   }
   spec.payload = payload;
 
