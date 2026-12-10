@@ -19,8 +19,19 @@ Result<ApprovedFake> make_fake(const pkt::PktView& original, const FakeParams& p
   // TTL alone is not treated as a guarantee: force a broken checksum unless a
   // strong server-drop layer was requested.
   if (!params.badsum && !params.badseq && !params.md5sig) {
-    const std::size_t ip_header = original.version == pkt::IpVersion::v4 ? 20u : 40u;
-    corrupt_tcp_checksum(fake->bytes, ip_header);
+    std::size_t tcp_offset = original.version == pkt::IpVersion::v4 ? 20u : 40u;
+    if (original.version == pkt::IpVersion::v6) {
+      // Skip IPv6 extension headers to reach the TCP header.
+      for (int step = 0; step < 8 && tcp_offset + 2 <= fake->bytes.size(); ++step) {
+        const std::uint8_t next = fake->bytes[tcp_offset];
+        if (next == 6) {
+          break;
+        }
+        const std::uint8_t header_len = fake->bytes[tcp_offset + 1];
+        tcp_offset += (static_cast<std::size_t>(header_len) + 1) * 8;
+      }
+    }
+    corrupt_tcp_checksum(fake->bytes, tcp_offset);
     fake->layers.append("+auto-badsum");
   }
   return fake;

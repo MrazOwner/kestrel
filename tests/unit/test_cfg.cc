@@ -119,6 +119,21 @@ TEST(cfg_schema_json_mentions_fields) {
   CHECK(schema.find("\"split|fake|disorder|ttl|drop|accept|ipfrag\"") != std::string::npos);
 }
 
+TEST(cfg_accepts_new_fake_layers) {
+  auto config = default_config();
+  kestrel::cfg::Step fake;
+  fake.kind = kestrel::cfg::StepKind::fake;
+  fake.fake_ttl = 0;
+  fake.fool = {kestrel::cfg::Fooling::ipid, kestrel::cfg::Fooling::hopbyhop,
+               kestrel::cfg::Fooling::hopbyhop2};
+  config.strategies[0].steps = {fake};
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  const std::string dumped = kestrel::cfg::dump_text(compiled->cfg);
+  CHECK(dumped.find("ipid") != std::string::npos);
+  CHECK(dumped.find("hopbyhop2") != std::string::npos);
+}
+
 TEST(cfg_accepts_ipfrag_step_and_requires_position) {
   auto config = default_config();
   kestrel::cfg::Step ipfrag;

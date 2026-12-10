@@ -110,3 +110,23 @@ TEST(checksum_transport_matches_stored_tcp_checksum) {
   }
   CHECK_EQ(tcp->checksum, static_cast<std::uint16_t>(~sum & 0xFFFFu));
 }
+
+TEST(checksum_validates_tcp_checksums_for_the_response_filter) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 443;
+  spec.seq = 100;
+  spec.ack = 200;
+  spec.flags = 0x18;
+  const std::vector<std::uint8_t> payload = {1, 2, 3, 4};
+  spec.payload = payload;
+  auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  CHECK(kestrel::checksum::tcp_checksum_valid(*packet));
+
+  (*packet)[36] = static_cast<std::uint8_t>((*packet)[36] ^ 0xFFu);  // TCP checksum byte
+  CHECK(!kestrel::checksum::tcp_checksum_valid(*packet));
+}

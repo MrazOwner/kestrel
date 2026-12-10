@@ -11,6 +11,9 @@ struct FakeParams {
   bool badsum{false};
   bool badseq{false};
   bool md5sig{false};
+  bool ipid{false};
+  bool hopbyhop{false};
+  bool hopbyhop2{false};
 };
 
 }  // namespace kestrel::desync

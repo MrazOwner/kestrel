@@ -9,6 +9,7 @@
 
 #include "desync/desync_blob.h"
 #include "desync/desync_checksum.h"
+#include "desync/desync_ipopt.h"
 #include "desync/desync_md5.h"
 #include "desync/desync_seq.h"
 #include "desync/desync_ttl.h"
@@ -58,14 +59,17 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
 
   spec.ttl = resolve_fake_ttl(params.ttl, default_ttl);
   spec.ip_id = rand::u16();
+  std::string layers = "ttl";
+  if (params.ipid && original.version == pkt::IpVersion::v4) {
+    spec.ip_id = ip_id_for_sequence(tcp->seq);
+    append_layer(layers, "ipid");
+  }
   spec.sport = tcp->src_port;
   spec.dport = tcp->dst_port;
   spec.seq = tcp->seq;
   spec.ack = tcp->ack;
   spec.flags = 0x18;  // PSH|ACK: looks like application data
   spec.window = tcp->window;
-
-  std::string layers = "ttl";
 
   if (params.badseq) {
     spec.seq = apply_badseq(tcp->seq);
@@ -93,6 +97,12 @@ Result<ApprovedFake> build_fake(const pkt::PktView& original, const FakeParams& 
     const std::size_t ip_header = original.version == pkt::IpVersion::v4 ? 20u : 40u;
     corrupt_tcp_checksum(*packet, ip_header);
     append_layer(layers, "badsum");
+  }
+
+  const unsigned extension_count = params.hopbyhop2 ? 2u : (params.hopbyhop ? 1u : 0u);
+  if (extension_count > 0 && original.version == pkt::IpVersion::v6 &&
+      add_ipv6_extension_headers(*packet, extension_count)) {
+    append_layer(layers, extension_count == 2 ? "hopbyhop2" : "hopbyhop");
   }
 
   ApprovedFake approved;

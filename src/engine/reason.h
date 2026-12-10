@@ -26,6 +26,8 @@ enum class Reason : std::uint8_t {
   fallback_switch,
   limit_reached,
   error,
+  injected_rst,
+  injected_redirect,
 };
 
 [[nodiscard]] std::string_view to_string(Reason reason);

@@ -9,7 +9,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 
 **Статус:** фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
 (профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика
-(ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox). Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
+(ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox); фаза 6a — IPv6-фрагментация,
+слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
 реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
@@ -51,8 +52,8 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
   на время ожидания; **детектор утечки** по ACK, покрывающему fake-seq.
 - nftables: raw-output цепочка с `notrack` для своих пакетов — коннетрак не
   загрязняется фейками с тем же 5-tuple.
-- `split_ip`: IPv4-фрагментация (`ipfrag`) как шаг стратегии (`StepKind::ipfrag`),
-  IPv6-фрагментация — фаза 6.
+- `split_ip`: IPv4 **и IPv6** фрагментация (`ipfrag`) как шаг стратегии
+  (`StepKind::ipfrag`, IPv6 — Fragment header, 8-байтовая граница).
 - **Главный netns-стенд `fake-not-delivered`**: три namespace (client — router — server),
   захват на обеих сторонах. Фейк с TTL=1 виден до роутера и не виден серверу;
   split-сегменты доходят, сервер получает ClientHello целиком.
@@ -133,11 +134,10 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 | слой | `badseq` | out-of-window sequence |
 | слой | `md5sig` | TCP MD5 option (kind 19) |
 
-**Запланировано:** фаза 5 — `ttl`, `seqovl`, `oob`, `tlsrec`, `wssize`, `mss`, `dup`,
+**Запланировано:** фаза 6 — `ttl`, `seqovl`, `oob`, `tlsrec`, `wssize`, `mss`, `dup`,
 fooling `datanoack`/`ts`/`badack`, опции fake (`repeats`, `delay`, `source=real-ch`,
 `dupsid`, `padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
-`stateless`, `ech`); фаза 6 — `ipid`, `hopbyhop`, `hopbyhop2`; фаза 7 — `tamper`,
-`quic-block`.
+`stateless`, `ech`); фаза 7 — `tamper`, `quic-block`.
 | `kestrel explain (--hex | --packet) [--json]` | прогнать один пакет и объяснить решение |
 | `kestrel status [--json]` | живое состояние демона через ctl-сокет |
 | `kestrel dump [--last N] [--json]` | последние решения живого демона |

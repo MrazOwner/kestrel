@@ -31,6 +31,8 @@ std::string format_text(const Stats& stats) {
   add("fake_leaks", stats.fake_leaks);
   add("shield_drops", stats.shield_drops);
   add("fallback_switches", stats.fallback_switches);
+  add("filtered_rst", stats.filtered_rst);
+  add("filtered_redirect", stats.filtered_redirect);
   add("explanations", stats.explanations);
   return out;
 }

@@ -11,6 +11,7 @@
 #include "packets/pkt_build.h"
 #include "packets/pkt_tcp.h"
 #include "test_framework.h"
+#include "util/bytes.h"
 #include "util/checksum.h"
 
 namespace {
@@ -204,4 +205,53 @@ TEST(desync_blob_is_a_valid_client_hello) {
   CHECK(hello.status == kestrel::l7::HelloStatus::ok);
   CHECK_EQ(hello.sni, std::string("blob.example"));
   CHECK_EQ(hello.total_length, blob.size());
+}
+
+TEST(fake_guard_ipid_mimics_the_client_sequence) {
+  const std::vector<std::uint8_t> original = make_original();
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  const auto tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
+  CHECK(tcp.has_value());
+
+  kestrel::desync::FakeParams params;
+  params.ipid = true;
+  const auto fake = kestrel::desync::make_fake(*view, params, "ipid.example", 8);
+  CHECK(fake.has_value());
+  const auto fake_view = kestrel::pkt::parse(fake->bytes);
+  CHECK(fake_view.has_value());
+  CHECK_EQ(fake_view->ip_id, static_cast<std::uint16_t>(tcp->seq & 0xFFFFu));
+  CHECK(fake->layers.find("ipid") != std::string::npos);
+  CHECK(fake->layers.find("auto-badsum") != std::string::npos);
+}
+
+TEST(fake_guard_adds_ipv6_hop_by_hop_header) {
+  const std::vector<std::uint8_t> original = make_original(true);
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  kestrel::desync::FakeParams params;
+  params.hopbyhop = true;
+  const auto fake = kestrel::desync::make_fake(*view, params, "hbh.example", 8);
+  CHECK(fake.has_value());
+  CHECK(fake->layers.find("hopbyhop") != std::string::npos);
+  CHECK_EQ(fake->bytes[6], static_cast<std::uint8_t>(0));   // hop-by-hop extension
+  CHECK_EQ(fake->bytes[40], static_cast<std::uint8_t>(6));  // next: TCP
+  CHECK_EQ(kestrel::bytes::load_be16(fake->bytes.data() + 4),
+           static_cast<std::uint16_t>(fake->bytes.size() - 40));
+}
+
+TEST(fake_guard_adds_two_ipv6_extension_headers) {
+  const std::vector<std::uint8_t> original = make_original(true);
+  const auto view = kestrel::pkt::parse(original);
+  CHECK(view.has_value());
+  kestrel::desync::FakeParams params;
+  params.hopbyhop2 = true;
+  const auto fake = kestrel::desync::make_fake(*view, params, "hbh2.example", 8);
+  CHECK(fake.has_value());
+  CHECK(fake->layers.find("hopbyhop2") != std::string::npos);
+  CHECK_EQ(fake->bytes[6], static_cast<std::uint8_t>(0));    // hop-by-hop first
+  CHECK_EQ(fake->bytes[40], static_cast<std::uint8_t>(60));  // destination options
+  CHECK_EQ(fake->bytes[48], static_cast<std::uint8_t>(6));   // next: TCP
+  CHECK_EQ(kestrel::bytes::load_be16(fake->bytes.data() + 4),
+           static_cast<std::uint16_t>(fake->bytes.size() - 40));
 }

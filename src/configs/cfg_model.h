@@ -18,7 +18,15 @@ inline constexpr std::uint32_t k_schema_version = 1;
 // Fields are append-only. Renaming a field is a breaking change.
 enum class L7 : std::uint8_t { any = 0, tls = 1, http = 2 };
 
-enum class Fooling : std::uint8_t { ttl = 0, badsum = 1, badseq = 2, md5sig = 3 };
+enum class Fooling : std::uint8_t {
+  ttl = 0,
+  badsum = 1,
+  badseq = 2,
+  md5sig = 3,
+  ipid = 4,
+  hopbyhop = 5,
+  hopbyhop2 = 6,
+};
 
 enum class StepKind : std::uint8_t {
   split = 0,

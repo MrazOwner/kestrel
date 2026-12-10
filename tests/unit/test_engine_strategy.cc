@@ -70,3 +70,20 @@ TEST(profile_rejects_empty_config) {
   const auto profile = kestrel::engine::Profile::compile(config);
   CHECK(!profile.has_value());
 }
+
+TEST(profile_skips_host_restricted_strategies_without_a_host) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies[0].hosts = {"only.example"};
+  kestrel::cfg::Strategy hostless = config.strategies[0];
+  hostless.name = "hostless";
+  hostless.hosts.clear();
+  config.strategies.push_back(hostless);
+
+  const auto profile = kestrel::engine::Profile::compile(config);
+  CHECK(profile.has_value());
+
+  // ECH / no SNI: the empty host must not silently match a restricted strategy.
+  const auto candidates = profile->candidates(input(443, kestrel::l7::Proto::tls, ""));
+  CHECK_EQ(candidates.size(), 1u);
+  CHECK_EQ(candidates[0], 1u);
+}

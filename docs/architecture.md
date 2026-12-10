@@ -1,10 +1,12 @@
 # Kestrel — архитектура
 
-**Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика:
+**Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика,
+фаза 6a — IPv6-специфика и ответный фильтр:
 скелет, pass-through, пакеты, L7 (+HOLD/replay), split через DROP+RAW, fake +
 fake_guard + shield + детектор утечки, компилируемый профиль, per-host fallback,
 reason codes, `kestrel explain`, ctl-сокет (`status`/`dump`), аннотированный
-pcapng и blackbox-кольцо. Инвариант «фейк не принимается сервером» проверяется
+pcapng и blackbox-кольцо, IPv4+IPv6-фрагментация, слои `ipid`/`hopbyhop`,
+фильтр инжектированных RST/ICMP redirect, ECH/no-SNI fallback. Инвариант «фейк не принимается сервером» проверяется
 трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
 Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».
@@ -399,7 +401,7 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 | 3 | l7 TLS + reasm + flow-трекер + HOLD/replay | CH из 3 сегментов собирается и десинкается |
 | 4 | split + fake + guard + shield + leak-детектор + autottl | `fake-not-delivered` зелёный |
 | 5 | engine: match/strategy/fallback/backoff, seq-range ретрансмиты; capture/blackbox/dump/explain | реальный сайт открывается по профилю |
-| 6 | ответный фильтр (RST/редирект), ECH/no-SNI fallback, `probe` | объяснимо, что не так и почему |
+| 6 | IPv6-фрагментация, `ipid`/`hopbyhop`, ответный фильтр (RST/редирект), ECH/no-SNI fallback, `probe`, остальные техники (seqovl/oob/tlsrec/wssize/mss/dup) | объяснимо, что не так и почему |
 | 7 | QUIC (крипто, fake Initial, `quic_block`), IPv6-специфика | QUIC-стратегии в профиле |
 | 8 | автоподбор, autohostlist, полировка systemd/доков | работает без ручного тюнинга |
 

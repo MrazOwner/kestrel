@@ -321,3 +321,60 @@ TEST(pipeline_reports_success_signal_on_server_data) {
   CHECK(harness.pipeline.on_packet(*view, 211, /*egress=*/false) ==
         kestrel::engine::Verdict::accept);
 }
+
+namespace {
+
+std::optional<kestrel::engine::Verdict> feed_corrupted_rst(FlowHarness& harness, std::uint32_t id) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 2};
+  spec.dst = {10, 0, 0, 1};
+  spec.sport = 443;
+  spec.dport = harness.sport;
+  spec.seq = 9000;
+  spec.ack = 0;
+  spec.flags = 0x04;  // RST
+  auto packet = kestrel::pkt::build_tcp(spec);
+  if (!packet.has_value()) {
+    return std::nullopt;
+  }
+  (*packet)[36] = static_cast<std::uint8_t>((*packet)[36] ^ 0xFFu);  // break TCP checksum
+  const auto view = kestrel::pkt::parse(*packet);
+  if (!view.has_value()) {
+    return std::nullopt;
+  }
+  return harness.pipeline.on_packet(*view, id, /*egress=*/false);
+}
+
+}  // namespace
+
+TEST(pipeline_drops_injected_rst_with_bad_checksum) {
+  FlowHarness harness;
+  const std::vector<std::uint8_t> request = [] {
+    const std::string text = "GET / HTTP/1.1\r\nHost: filter.example\r\n\r\n";
+    return std::vector<std::uint8_t>(text.begin(), text.end());
+  }();
+  CHECK(harness.feed(request, 300) == kestrel::engine::Verdict::accept);
+
+  // A valid RST is accepted (and reported as a failure signal), but an RST with
+  // a broken checksum never came from a real TCP stack: drop it.
+  const auto corrupted = feed_corrupted_rst(harness, 301);
+  CHECK(corrupted.has_value());
+  if (corrupted.has_value()) {
+    CHECK(*corrupted == kestrel::engine::Verdict::drop);
+  }
+  CHECK_EQ(harness.pipeline.stats().filtered_rst, 1u);
+}
+
+TEST(pipeline_drops_icmp_redirect) {
+  FlowHarness harness;
+  // IPv4 + ICMP redirect (type 5): 20-byte IP header + 8 ICMP bytes.
+  std::vector<std::uint8_t> bytes = {
+      0x45, 0x00, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x40, 0x01, 0x00, 0x00, 0x0A, 0x00,
+      0x00, 0x01, 0x0A, 0x00, 0x00, 0x02, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  };
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+  CHECK(harness.pipeline.on_packet(*view, 302, /*egress=*/false) == kestrel::engine::Verdict::drop);
+  CHECK_EQ(harness.pipeline.stats().filtered_redirect, 1u);
+}

@@ -31,6 +31,11 @@ bool host_matches_all(const CompiledStrategy& strategy, std::string_view host) {
   if (strategy.hosts.empty()) {
     return true;
   }
+  // ECH (or a ClientHello without SNI) gives an empty host: host-restricted
+  // strategies cannot match, so fall back to host-less ones instead of failing.
+  if (host.empty()) {
+    return false;
+  }
   for (const std::string& pattern : strategy.hosts) {
     if (host_matches(pattern, host)) {
       return true;

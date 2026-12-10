@@ -23,6 +23,8 @@ struct Stats {
   std::uint64_t fake_leaks{0};
   std::uint64_t shield_drops{0};
   std::uint64_t fallback_switches{0};
+  std::uint64_t filtered_rst{0};
+  std::uint64_t filtered_redirect{0};
   std::uint64_t explanations{0};
 };
 

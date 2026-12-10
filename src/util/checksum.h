@@ -23,6 +23,11 @@ namespace kestrel::checksum {
                                          std::span<const std::uint8_t> dst4, std::uint8_t protocol,
                                          std::span<const std::uint8_t> segment);
 
+// Verifies the TCP checksum of a full IPv4/IPv6 packet as it appears on the
+// wire (the checksum field is included). Used by the response filter to spot
+// injected RSTs that never went through a real TCP stack.
+[[nodiscard]] bool tcp_checksum_valid(std::span<const std::uint8_t> packet);
+
 // L4 checksum over the IPv6 pseudo-header (40 bytes) plus `segment`.
 [[nodiscard]] std::uint16_t transport_v6(std::span<const std::uint8_t> src16,
                                          std::span<const std::uint8_t> dst16,

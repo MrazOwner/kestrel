@@ -62,6 +62,8 @@ src/desync/desync_checksum.cc|done||
 src/desync/desync_checksum.h|done||
 src/desync/desync_fake.cc|done||
 src/desync/desync_fake.h|done||
+src/desync/desync_ipopt.cc|done||
+src/desync/desync_ipopt.h|done||
 src/desync/desync_md5.cc|done||
 src/desync/desync_md5.h|done||
 src/desync/desync_params.h|done||
@@ -173,8 +175,6 @@ src/desync/desync_window.cc|planned|5|
 src/desync/desync_window.h|planned|5|
 src/desync/desync_dup.cc|planned|5|
 src/desync/desync_dup.h|planned|5|
-src/desync/desync_ipopt.cc|planned|6|IPv6 extension tricks
-src/desync/desync_ipopt.h|planned|6|
 src/desync/desync_fooling.cc|planned|5|DPI class -> fooling set
 src/desync/desync_fooling.h|planned|5|
 src/l7/l7_tls_build.cc|planned|5|fake from a real ClientHello

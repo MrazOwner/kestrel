@@ -4,6 +4,31 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.9.0] - 2026-12-10
+
+### Добавлено (фаза 6a: IPv6 и ответный фильтр)
+
+- `ipfrag` теперь работает и для IPv6: Fragment header (next header 44), 8-байтовая
+  граница, общий identification, корректные M/offset; disorder-порядок.
+- Слои fake: `ipid` (IPv4 ID повторяет seq клиента), `hopbyhop` (IPv6 hop-by-hop
+  перед TCP), `hopbyhop2` (hop-by-hop + destination options) в `desync_ipopt`.
+  Guard по-прежнему требует сильный server-drop слой (auto-badsum) и теперь
+  корректно находит TCP-заголовок за extension-заголовками.
+- Ответный фильтр: инжектированные RST (битая чексумма или payload) и ICMP
+  redirect (v4 type 5 / v6 nd-redirect) дропаются на ingress; счётчики
+  `filtered_rst`/`filtered_redirect`, reason codes `injected_rst`/`injected_redirect`.
+  `util/checksum::tcp_checksum_valid` для v4/v6 без аллокаций.
+- ECH/no-SNI fallback: стратегии с `hosts` больше не матчатся при пустом хосте —
+  профиль выбирает host-less стратегию вместо отказа обхода.
+- nftables: ingress-правила для ICMP/ICMPv6 redirect.
+- Тестов 152 (+8), netns 7 наборов.
+
+### Изменено
+
+- `docs/flags.txt`: `ipfrag` помечен как IPv4+IPv6 (фаза 6), `ipid`/`hopbyhop`/
+  `hopbyhop2` переведены в `done`; фазы оставшихся техник приведены к 6
+  (раньше стояли 5, хотя они не реализованы).
+
 ## [0.8.0] - 2026-12-10
 
 ### Добавлено (фаза 5b: диагностика)

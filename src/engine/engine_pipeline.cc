@@ -14,6 +14,7 @@
 #include "log/log.h"
 #include "packets/pkt_flow.h"
 #include "packets/pkt_tcp.h"
+#include "util/checksum.h"
 #include "util/str.h"
 #include "util/time.h"
 
@@ -25,6 +26,22 @@ constexpr std::uint64_t k_expire_interval_ms = 10;
 // Do not keep huge GSO aggregates around: for those the split plan is skipped
 // (rare: the first data packet is normally a single MSS-sized segment).
 constexpr std::size_t k_max_plan_packet = std::size_t{16} * 1024;
+
+// ICMP redirect (v4 type 5, v6 type 137) is never legitimate for our flows.
+bool is_icmp_redirect(const pkt::PktView& view) {
+  const std::span<const std::uint8_t> bytes = view.bytes;
+  if (view.version == pkt::IpVersion::v4) {
+    if (bytes.size() < 21 || bytes[9] != 1) {
+      return false;
+    }
+    const std::size_t header_len = static_cast<std::size_t>(bytes[0] & 0x0Fu) * 4u;
+    return header_len < bytes.size() && bytes[header_len] == 5;
+  }
+  if (bytes.size() < 41 || bytes[6] != 58) {
+    return false;
+  }
+  return bytes[40] == 137;
+}
 
 }  // namespace
 
@@ -95,6 +112,21 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
              "inbound ACK covers the fake sequence");
       return Verdict::accept;
     }
+    if (view.l4 == pkt::L4Proto::tcp) {
+      const auto tcp = pkt::tcp_parse(view.l4_bytes(), view.l3_len - view.l4_offset);
+      if (tcp && pkt::has_flag(tcp->flags, pkt::TcpFlag::rst) &&
+          (!checksum::tcp_checksum_valid(view.bytes) || tcp->payload_len > 0)) {
+        ++stats_.filtered_rst;
+        record(Reason::injected_rst, flow != nullptr ? &flow->key : nullptr, flow,
+               "inbound RST with an invalid checksum or payload");
+        return Verdict::drop;
+      }
+    } else if (is_icmp_redirect(view)) {
+      ++stats_.filtered_redirect;
+      record(Reason::injected_redirect, nullptr, nullptr, "ICMP redirect dropped");
+      return Verdict::drop;
+    }
+
     if (flow != nullptr) {
       const InboundSignal signal = Watch::classify(view);
       if (signal == InboundSignal::reset) {

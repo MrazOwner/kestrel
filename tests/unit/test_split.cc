@@ -10,6 +10,7 @@
 #include "packets/pkt_tcp.h"
 #include "split/split.h"
 #include "test_framework.h"
+#include "util/bytes.h"
 #include "util/checksum.h"
 
 namespace {
@@ -286,7 +287,50 @@ TEST(split_ip_fragments_disorder_reverses_order) {
   CHECK(forward->emissions[1].bytes == disorder->emissions[0].bytes);
 }
 
-TEST(split_ip_fragments_rejects_ipv6) {
+TEST(split_ip_fragments_covers_ipv6_payload) {
+  auto spec = tcp_spec(64);
+  spec.version = kestrel::pkt::IpVersion::v6;
+  spec.src = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+  spec.dst = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
+  const std::vector<std::uint8_t> payload = pattern(64);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  CHECK(view->version == kestrel::pkt::IpVersion::v6);
+
+  const auto plan = kestrel::split::plan_ip_fragments(*view, 32, kestrel::split::Order::forward);
+  CHECK(plan.has_value());
+  CHECK_EQ(plan->emissions.size(), 2u);
+
+  const auto& first = plan->emissions[0].bytes;
+  const auto& second = plan->emissions[1].bytes;
+  // Fixed IPv6 header, then a Fragment header.
+  CHECK_EQ(static_cast<unsigned>(first[0] >> 4u), 6u);
+  CHECK_EQ(first[6], 44);  // next header: fragment
+  CHECK_EQ(second[6], 44);
+  CHECK_EQ(first[40], 6);  // fragment next header: TCP
+  CHECK_EQ(kestrel::bytes::load_be16(first.data() + 4), static_cast<std::uint16_t>(8 + 32));
+  const std::uint16_t first_flags = kestrel::bytes::load_be16(first.data() + 42);
+  const std::uint16_t second_flags = kestrel::bytes::load_be16(second.data() + 42);
+  CHECK_EQ(static_cast<unsigned>(first_flags & 0x0001u), 1u);   // more fragments
+  CHECK_EQ(static_cast<unsigned>(second_flags & 0x0001u), 0u);  // last fragment
+  CHECK_EQ(static_cast<unsigned>(second_flags >> 3u), 4u);      // offset in 8-byte units
+  // Both fragments share the identification.
+  CHECK(kestrel::bytes::load_be32(first.data() + 44) ==
+        kestrel::bytes::load_be32(second.data() + 44));
+
+  // Concatenating the fragmentable parts restores the original IPv6 payload.
+  std::vector<std::uint8_t> reassembled(plan->emissions[0].bytes.begin() + 48,
+                                        plan->emissions[0].bytes.end());
+  reassembled.insert(reassembled.end(), plan->emissions[1].bytes.begin() + 48,
+                     plan->emissions[1].bytes.end());
+  const std::vector<std::uint8_t> original_payload(packet->begin() + 40, packet->end());
+  CHECK(reassembled == original_payload);
+}
+
+TEST(split_ip_fragments_disorder_reverses_ipv6_order) {
   auto spec = tcp_spec(40);
   spec.version = kestrel::pkt::IpVersion::v6;
   spec.src = {0x20, 0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
@@ -297,5 +341,11 @@ TEST(split_ip_fragments_rejects_ipv6) {
   CHECK(packet.has_value());
   const auto view = kestrel::pkt::parse(*packet);
   CHECK(view.has_value());
-  CHECK(!kestrel::split::plan_ip_fragments(*view, 16, kestrel::split::Order::forward).has_value());
+  const auto forward = kestrel::split::plan_ip_fragments(*view, 16, kestrel::split::Order::forward);
+  const auto disorder =
+      kestrel::split::plan_ip_fragments(*view, 16, kestrel::split::Order::disorder);
+  CHECK(forward.has_value());
+  CHECK(disorder.has_value());
+  CHECK(forward->emissions[0].bytes == disorder->emissions[1].bytes);
+  CHECK(forward->emissions[1].bytes == disorder->emissions[0].bytes);
 }
