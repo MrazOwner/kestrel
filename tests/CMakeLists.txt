@@ -22,6 +22,7 @@ add_executable(
   unit/test_split.cc
   unit/test_fake_guard.cc
   unit/test_engine_shield.cc
+  unit/test_quic.cc
   unit/test_engine_steps.cc
   unit/test_engine_strategy.cc
   unit/test_engine_fallback.cc

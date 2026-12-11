@@ -143,6 +143,9 @@ Result<bool> validate(const Config& config) {
       if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
       }
+      if (!needs_position && !step.at.empty() && step.kind != StepKind::quic_desync) {
+        return fail(Err::config, where + ".at: not used by '" + kind + "'");
+      }
       if (step.kind == StepKind::seqovl && (step.overlap == 0 || step.overlap > 1024)) {
         return fail(Err::config, where + ".overlap: expected 1..1024 for 'seqovl', got " +
                                      str::from_u64(step.overlap));
@@ -188,8 +191,8 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, where + ".dupsid: requires source=real-ch");
       }
       if (!step.pattern.empty() && step.kind != StepKind::seqovl && step.kind != StepKind::fake &&
-          step.kind != StepKind::oob) {
-        return fail(Err::config, where + ".pattern: only used by seqovl/fake/oob");
+          step.kind != StepKind::oob && step.kind != StepKind::quic_desync) {
+        return fail(Err::config, where + ".pattern: only used by seqovl/fake/oob/quic-desync");
       }
       if (!step.pattern.empty() && !str::parse_hex(step.pattern).has_value()) {
         return fail(Err::config, where + ".pattern: invalid hex string");
@@ -197,7 +200,8 @@ Result<bool> validate(const Config& config) {
       if (step.sni.size() > 255) {
         return fail(Err::config, where + ".sni: longer than 255 bytes");
       }
-      if (step.kind == StepKind::fake || step.kind == StepKind::ttl) {
+      if (step.kind == StepKind::fake || step.kind == StepKind::ttl ||
+          step.kind == StepKind::quic_desync) {
         if (step.fake_ttl > 32) {
           return fail(Err::config, where + ".fake_ttl: expected 0..32 (0 = inherit), got " +
                                        str::from_u64(step.fake_ttl));
@@ -205,9 +209,6 @@ Result<bool> validate(const Config& config) {
       }
       const bool terminal = step.kind == StepKind::drop || step.kind == StepKind::accept ||
                             step.kind == StepKind::quic_block;
-      if (!needs_position && !step.at.empty() && !terminal) {
-        return fail(Err::config, where + ".at: not used by '" + kind + "'");
-      }
       if (terminal && i + 1 != strategy.steps.size()) {
         return fail(Err::config, where + ": '" + kind + "' may only be the last step");
       }

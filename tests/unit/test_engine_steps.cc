@@ -236,3 +236,63 @@ TEST(engine_steps_mss_rewrites_syn_option) {
   CHECK(tcp->has_mss);
   CHECK_EQ(tcp->mss, 1360);
 }
+
+namespace {
+
+std::vector<std::uint8_t> quic_initial(std::size_t payload_bytes) {
+  std::vector<std::uint8_t> datagram;
+  datagram.push_back(0xC0);
+  datagram.insert(datagram.end(), {0, 0, 0, 1});
+  datagram.push_back(8);
+  datagram.insert(datagram.end(), {1, 2, 3, 4, 5, 6, 7, 8});
+  datagram.push_back(0);
+  datagram.push_back(0);
+  const std::size_t length = 1 + payload_bytes;
+  datagram.push_back(static_cast<std::uint8_t>(0x40u | ((length >> 8u) & 0x3Fu)));
+  datagram.push_back(static_cast<std::uint8_t>(length & 0xFFu));
+  datagram.push_back(0x01);
+  datagram.insert(datagram.end(), payload_bytes, 0xAB);
+  return datagram;
+}
+
+}  // namespace
+
+TEST(engine_steps_quic_desync_emits_fakes_and_fragments) {
+  const auto initial = quic_initial(1200);
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 8443;
+  spec.payload = initial;
+  const auto packet = kestrel::pkt::build_udp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  kestrel::cfg::Step step;
+  step.kind = kestrel::cfg::StepKind::quic_desync;
+  step.repeats = 2;
+  step.at = "abs:16";
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({step}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 4u);  // 2 fake datagrams + 2 IP fragments
+  CHECK(plan.reason.find("quic-desync") != std::string::npos);
+  CHECK(plan.reason.find("ipfrag@16") != std::string::npos);
+
+  // Fake datagrams preserve the QUIC header but carry a broken UDP checksum.
+  const auto fake = kestrel::pkt::parse(plan.emissions[0].bytes);
+  CHECK(fake.has_value());
+  CHECK(fake->payload().size() > 1200);
+  CHECK_EQ(fake->payload()[0], static_cast<std::uint8_t>(0xC0));
+  CHECK(fake->ttl != 64);
+
+  // The two fragments reassemble to the original UDP datagram.
+  std::vector<std::uint8_t> reassembled(plan.emissions[2].bytes.begin() + 20,
+                                        plan.emissions[2].bytes.end());
+  reassembled.insert(reassembled.end(), plan.emissions[3].bytes.begin() + 20,
+                     plan.emissions[3].bytes.end());
+  std::vector<std::uint8_t> original(packet->begin() + 20, packet->end());
+  CHECK(reassembled == original);
+}

@@ -4,6 +4,27 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.17.0] - 2026-12-11
+
+### Добавлено (продвинутый QUIC, этап 1)
+
+- `quic/quic.cc`: разбор QUIC v1 Initial (long header, version, DCID/SCID, token,
+  length varint) и сборка decoy Initial: заголовок/CID сохраняются, payload
+  заполняется pattern-байтами или рандомом; размер ограничен MTU (иначе fake
+  пропускается, а не ломает план).
+- `step:quic-desync(fake_ttl, repeats, at, pattern)`: N fake Initial-датаграмм
+  (низкий TTL, битая UDP-чексумма) + IP-фрагментация настоящего Initial
+  (`at=abs:N`); оригинал дропается, сервер собирает датаграмму, DPI видит
+  фейки и фрагменты.
+- Поддержка QUIC-блобов через `pattern=` (hex) для fake Initial.
+- Конфиг/DSL/валидация/schema обновлены; `flags.txt`: `quic-desync` done.
+- Тестов 203 (+4: парсер Initial, fake, отказы, план из фейков и фрагментов).
+
+### Изменено
+
+- `docs/flags.txt`: 38 флагов done.
+- ADR-8: описан этап 1 QUIC; расшифровка Initial и SNI-матчинг — следующий этап.
+
 ## [0.16.0] - 2026-12-10
 
 ### Добавлено (закрытие базы техник)

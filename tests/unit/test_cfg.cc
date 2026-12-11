@@ -114,8 +114,9 @@ TEST(cfg_dump_json_has_schema_version) {
 TEST(cfg_schema_json_mentions_fields) {
   const std::string schema = kestrel::cfg::schema_json();
   CHECK(schema.find("\"table\"") != std::string::npos);
-  CHECK(schema.find("\"split|disorder|ipfrag|tlsrec|oob|tamper|wssize|mss|fake|ttl|dup|seqovl|"
-                    "drop|accept|quic-block\"") != std::string::npos);
+  CHECK(schema.find(
+            "\"split|disorder|ipfrag|tlsrec|oob|tamper|wssize|mss|quic-desync|fake|ttl|dup|seqovl|"
+            "drop|accept|quic-block\"") != std::string::npos);
 }
 
 TEST(cfg_accepts_new_fake_layers) {

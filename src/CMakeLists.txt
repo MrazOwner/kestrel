@@ -4,6 +4,7 @@ add_library(
   util/time.cc
   util/checksum.cc
   util/rand.cc
+  quic/quic.cc
   log/log_level.cc
   log/log_event.cc
   log/log_fmt.cc

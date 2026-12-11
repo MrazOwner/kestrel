@@ -41,7 +41,7 @@ do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq+ts, padencap
 lists = ["goog_nets"]
 l7 = "quic"
 dports = [443]
-do = "ipfrag(abs:64)"
+do = "quic-desync(fake_ttl=4, repeats=2, at=abs:64)"
 
 # --- Discord ----------------------------------------------------------------
 # TLS: gateways/API/CDN. checksum-aware: Discord fronts validate checksums,

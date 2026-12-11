@@ -360,6 +360,8 @@ Result<Step> parse_step(Cursor& cursor, DoError& error) {
     step.kind = StepKind::wssize;
   } else if (name == "mss") {
     step.kind = StepKind::mss;
+  } else if (name == "quic-desync") {
+    step.kind = StepKind::quic_desync;
   } else if (name == "drop") {
     step.kind = StepKind::drop;
   } else if (name == "accept") {

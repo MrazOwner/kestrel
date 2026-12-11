@@ -15,7 +15,9 @@
 #include "packets/pkt_ipv6.h"
 #include "packets/pkt_rewrite.h"
 #include "packets/pkt_tcp.h"
+#include "quic/quic.h"
 #include "split/split.h"
+#include "util/rand.h"
 #include "util/str.h"
 
 namespace kestrel::engine {
@@ -50,6 +52,43 @@ Result<std::vector<std::uint8_t>> build_segment(const pkt::PktView& view, const 
   spec.urgent = urgent;
   spec.payload = payload;
   return pkt::build_tcp(spec);
+}
+
+Result<std::vector<std::uint8_t>> build_udp_packet(const pkt::PktView& view,
+                                                   std::span<const std::uint8_t> payload,
+                                                   std::uint8_t ttl, bool break_checksum) {
+  pkt::BuildSpec spec;
+  spec.version = view.version;
+  if (view.version == pkt::IpVersion::v4) {
+    const auto src = pkt::ipv4_src(view.bytes);
+    const auto dst = pkt::ipv4_dst(view.bytes);
+    std::copy(src.begin(), src.end(), spec.src.begin());
+    std::copy(dst.begin(), dst.end(), spec.dst.begin());
+  } else {
+    const auto src = pkt::ipv6_src(view.bytes);
+    const auto dst = pkt::ipv6_dst(view.bytes);
+    std::copy(src.begin(), src.end(), spec.src.begin());
+    std::copy(dst.begin(), dst.end(), spec.dst.begin());
+  }
+  spec.ttl = ttl;
+  spec.ip_id = rand::u16();
+  const unsigned sport_high = view.bytes[view.l4_offset];
+  const unsigned dport_high = view.bytes[view.l4_offset + 2];
+  spec.sport = static_cast<std::uint16_t>((sport_high << 8u) | view.bytes[view.l4_offset + 1]);
+  spec.dport = static_cast<std::uint16_t>((dport_high << 8u) | view.bytes[view.l4_offset + 3]);
+  spec.payload = payload;
+  auto packet = pkt::build_udp(spec);
+  if (!packet) {
+    return std::unexpected(packet.error());
+  }
+  if (break_checksum) {
+    const std::size_t udp_checksum = view.l4_offset + 6;
+    if (packet->size() > udp_checksum + 1) {
+      (*packet)[udp_checksum] = static_cast<std::uint8_t>((*packet)[udp_checksum] ^ 0xFFu);
+      (*packet)[udp_checksum + 1] = static_cast<std::uint8_t>((*packet)[udp_checksum + 1] ^ 0xFFu);
+    }
+  }
+  return packet;
 }
 
 bool from_split_plan(const split::Plan& source, PendingPlan& plan) {
@@ -193,6 +232,58 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         }
         plan.emissions = {Emission{*first}, Emission{*second}};
         plan.reason = "tlsrec@" + str::from_u64(*offset) + " parts=2";
+        return true;
+      }
+      case cfg::StepKind::quic_desync: {
+        if (first_packet.l4 != pkt::L4Proto::udp) {
+          plan.reason = "quic-desync: packet is not UDP";
+          return false;
+        }
+        std::vector<std::uint8_t> pattern;
+        if (!step.pattern.empty()) {
+          const auto parsed = str::parse_hex(step.pattern);
+          if (!parsed.has_value()) {
+            plan.reason = "quic-desync: invalid pattern hex";
+            return false;
+          }
+          pattern = *parsed;
+        }
+        const unsigned count = step.repeats == 0 ? 2u : step.repeats;
+        const std::uint8_t ttl =
+            step.fake_ttl == 0 ? default_ttl : desync::resolve_fake_ttl(step.fake_ttl, default_ttl);
+        plan.emissions.clear();
+        for (unsigned copy = 0; copy < count; ++copy) {
+          const auto fake = quic::make_fake_initial(first_packet.payload(), pattern);
+          if (!fake) {
+            plan.reason = fake.error().message;
+            return false;
+          }
+          const auto packet = build_udp_packet(first_packet, *fake, ttl, /*break_checksum=*/true);
+          if (!packet) {
+            plan.reason = "quic-desync: cannot build the fake datagram";
+            return false;
+          }
+          plan.emissions.push_back(Emission{*packet});
+        }
+        std::string reason = "quic-desync fakes=" + str::from_u64(count);
+        if (!step.at.empty()) {
+          const auto offset =
+              split::resolve_position(step.at, std::nullopt, first_packet.payload_len);
+          if (!offset.has_value()) {
+            plan.reason = "quic-desync position '" + step.at + "' does not resolve";
+            return false;
+          }
+          const auto frag = split::plan_ip_fragments(first_packet, *offset, split::Order::forward);
+          if (!frag) {
+            plan.reason = frag.error().message;
+            return false;
+          }
+          for (const split::Emission& emission : frag->emissions) {
+            plan.emissions.push_back(Emission{emission.bytes});
+          }
+          reason += ",ipfrag@" + str::from_u64(*offset);
+        }
+        plan.reason = std::move(reason);
         return true;
       }
       case cfg::StepKind::wssize: {

@@ -47,6 +47,7 @@ enum class StepKind : std::uint8_t {
   quic_block = 12,
   wssize = 13,
   mss = 14,
+  quic_desync = 15,
 };
 
 struct Step {

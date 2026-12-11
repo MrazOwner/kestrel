@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(kestrel VERSION 0.16.0 LANGUAGES CXX)
+project(kestrel VERSION 0.17.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,6 +24,13 @@ add_compile_options(
   -fno-exceptions
   -fno-rtti
 )
+
+# GCC 16 at -O3 reports a false-positive stringop-overflow on vector::insert
+# paths; suppress it only for Release builds.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  add_compile_options($<$<CONFIG:Release>:-Wno-stringop-overflow>)
+  add_compile_options($<$<CONFIG:Release>:-Wno-array-bounds>)
+endif()
 
 # Runtime dependencies: nftables (rules), nfqueue (packet interception).
 find_package(PkgConfig REQUIRED)

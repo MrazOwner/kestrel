@@ -159,6 +159,8 @@ src/packets/pkt_tcp.cc|done||
 src/packets/pkt_tcp.h|done||
 src/packets/pkt_udp.cc|done||
 src/packets/pkt_udp.h|done||
+src/quic/quic.cc|done||
+src/quic/quic.h|done||
 src/split/split.cc|done||
 src/split/split.h|done||
 src/split/split_disorder.cc|done||
@@ -196,8 +198,6 @@ src/crypto/hkdf.cc|planned|7|QUIC
 src/crypto/hkdf.h|planned|7|
 src/crypto/aes_gcm.cc|planned|7|QUIC
 src/crypto/aes_gcm.h|planned|7|
-src/quic/quic.cc|planned|7|QUIC
-src/quic/quic.h|planned|7|
 src/quic/quic_cid.cc|planned|7|QUIC
 src/quic/quic_cid.h|planned|7|
 src/quic/quic_tls.cc|planned|7|QUIC
