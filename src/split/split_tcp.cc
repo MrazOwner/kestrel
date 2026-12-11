@@ -70,6 +70,9 @@ Result<Plan> plan_tcp_split(const pkt::PktView& view, std::size_t split_offset, 
     std::copy(dst6.begin(), dst6.end(), destination.begin());
   }
 
+  const std::span<const std::uint8_t> tcp_options =
+      view.l4_bytes().subspan(pkt::k_tcp_min_header, tcp->header_len - pkt::k_tcp_min_header);
+
   constexpr unsigned k_drop_mask = k_flag_fin | k_flag_syn | k_flag_rst | k_flag_urg;
   const unsigned kept_flags = static_cast<unsigned>(tcp->flags) & ~k_drop_mask;
   const std::uint16_t flags = static_cast<std::uint16_t>(kept_flags | k_flag_ack);
@@ -84,6 +87,7 @@ Result<Plan> plan_tcp_split(const pkt::PktView& view, std::size_t split_offset, 
   base.ack = tcp->ack;
   base.flags = flags;
   base.window = tcp->window;
+  base.tcp_options = tcp_options;
 
   const std::span<const std::uint8_t> payload = view.payload();
   Plan plan;

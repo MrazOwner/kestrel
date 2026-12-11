@@ -349,3 +349,38 @@ TEST(split_ip_fragments_disorder_reverses_ipv6_order) {
   CHECK(forward->emissions[0].bytes == disorder->emissions[1].bytes);
   CHECK(forward->emissions[1].bytes == disorder->emissions[0].bytes);
 }
+
+TEST(split_segments_preserve_tcp_options) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 443;
+  spec.seq = 1000;
+  spec.ack = 1;
+  spec.flags = 0x18;
+  // Timestamp option (kind 8, len 10): servers that negotiated timestamps
+  // expect it on every segment, including our replacements.
+  const std::array<std::uint8_t, 12> options = {8, 10, 0, 0, 0, 2, 0, 0, 0, 3, 1, 1};
+  spec.tcp_options = options;
+  const std::vector<std::uint8_t> payload = pattern(120);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  const auto plan = kestrel::split::plan_tcp_split(*view, 60, kestrel::split::Order::forward);
+  CHECK(plan.has_value());
+  CHECK_EQ(plan->emissions.size(), 2u);
+  for (const kestrel::split::Emission& emission : plan->emissions) {
+    const auto segment = kestrel::pkt::parse(emission.bytes);
+    CHECK(segment.has_value());
+    const auto tcp =
+        kestrel::pkt::tcp_parse(segment->l4_bytes(), segment->l3_len - segment->l4_offset);
+    CHECK(tcp.has_value());
+    CHECK(tcp->has_timestamps);
+    CHECK_EQ(tcp->tsval, 2u);
+  }
+}

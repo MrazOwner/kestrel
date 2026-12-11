@@ -1,0 +1,32 @@
+# Experimental QUIC desync: fake-only (no IP fragmentation, fragments are often
+# dropped by ISPs). TCP YouTube profile stays the 03-style split.
+
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+youtube     = { file = "../lists/youtube.txt" }
+googlevideo = { file = "../lists/googlevideo.txt" }
+youtube_user = { file = "../lists/youtube-user.txt" }
+goog_nets   = { file = "../lists/google-ips.txt" }
+
+[strategy.youtube_tcp]
+lists = ["youtube", "googlevideo", "youtube_user"]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
+
+# Fake-only: crypto-valid Initials with the real SNI, low TTL + broken checksum.
+[strategy.youtube_quic]
+lists = ["youtube", "googlevideo"]
+l7 = "quic"
+dports = [443]
+do = "quic-desync(fake_ttl=8, repeats=4)"
+
+[strategy.default_tls]
+l7 = "tls"
+dports = [443, 8443]
+do = "split(at=sni+0) -> fake(fool=ttl+badsum)"

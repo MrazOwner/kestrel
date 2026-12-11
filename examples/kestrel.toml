@@ -35,22 +35,9 @@ dports = [443]
 dpi = "reassembling"
 do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq+ts, padencap=96)"
 
-# QUIC part: do NOT block it. The pipeline decrypts the QUIC Initial (keys are
-# derived from the DCID), matches the real SNI against the domain lists, then
-# sends crypto-valid fake Initials with that SNI plus IP fragments of the real
-# one. The server drops the fakes (TTL/checksum) and reassembles the fragments.
-[strategy.youtube_quic]
-lists = ["youtube", "googlevideo"]
-l7 = "quic"
-dports = [443]
-do = "quic-desync(fake_ttl=4, repeats=2, at=abs:64)"
-
-# Fallback for QUIC flows without SNI (ECH): match by Google IP ranges.
-[strategy.youtube_quic_nets]
-lists = ["goog_nets"]
-l7 = "quic"
-dports = [443]
-do = "quic-desync(fake_ttl=4, repeats=2, at=abs:64)"
+# QUIC is intentionally left untouched in the default profile: the experimental
+# quic-desync step can break YouTube's QUIC fallback on some ISPs. Use
+# examples/ab/09-quic-desync.toml to A/B it separately.
 
 # --- Discord ----------------------------------------------------------------
 # TLS: gateways/API/CDN. checksum-aware: Discord fronts validate checksums,

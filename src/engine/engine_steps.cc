@@ -28,7 +28,8 @@ namespace {
 Result<std::vector<std::uint8_t>> build_segment(const pkt::PktView& view, const pkt::TcpInfo& tcp,
                                                 std::uint32_t seq,
                                                 std::span<const std::uint8_t> payload,
-                                                std::uint16_t flags, std::uint16_t urgent = 0) {
+                                                std::uint16_t flags, std::uint16_t urgent = 0,
+                                                std::span<const std::uint8_t> options = {}) {
   pkt::BuildSpec spec;
   spec.version = view.version;
   if (view.version == pkt::IpVersion::v4) {
@@ -51,6 +52,7 @@ Result<std::vector<std::uint8_t>> build_segment(const pkt::PktView& view, const 
   spec.flags = flags;
   spec.window = tcp.window;
   spec.urgent = urgent;
+  spec.tcp_options = options;
   spec.payload = payload;
   return pkt::build_tcp(spec);
 }
