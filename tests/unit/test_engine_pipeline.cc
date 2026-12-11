@@ -7,10 +7,12 @@
 
 #include "configs/cfg_defaults.h"
 #include "configs/cfg_do.h"
+#include "configs/cfg_toml.h"
 #include "engine/engine_pipeline.h"
 #include "packets/pkt.h"
 #include "packets/pkt_build.h"
 #include "packets/pkt_tcp.h"
+#include "quic/quic_crypto.h"
 #include "test_framework.h"
 #include "tls_test_util.h"
 #include "util/time.h"
@@ -611,4 +613,51 @@ TEST(pipeline_skips_oversized_fake_and_keeps_the_split) {
   // Split chunks only: 63-byte head + the rest chunked at 1400.
   CHECK(plans[0].emissions.size() >= 2u);
   CHECK(plans[0].reason.find("split@") != std::string::npos);
+}
+
+TEST(pipeline_quic_decrypts_initial_and_matches_domain_lists) {
+  // A crypto-valid Initial with SNI www.youtube.com: the pipeline must decrypt
+  // it (keys derive from DCID), match the domain list and build a quic-desync plan.
+  const auto initial = kestrel::quic::build_fake_initial("www.youtube.com");
+  CHECK(initial.has_value());
+
+  const std::string text = R"CFG(
+schema_version = 2
+
+[lists]
+youtube = ["youtube.com"]
+
+[strategy.youtube_quic]
+lists = ["youtube"]
+l7 = "quic"
+dports = [443]
+do = "quic-desync(fake_ttl=4, repeats=1, at=abs:64)"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "quic.toml");
+  CHECK(config.has_value());
+  const auto compiled = kestrel::cfg::compile(*config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 443;
+  spec.payload = *initial;
+  const auto packet = kestrel::pkt::build_udp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  CHECK(pipeline.on_packet(*view, 800, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  const auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK(plans[0].reason.find("quic-desync") != std::string::npos);
+  CHECK(plans[0].reason.find("sni=www.youtube.com") != std::string::npos);
+  const auto explanation = pipeline.last_explanation();
+  CHECK(explanation.has_value());
+  CHECK_EQ(explanation->strategy, std::string("youtube_quic"));
+  CHECK_EQ(explanation->host, std::string("www.youtube.com"));
 }

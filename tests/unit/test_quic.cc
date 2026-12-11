@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "quic/quic.h"
+#include "quic/quic_crypto.h"
 #include "test_framework.h"
 
 namespace {
@@ -73,4 +74,57 @@ TEST(quic_fake_initial_rejects_non_quic_and_oversized) {
   // 1600 bytes of payload cannot be sent as a single IP packet.
   const auto big = make_initial(1600);
   CHECK(!kestrel::quic::make_fake_initial(big, {}).has_value());
+}
+
+TEST(quic_derives_rfc9001_client_initial_keys) {
+  // RFC 9001 Appendix A.1: DCID -> client initial key/iv/hp.
+  const std::vector<std::uint8_t> dcid = {0x83, 0x94, 0xc8, 0xf0, 0x3e, 0x51, 0x57, 0x08};
+  const auto keys = kestrel::quic::derive_client_keys(dcid);
+  CHECK(keys.has_value());
+  const auto hex = [](std::span<const std::uint8_t> bytes) {
+    static constexpr char k_digits[] = "0123456789abcdef";
+    std::string out;
+    for (const std::uint8_t byte : bytes) {
+      out.push_back(k_digits[byte >> 4u]);
+      out.push_back(k_digits[byte & 0x0Fu]);
+    }
+    return out;
+  };
+  CHECK_EQ(hex(keys->key), std::string("1f369613dd76d5467730efcbe3b1a22d"));
+  CHECK_EQ(hex(keys->iv), std::string("fa044b2f42a3fd3b46fb255c"));
+  CHECK_EQ(hex(keys->hp), std::string("9f50449e04a0e810283a1e9933adedd2"));
+}
+
+TEST(quic_crypto_fake_initial_roundtrip_extracts_sni) {
+  const auto fake = kestrel::quic::build_fake_initial("fake-sni.example");
+  CHECK(fake.has_value());
+  CHECK(fake->size() >= 1200);
+  CHECK(kestrel::quic::is_initial(*fake));
+
+  const auto decrypted = kestrel::quic::decrypt_initial(*fake);
+  CHECK(decrypted.has_value());
+  CHECK(decrypted->size() > 20);
+
+  const auto sni = kestrel::quic::extract_client_sni(*fake);
+  CHECK(sni.has_value());
+  CHECK_EQ(*sni, std::string("fake-sni.example"));
+}
+
+TEST(quic_crypto_fake_initial_handles_short_and_long_sni) {
+  for (const std::string_view name : {"a.io", "very-long-fake-hostname-for-dpi.example"}) {
+    const auto fake = kestrel::quic::build_fake_initial(name);
+    CHECK(fake.has_value());
+    const auto sni = kestrel::quic::extract_client_sni(*fake);
+    CHECK(sni.has_value());
+    CHECK_EQ(*sni, std::string(name));
+  }
+}
+
+TEST(quic_crypto_rejects_broken_initial) {
+  const auto fake = kestrel::quic::build_fake_initial("broken.example");
+  CHECK(fake.has_value());
+  std::vector<std::uint8_t> corrupted = *fake;
+  corrupted[corrupted.size() - 20] =
+      static_cast<std::uint8_t>(corrupted[corrupted.size() - 20] ^ 0xFFu);
+  CHECK(!kestrel::quic::decrypt_initial(corrupted).has_value());
 }

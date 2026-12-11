@@ -16,6 +16,7 @@
 #include "packets/pkt_ipv4.h"
 #include "packets/pkt_ipv6.h"
 #include "packets/pkt_tcp.h"
+#include "quic/quic_crypto.h"
 #include "util/checksum.h"
 #include "util/str.h"
 #include "util/time.h"
@@ -146,6 +147,20 @@ MatchInput Pipeline::make_match_input(const pkt::PktView& view, std::uint16_t dp
   return input;
 }
 
+void Pipeline::record_udp(Reason reason, const CompiledStrategy& strategy, std::string_view host,
+                          std::string detail, std::size_t emissions) {
+  Explanation explanation;
+  explanation.at_ms = time::monotonic_ms();
+  explanation.reason = reason;
+  explanation.host = std::string(host);
+  explanation.strategy = strategy.name;
+  explanation.strategy_index = strategy.index;
+  explanation.emissions = emissions;
+  explanation.detail = std::move(detail);
+  explain_.push(std::move(explanation));
+  ++stats_.explanations;
+}
+
 FlowState* Pipeline::find_flow_by_inbound(const pkt::PktView& view) const {
   const auto inbound = pkt::flow_key(view);
   if (!inbound.has_value()) {
@@ -214,6 +229,15 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     const std::uint16_t dport = static_cast<std::uint16_t>((dport_high << 8u) | dport_low);
     MatchInput input =
         make_match_input(view, dport, dport == 443 ? l7::Proto::quic : l7::Proto::udp, false);
+    // QUIC hides SNI inside the Initial, but the Initial keys are derivable from
+    // the DCID: decrypt it (best effort) so domain lists work for QUIC too.
+    std::string quic_sni;
+    if (input.proto == l7::Proto::quic) {
+      if (const auto sni = quic::extract_client_sni(view.payload()); sni.has_value()) {
+        quic_sni = *sni;
+        input.host = quic_sni;
+      }
+    }
     const std::vector<std::size_t> candidates = profile_->candidates(input);
     if (candidates.empty()) {
       return Verdict::accept;
@@ -225,18 +249,25 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     }
     if (has_terminal_block(strategy->steps)) {
       ++stats_.blocked;
-      record(Reason::blocked, nullptr, nullptr,
-             "quic-block: " + strategy->name + " drops the datagram");
+      record_udp(Reason::blocked, *strategy, quic_sni,
+                 "quic-block: " + strategy->name + " drops the datagram", 0);
       return Verdict::drop;
     }
-    const std::vector<cfg::Step> steps = effective_steps(*strategy);
+    std::vector<cfg::Step> steps = effective_steps(*strategy);
+    if (!quic_sni.empty()) {
+      for (cfg::Step& step : steps) {
+        if (step.kind == cfg::StepKind::quic_desync && step.sni.empty()) {
+          step.sni = quic_sni;
+        }
+      }
+    }
     PendingPlan plan;
     if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
       plan.drop_ids.push_back(id);
       ++stats_.split_plans;
       log_debug(log::Sub::eng, log::Event::packet_trace, "udp plan ready",
                 {{"reason", plan.reason}, {"emissions", str::from_u64(plan.emissions.size())}});
-      record(Reason::strategy_applied, nullptr, nullptr, plan.reason, plan.emissions.size());
+      record_udp(Reason::strategy_applied, *strategy, quic_sni, plan.reason, plan.emissions.size());
       plans_.push_back(std::move(plan));
       return Verdict::hold;
     }
@@ -258,7 +289,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     if (strategy == nullptr) {
       return Verdict::accept;
     }
-    const std::vector<cfg::Step> steps = effective_steps(*strategy);
+    std::vector<cfg::Step> steps = effective_steps(*strategy);
     PendingPlan plan;
     if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
       plan.drop_ids.push_back(id);

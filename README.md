@@ -200,7 +200,7 @@ sudo ./packaging/uninstall.sh
 | fake | `dupsid` | сохранить реальный SessionID |
 | шаг | `tlsrec` | ClientHello → две валидные TLS-записи |
 | шаг | `quic-block` | дроп UDP/QUIC → клиент уходит на TCP |
-| шаг | `quic-desync` | fake QUIC Initial (реальные CID, битый payload) + IP-фрагментация |
+| шаг | `quic-desync` | крипто-валидный fake QUIC Initial (SNI) + IP-фрагментация; SNI-матчинг QUIC |
 | шаг | `tamper` | порча байта UDP/TCP payload (сервер дропает, DPI видит) |
 | шаг | `oob` | URG-байт вне окна (DPI видит, сервер отбрасывает) |
 | fake | `delay` / `padencap` / `set`/`unset` | пауза перед реальными сегментами / padding в CH / явные TCP-флаги |

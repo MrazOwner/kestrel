@@ -180,9 +180,11 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config,
                     where + ".source: expected blob|real-ch, got '" + step.source + "'");
       }
-      if ((step.source == "real-ch" || step.dupsid || !step.sni.empty()) &&
-          step.kind != StepKind::fake) {
-        return fail(Err::config, where + ".source/sni/dupsid: only used by 'fake'");
+      const bool fake_only_knobs = step.source == "real-ch" || step.dupsid || !step.sni.empty();
+      if (fake_only_knobs && step.kind != StepKind::fake &&
+          !(step.kind == StepKind::quic_desync && step.source.empty() && !step.dupsid)) {
+        return fail(Err::config,
+                    where + ".source/sni/dupsid: used by 'fake' (and sni by 'quic-desync')");
       }
       if (!step.sni.empty() && step.source != "real-ch") {
         return fail(Err::config, where + ".sni: requires source=real-ch");

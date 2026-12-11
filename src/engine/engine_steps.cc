@@ -16,6 +16,7 @@
 #include "packets/pkt_rewrite.h"
 #include "packets/pkt_tcp.h"
 #include "quic/quic.h"
+#include "quic/quic_crypto.h"
 #include "split/split.h"
 #include "util/rand.h"
 #include "util/str.h"
@@ -251,12 +252,32 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         const unsigned count = step.repeats == 0 ? 2u : step.repeats;
         const std::uint8_t ttl =
             step.fake_ttl == 0 ? default_ttl : desync::resolve_fake_ttl(step.fake_ttl, default_ttl);
+        // Crypto-valid decoy: a real ClientHello with a chosen (or the captured)
+        // SNI, encrypted under keys derived from the decoy's own DCID. DPI can
+        // decrypt and parse it, the server drops it because of TTL/checksum.
+        std::string fake_sni = step.sni;
+        if (fake_sni.empty()) {
+          if (const auto real_sni = quic::extract_client_sni(first_packet.payload());
+              real_sni.has_value()) {
+            fake_sni = *real_sni;
+          }
+        }
         plan.emissions.clear();
         for (unsigned copy = 0; copy < count; ++copy) {
-          const auto fake = quic::make_fake_initial(first_packet.payload(), pattern);
-          if (!fake) {
-            plan.reason = fake.error().message;
-            return false;
+          std::optional<std::vector<std::uint8_t>> fake;
+          if (!fake_sni.empty()) {
+            auto built = quic::build_fake_initial(fake_sni);
+            if (built.has_value()) {
+              fake = std::move(*built);
+            }
+          }
+          if (!fake.has_value()) {
+            auto fallback = quic::make_fake_initial(first_packet.payload(), pattern);
+            if (!fallback.has_value()) {
+              plan.reason = fallback.error().message;
+              return false;
+            }
+            fake = std::move(*fallback);
           }
           const auto packet = build_udp_packet(first_packet, *fake, ttl, /*break_checksum=*/true);
           if (!packet) {
@@ -266,6 +287,9 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
           plan.emissions.push_back(Emission{*packet});
         }
         std::string reason = "quic-desync fakes=" + str::from_u64(count);
+        if (!fake_sni.empty()) {
+          reason += ",sni=" + fake_sni;
+        }
         if (!step.at.empty()) {
           const auto offset =
               split::resolve_position(step.at, std::nullopt, first_packet.payload_len);

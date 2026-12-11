@@ -4,6 +4,30 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.18.0] - 2026-12-11
+
+### Добавлено (QUIC crypto, этап 2)
+
+- `crypto/`: SHA-256 + HMAC-SHA256, HKDF (Extract/Expand/Expand-Label), AES-128-GCM
+  (+ AES-ECB для header protection). Проверено векторами RFC 4231/5869, FIPS-197,
+  NIST GCM и RFC 9001 A.1.
+- `quic/quic_crypto.cc`: вывод client Initial-ключей из DCID, снятие header protection,
+  AEAD-decrypt Initial, сборка CRYPTO frames и разбор ClientHello → **SNI**.
+- `quic-desync` теперь строит **крипто-валидный fake Initial**: собственный случайный
+  DCID/SCID, ключи из этого DCID, настоящий TLS ClientHello с выбранным (`sni=`) или
+  захваченным SNI, padding до 1200 байт, header protection; fake уходит с низким TTL и
+  битой UDP-чексуммой. При неудаче crypto-сборки — fallback на fake с реальным заголовком.
+- Pipeline: QUIC Initial расшифровывается и матчится по доменным спискам (SNI), а не только
+  по IP; фейки получают этот SNI автоматически.
+- Пример `examples/kestrel.toml`: youtube_quic по доменам + nets-fallback для ECH.
+- Тестов 213 (+5: крипто-векторы, keys RFC 9001, roundtrip fake→decrypt→SNI, битый Initial,
+  pipeline SNI-матчинг).
+
+### Изменено
+
+- `docs/flags.txt`: добавлены `quic:crypto`, `quic:initial-sni`, `quic:fake-initial` (done);
+  `quic:udplen` — planned.
+
 ## [0.17.0] - 2026-12-11
 
 ### Добавлено (продвинутый QUIC, этап 1)

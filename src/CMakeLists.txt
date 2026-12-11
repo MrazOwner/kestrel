@@ -4,7 +4,11 @@ add_library(
   util/time.cc
   util/checksum.cc
   util/rand.cc
+  crypto/sha256.cc
+  crypto/hkdf.cc
+  crypto/aes_gcm.cc
   quic/quic.cc
+  quic/quic_crypto.cc
   log/log_level.cc
   log/log_event.cc
   log/log_fmt.cc

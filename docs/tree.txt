@@ -63,6 +63,12 @@ src/configs/cfg_model.cc|done||
 src/configs/cfg_model.h|done||
 src/configs/cfg_toml.cc|done||
 src/configs/cfg_toml.h|done||
+src/crypto/aes_gcm.cc|done||
+src/crypto/aes_gcm.h|done||
+src/crypto/hkdf.cc|done||
+src/crypto/hkdf.h|done||
+src/crypto/sha256.cc|done||
+src/crypto/sha256.h|done||
 src/desync/desync_blob.cc|done||
 src/desync/desync_blob.h|done||
 src/desync/desync_checksum.cc|done||
@@ -161,6 +167,8 @@ src/packets/pkt_udp.cc|done||
 src/packets/pkt_udp.h|done||
 src/quic/quic.cc|done||
 src/quic/quic.h|done||
+src/quic/quic_crypto.cc|done||
+src/quic/quic_crypto.h|done||
 src/split/split.cc|done||
 src/split/split.h|done||
 src/split/split_disorder.cc|done||
@@ -192,18 +200,10 @@ src/desync/desync_fooling.cc|merged|6|DPI classes live in engine_pipeline/engine
 src/desync/desync_fooling.h|merged|6|DPI classes live in engine_pipeline/engine_strategy
 src/nfqueue/ctview.cc|planned|6|conntrack view via ctnetlink
 src/nfqueue/ctview.h|planned|6|
-src/crypto/sha256.cc|planned|7|QUIC
-src/crypto/sha256.h|planned|7|
-src/crypto/hkdf.cc|planned|7|QUIC
-src/crypto/hkdf.h|planned|7|
-src/crypto/aes_gcm.cc|planned|7|QUIC
-src/crypto/aes_gcm.h|planned|7|
 src/quic/quic_cid.cc|planned|7|QUIC
 src/quic/quic_cid.h|planned|7|
 src/quic/quic_tls.cc|planned|7|QUIC
 src/quic/quic_tls.h|planned|7|
-src/quic/quic_crypto.cc|planned|7|QUIC
-src/quic/quic_crypto.h|planned|7|
 src/quic/quic_fake.cc|planned|7|QUIC
 src/quic/quic_fake.h|planned|7|
 src/quic/quic_split.cc|planned|7|QUIC

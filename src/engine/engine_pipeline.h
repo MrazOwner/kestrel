@@ -71,6 +71,8 @@ class Pipeline {
   void abort_flow(FlowState& flow);
   void record(Reason reason, const pkt::FlowKey* key, const FlowState* flow, std::string detail,
               std::size_t emissions = 0);
+  void record_udp(Reason reason, const CompiledStrategy& strategy, std::string_view host,
+                  std::string detail, std::size_t emissions);
   [[nodiscard]] FlowState* find_flow_by_inbound(const pkt::PktView& view) const;
   [[nodiscard]] MatchInput make_match_input(const pkt::PktView& view, std::uint16_t dport,
                                             l7::Proto proto, bool ech) const;
