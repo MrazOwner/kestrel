@@ -44,6 +44,9 @@ struct FlowState {
   bool desync_active{false};
   std::uint32_t desync_seq{0};
   std::size_t desync_len{0};
+  // Full-stream plan (multi-split): replayed as-is for retransmissions.
+  std::uint32_t desync_base_seq{0};
+  std::vector<std::vector<std::uint8_t>> desync_emissions;
 };
 
 struct FlowKeyHash {

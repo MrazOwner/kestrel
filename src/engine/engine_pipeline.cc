@@ -1,5 +1,6 @@
 #include "engine/engine_pipeline.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -339,6 +340,18 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       return Verdict::accept;
     }
     PendingPlan plan;
+    if (!flow.desync_emissions.empty()) {
+      plan.emissions.reserve(flow.desync_emissions.size());
+      for (const std::vector<std::uint8_t>& emission : flow.desync_emissions) {
+        plan.emissions.push_back(Emission{emission});
+      }
+      plan.drop_ids.push_back(id);
+      plan.reason = "retransmit multi-split replay";
+      ++stats_.split_plans;
+      record(Reason::retransmit_resplit, &flow.key, &flow, plan.reason, plan.emissions.size());
+      plans_.push_back(std::move(plan));
+      return Verdict::hold;
+    }
     const std::vector<cfg::Step> steps = effective_steps(*strategy);
     if (build_plan(steps, view, flow.sni_offset, config_->fake_ttl, plan)) {
       plan.drop_ids.push_back(id);
@@ -432,6 +445,59 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     PendingPlan plan;
     if (strategy != nullptr) {
       steps = effective_steps(*strategy);
+    }
+    // Multi-split mode: two or more split steps, or an explicit disorder step,
+    // build one plan over the whole reassembled ClientHello (as in the working
+    // "multisplit + reverse" recipe), not just the first TCP segment.
+    if (strategy != nullptr && first_view.has_value()) {
+      std::size_t split_steps = 0;
+      bool has_disorder = false;
+      bool stream_compatible = true;
+      for (const cfg::Step& step : steps) {
+        if (step.kind == cfg::StepKind::split) {
+          ++split_steps;
+        } else if (step.kind == cfg::StepKind::disorder) {
+          has_disorder = true;
+        } else if (step.kind != cfg::StepKind::fake) {
+          stream_compatible = false;
+        }
+      }
+      const bool multi = (split_steps >= 2 || has_disorder) && stream_compatible;
+      if (multi) {
+        PendingPlan stream_plan;
+        if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,
+                              flow.host.size(), config_->fake_ttl, stream_plan)) {
+          const auto first_tcp =
+              pkt::tcp_parse(first_view->l4_bytes(), first_view->l3_len - first_view->l4_offset);
+          stream_plan.drop_ids = flow.held_ids;
+          if (std::find(stream_plan.drop_ids.begin(), stream_plan.drop_ids.end(), id) ==
+              stream_plan.drop_ids.end()) {
+            stream_plan.drop_ids.push_back(id);
+          }
+          stream_plan.reason += " (whole ClientHello)";
+          flow.held_ids.clear();
+          flow.stage = FlowStage::done;
+          flow.has_hold_deadline = false;
+          flow.desync_active = true;
+          flow.desync_seq = first_tcp.has_value() ? first_tcp->seq : tcp->seq;
+          flow.desync_base_seq = flow.desync_seq;
+          flow.desync_len = flow.reasm.size();
+          flow.desync_emissions.clear();
+          flow.desync_emissions.reserve(stream_plan.emissions.size());
+          for (const Emission& emission : stream_plan.emissions) {
+            flow.desync_emissions.push_back(emission.bytes);
+          }
+          ++stats_.split_plans;
+          log_debug(log::Sub::eng, log::Event::packet_trace, "multi-split plan ready",
+                    {{"reason", stream_plan.reason},
+                     {"emissions", str::from_u64(stream_plan.emissions.size())}});
+          record(Reason::strategy_applied, &flow.key, &flow, stream_plan.reason,
+                 stream_plan.emissions.size());
+          plans_.push_back(std::move(stream_plan));
+          return Verdict::hold;
+        }
+        record(Reason::plan_not_built, &flow.key, &flow, stream_plan.reason);
+      }
     }
     if (strategy != nullptr && first_view.has_value() &&
         build_plan(steps, *first_view, flow.sni_offset, config_->fake_ttl, plan)) {

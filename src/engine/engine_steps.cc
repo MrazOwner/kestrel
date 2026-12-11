@@ -1,5 +1,6 @@
 #include "engine/engine_steps.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -9,6 +10,7 @@
 #include "desync/desync_dup.h"
 #include "desync/desync_seqovl.h"
 #include "desync/desync_ttl.h"
+#include "desync/fake_guard.h"
 #include "l7/l7_tls_rec.h"
 #include "packets/pkt_build.h"
 #include "packets/pkt_ipv4.h"
@@ -397,6 +399,92 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
 
   plan.reason = "strategy has no structural step";
   return false;
+}
+
+bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
+                       std::span<const std::uint8_t> stream, std::optional<std::size_t> sni_offset,
+                       std::size_t sni_len, std::uint8_t default_ttl, PendingPlan& plan) {
+  std::vector<std::size_t> cuts;
+  std::optional<std::size_t> disorder_from;
+  bool disorder = false;
+  const cfg::Step* fake_step = nullptr;
+  for (const cfg::Step& step : steps) {
+    switch (step.kind) {
+      case cfg::StepKind::split: {
+        const auto offset = split::resolve_position(step.at, sni_offset, stream.size(), sni_len);
+        if (!offset.has_value()) {
+          plan.reason = "split position '" + step.at + "' does not resolve";
+          return false;
+        }
+        cuts.push_back(*offset);
+        break;
+      }
+      case cfg::StepKind::disorder: {
+        disorder = true;
+        if (!step.at.empty()) {
+          const auto offset = split::resolve_position(step.at, sni_offset, stream.size(), sni_len);
+          if (!offset.has_value()) {
+            plan.reason = "disorder position '" + step.at + "' does not resolve";
+            return false;
+          }
+          disorder_from = *offset;
+        }
+        break;
+      }
+      case cfg::StepKind::fake:
+        fake_step = &step;
+        break;
+      default:
+        plan.reason = "step is not supported in multi-split mode";
+        return false;
+    }
+  }
+  std::sort(cuts.begin(), cuts.end());
+  cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+  if (cuts.empty()) {
+    plan.reason = "multi-split needs at least one cut";
+    return false;
+  }
+  const split::Order order = disorder ? split::Order::disorder : split::Order::forward;
+  const auto stream_plan = split::plan_tcp_stream(first_packet, stream, cuts, order, disorder_from);
+  if (!stream_plan) {
+    plan.reason = stream_plan.error().message;
+    return false;
+  }
+  plan.emissions.clear();
+  plan.emissions.reserve(stream_plan->emissions.size() + 2);
+  if (fake_step != nullptr) {
+    desync::FakeParams params;
+    params.ttl = fake_step->fake_ttl;
+    for (const cfg::Fooling fooling : fake_step->fool) {
+      params.badsum = params.badsum || fooling == cfg::Fooling::badsum;
+      params.badseq = params.badseq || fooling == cfg::Fooling::badseq;
+      params.md5sig = params.md5sig || fooling == cfg::Fooling::md5sig;
+      params.ipid = params.ipid || fooling == cfg::Fooling::ipid;
+      params.hopbyhop = params.hopbyhop || fooling == cfg::Fooling::hopbyhop;
+      params.hopbyhop2 = params.hopbyhop2 || fooling == cfg::Fooling::hopbyhop2;
+      params.ts = params.ts || fooling == cfg::Fooling::ts;
+      params.datanoack = params.datanoack || fooling == cfg::Fooling::datanoack;
+      params.badack = params.badack || fooling == cfg::Fooling::badack;
+    }
+    params.real_ch = fake_step->source == "real-ch";
+    params.sni = fake_step->sni;
+    params.dupsid = fake_step->dupsid;
+    const auto fake = desync::make_fake(first_packet, params, "", default_ttl, stream);
+    if (fake.has_value()) {
+      const std::size_t copies =
+          fake_step->repeats == 0 ? 1 : static_cast<std::size_t>(fake_step->repeats);
+      for (std::size_t copy = 0; copy < copies; ++copy) {
+        plan.emissions.push_back(Emission{fake->bytes});
+      }
+    }
+  }
+  for (const split::Emission& emission : stream_plan->emissions) {
+    plan.emissions.push_back(Emission{emission.bytes});
+  }
+  plan.reason = "multi-split cuts=" + str::from_u64(cuts.size()) + (disorder ? ",disorder" : "") +
+                " parts=" + str::from_u64(stream_plan->emissions.size());
+  return true;
 }
 
 }  // namespace kestrel::engine

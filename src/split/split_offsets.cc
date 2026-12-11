@@ -30,13 +30,15 @@ std::optional<std::int64_t> parse_delta(std::string_view text) {
 
 std::optional<std::size_t> resolve_marker(std::string_view spec, std::string_view marker,
                                           std::optional<std::size_t> sni_offset,
-                                          std::size_t payload_len) {
+                                          std::size_t payload_len, std::size_t base,
+                                          std::size_t /*sni_len*/) {
   const std::string_view suffix = spec.substr(marker.size());
   const auto delta = parse_delta(suffix);
   if (!delta.has_value() || !sni_offset.has_value()) {
     return std::nullopt;
   }
-  const auto computed = static_cast<std::int64_t>(*sni_offset) + *delta;
+  const auto computed =
+      static_cast<std::int64_t>(*sni_offset) + static_cast<std::int64_t>(base) + *delta;
   if (computed <= 0) {
     return std::nullopt;
   }
@@ -51,7 +53,7 @@ std::optional<std::size_t> resolve_marker(std::string_view spec, std::string_vie
 
 std::optional<std::size_t> resolve_position(std::string_view spec,
                                             std::optional<std::size_t> sni_offset,
-                                            std::size_t payload_len) {
+                                            std::size_t payload_len, std::size_t sni_len) {
   const std::string_view text = str::trim(spec);
   if (text.empty()) {
     return std::nullopt;
@@ -65,13 +67,19 @@ std::optional<std::size_t> resolve_position(std::string_view spec,
     return static_cast<std::size_t>(*value);
   }
   if (text == "sni" || text == "host") {
-    return resolve_marker(text, text, sni_offset, payload_len);
+    return resolve_marker(text, text, sni_offset, payload_len, 0, sni_len);
+  }
+  if (text.rfind("sni_mid", 0) == 0) {
+    return resolve_marker(text, "sni_mid", sni_offset, payload_len, sni_len / 2u, sni_len);
+  }
+  if (text.rfind("host_mid", 0) == 0) {
+    return resolve_marker(text, "host_mid", sni_offset, payload_len, sni_len / 2u, sni_len);
   }
   if (text.rfind("sni", 0) == 0) {
-    return resolve_marker(text, "sni", sni_offset, payload_len);
+    return resolve_marker(text, "sni", sni_offset, payload_len, 0, sni_len);
   }
   if (text.rfind("host", 0) == 0) {
-    return resolve_marker(text, "host", sni_offset, payload_len);
+    return resolve_marker(text, "host", sni_offset, payload_len, 0, sni_len);
   }
   return std::nullopt;
 }

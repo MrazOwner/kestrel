@@ -47,12 +47,23 @@ struct Chunk {
 // has no SNI). Returns nullopt for malformed specs or offsets outside (0, len).
 [[nodiscard]] std::optional<std::size_t> resolve_position(std::string_view spec,
                                                           std::optional<std::size_t> sni_offset,
-                                                          std::size_t payload_len);
+                                                          std::size_t payload_len,
+                                                          std::size_t sni_len = 0);
 
 // Concatenates chunk lists in the requested wire order (disorder sends the
 // second part first).
 [[nodiscard]] std::vector<Chunk> order_chunks(const std::vector<Chunk>& first,
                                               const std::vector<Chunk>& second, Order order);
+
+// Builds replacement TCP segments for the whole reassembled ClientHello stream
+// (multi-split): `cuts` are offsets inside `stream` (sorted, unique), pieces are
+// chunked to `max_segment`. With Order::disorder the tail (from `disorder_from`,
+// or the whole list when nullopt) is sent first.
+[[nodiscard]] Result<Plan> plan_tcp_stream(const pkt::PktView& packet,
+                                           std::span<const std::uint8_t> stream,
+                                           const std::vector<std::size_t>& cuts, Order order,
+                                           std::optional<std::size_t> disorder_from,
+                                           std::size_t max_segment = 1400);
 
 // Builds replacement TCP segments for one outgoing data packet. The caller must
 // DROP the original: emissions cover the same bytes in the same sequence space.

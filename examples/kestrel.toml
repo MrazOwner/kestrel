@@ -32,8 +32,8 @@ soundcloud_nets = { file = "lists/soundcloud-ips.txt" }
 lists = ["youtube", "googlevideo", "youtube_user"]
 l7 = "tls"
 dports = [443]
-dpi = "reassembling"
-do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq+ts, padencap=96)"
+# best.conf recipe: multisplit around the SNI, tail sent first (split_reverse=1).
+do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_mid)"
 
 # QUIC is intentionally left untouched in the default profile: the experimental
 # quic-desync step can break YouTube's QUIC fallback on some ISPs. Use
@@ -69,7 +69,8 @@ do = "ipfrag(abs:64)"
 lists = ["soundcloud"]
 l7 = "tls"
 dports = [443]
-do = "split(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
+# best.conf base rule: split_sni=midsld, segments=3, split_reverse=1.
+do = "split(at=sni_mid) -> split(at=sni_mid+3) -> disorder"
 
 # --- Broad fallback ---------------------------------------------------------
 # Everything else from broad.txt (github, reddit, twitch, roblox, etc.).
@@ -77,7 +78,7 @@ do = "split(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
 lists = ["broad"]
 l7 = "tls"
 dports = [443]
-do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+badsum+badseq)"
+do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_mid)"
 
 # Last resort for TLS hosts that are in no list: same recipe without tlsrec.
 [strategy.default_tls]

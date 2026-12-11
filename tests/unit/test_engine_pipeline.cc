@@ -661,3 +661,50 @@ do = "quic-desync(fake_ttl=4, repeats=1, at=abs:64)"
   CHECK_EQ(explanation->strategy, std::string("youtube_quic"));
   CHECK_EQ(explanation->host, std::string("www.youtube.com"));
 }
+
+TEST(pipeline_multi_split_reverses_the_whole_client_hello) {
+  const auto hello = kestrel::testutil::build_client_hello("www.youtube.com", 1900);
+  CHECK(hello.size() > 1400);
+
+  const std::string text = R"CFG(
+schema_version = 2
+
+[strategy.youtube_tls]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni_mid) -> split(at=sni_mid+3) -> disorder"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "multi.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+
+  // The ClientHello spans two TCP segments: hold the first, plan on completion.
+  const std::size_t first_len = 1428;
+  CHECK(harness.feed(slice(hello, 0, first_len), 800) == kestrel::engine::Verdict::hold);
+  const auto second = harness.feed(slice(hello, first_len, hello.size() - first_len), 900);
+  CHECK(second == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK(plans[0].reason.find("multi-split") != std::string::npos);
+  CHECK(plans[0].reason.find("disorder") != std::string::npos);
+  CHECK_EQ(plans[0].drop_ids.size(), 2u);  // both original CH segments are dropped
+
+  // Emissions cover exactly the ClientHello, chunked and in reverse order.
+  std::size_t total = 0;
+  std::uint32_t previous_seq = 0;
+  bool first = true;
+  for (const auto& emission : plans[0].emissions) {
+    const auto view = kestrel::pkt::parse(emission.bytes);
+    CHECK(view.has_value());
+    const auto tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
+    CHECK(tcp.has_value());
+    CHECK(view->payload_len <= 1400u);
+    total += view->payload_len;
+    if (!first) {
+      CHECK(tcp->seq < previous_seq);  // disorder sends the tail first
+    }
+    previous_seq = tcp->seq;
+    first = false;
+  }
+  CHECK_EQ(total, hello.size());
+}

@@ -137,13 +137,14 @@ Result<bool> validate(const Config& config) {
       const std::string where = path(base, i);
       const std::string kind = std::string(to_string(step.kind));
 
-      const bool needs_position = step.kind == StepKind::split || step.kind == StepKind::disorder ||
-                                  step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec ||
-                                  step.kind == StepKind::tamper;
+      // disorder without a position means "reverse the whole split list".
+      const bool needs_position = step.kind == StepKind::split || step.kind == StepKind::ipfrag ||
+                                  step.kind == StepKind::tlsrec || step.kind == StepKind::tamper;
       if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
       }
-      if (!needs_position && !step.at.empty() && step.kind != StepKind::quic_desync) {
+      if (!needs_position && !step.at.empty() && step.kind != StepKind::quic_desync &&
+          step.kind != StepKind::disorder) {
         return fail(Err::config, where + ".at: not used by '" + kind + "'");
       }
       if (step.kind == StepKind::seqovl && (step.overlap == 0 || step.overlap > 1024)) {

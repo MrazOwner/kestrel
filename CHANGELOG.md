@@ -4,6 +4,20 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.19.0] - 2026-12-11
+
+### Добавлено (multisplit + reverse, как в best.conf)
+
+- Мультиразрез: стратегия может содержать несколько `split` и `disorder`; план
+  строится по **всему reassembled ClientHello** (а не по первому TCP-сегменту),
+  все исходные сегменты CH дропаются, emissions покрывают весь CH и нарезаются
+  ≤ MSS. Ретрансмиты внутри CH переигрывают сохранённый план.
+- `disorder` без позиции = reverse (split_reverse=1), с позицией = tail-first.
+- Новые позиции: `sni_mid`, `host_mid`, `sni_mid±N` (midsld).
+- `examples/kestrel.toml`: YouTube и SoundCloud переведены на рабочий рецепт
+  `multisplit + reverse` (SoundCloud: `split_sni=midsld, segments=3, split_reverse=1`).
+- Тестов 215 (+1: двухсегментный CH, reverse-порядок, покрытие байтов).
+
 ## [0.18.0] - 2026-12-11
 
 ### Добавлено (QUIC crypto, этап 2)

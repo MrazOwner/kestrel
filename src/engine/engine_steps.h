@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "configs/cfg_model.h"
@@ -17,5 +18,12 @@ namespace kestrel::engine {
 [[nodiscard]] bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
                               std::optional<std::size_t> sni_offset, std::uint8_t default_ttl,
                               PendingPlan& plan);
+
+// Multi-split: one plan over the whole reassembled ClientHello.
+[[nodiscard]] bool build_stream_plan(const std::vector<cfg::Step>& steps,
+                                     const pkt::PktView& first_packet,
+                                     std::span<const std::uint8_t> stream,
+                                     std::optional<std::size_t> sni_offset, std::size_t sni_len,
+                                     std::uint8_t default_ttl, PendingPlan& plan);
 
 }  // namespace kestrel::engine
