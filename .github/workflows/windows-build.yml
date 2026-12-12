@@ -21,19 +21,39 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Configure
-        run: >
-          cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
-          -DKESTREL_WINDIVERT_ROOT="${{ github.workspace }}/third_party/windivert"
+        shell: pwsh
+        run: |
+          cmake -S . -B build/windows `
+            -DKESTREL_WINDIVERT_ROOT="${{ github.workspace }}/third_party/windivert" 2>&1 |
+            Tee-Object -FilePath configure.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build
-        run: cmake --build build/windows --config Release
+        shell: pwsh
+        run: |
+          cmake --build build/windows --config Release 2>&1 |
+            Tee-Object -FilePath build.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-build-logs
+          path: |
+            configure.log
+            build.log
+          if-no-files-found: ignore
 
       - name: Stage runnable folder
         shell: pwsh
         run: |
           $exe = "build/windows/Release/kestrel.exe"
           if (-not (Test-Path $exe)) { $exe = "build/windows/kestrel.exe" }
-          if (-not (Test-Path $exe)) { throw "kestrel.exe not found after build" }
+          if (-not (Test-Path $exe)) {
+            Get-ChildItem -Recurse build/windows | Select-Object FullName
+            throw "kestrel.exe not found after build"
+          }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item $exe dist
           Copy-Item "third_party/windivert/x64/WinDivert.dll" dist
