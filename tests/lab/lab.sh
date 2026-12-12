@@ -337,6 +337,7 @@ record() {  # name domain expect got seconds
   cp "$TMP_ROOT/kestrel.log" "$RUN_DIR/logs/$name.kestrel.log" 2>/dev/null || true
   cp "$TMP_ROOT/sim.log"      "$RUN_DIR/logs/$name.sim.log" 2>/dev/null || true
   cp "$TMP_ROOT/sink.log"     "$RUN_DIR/logs/$name.sink.log" 2>/dev/null || true
+  cp "$TMP_ROOT/server.log"   "$RUN_DIR/logs/$name.server.log" 2>/dev/null || true
   printf '%-28s %-32s expect=%-6s got=%-6s %s %ss drops=%s fakes=%s %s %s\n' \
     "$name" "$domain" "$expect" "$got" "$result" "$seconds" "$drops" "$fakes" "$plan_metrics" \
     "$detail" | tee -a "$SUMMARY"

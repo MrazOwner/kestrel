@@ -226,16 +226,17 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
     if (flow.decided) {
       return flow.blocked;
     }
-    // Passive reassembly: packets flow through while the stream is buffered;
-    // the packet that completes a blocked ClientHello is dropped and the flow
-    // is pinned blocked (retransmissions keep getting dropped).
+    // Passive reassembly: packets flow through while the stream is buffered
+    // (a real DPI must not drop them, otherwise it could not decide later);
+    // only the packet that completes a blocked ClientHello is dropped and the
+    // flow stays blocked.
     const auto& stream = flow.stream;
     if (stream.size() < 5 || stream[0] != 0x16) {
-      return true;
+      return false;
     }
     const std::size_t record_len = (static_cast<std::size_t>(stream[3]) << 8u) | stream[4];
     if (5 + record_len > stream.size()) {
-      return true;
+      return false;
     }
     const std::span<const std::uint8_t> handshake(stream.data() + 5, record_len);
     if (handshake.size() < 4 || handshake[0] != 1) {
