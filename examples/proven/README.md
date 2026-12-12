@@ -22,3 +22,11 @@ set we compare every future change against.
   `10-yt-split-sni.toml` did NOT work; `12-yt-midsld-seqovl12.toml` was not
   needed for this result.
 - Notes: no fake packets in this profile; no Discord/SoundCloud/QUIC rules.
+
+## all-best.toml (hypothesis, not yet proven)
+
+Combined profile built by copying the proven YouTube strategy unchanged and
+applying the same `split(at=midsld) -> disorder(at=midsld)` recipe to
+SoundCloud and Discord TLS/gateway/CDN. QUIC and Discord voice (UDP/WebRTC)
+are intentionally untouched. To be validated on the provider before it can be
+called proven.
