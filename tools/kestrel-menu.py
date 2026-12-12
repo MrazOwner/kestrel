@@ -36,7 +36,7 @@ try:
 except Exception:  # keep the procedural fallback when the generator was not run
     ART_MODULE = None
 
-KITTY_IMAGE = os.path.join(SCRIPT_DIR, "art", "kestrel-256.png")
+KITTY_IMAGE = os.path.join(SCRIPT_DIR, "art", "kestrel-tight.png")
 
 
 def kitty_supported():
@@ -423,11 +423,13 @@ SPRITE_MARK = build_mark()
 
 if ART_MODULE is not None:
     PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
-    SPRITE = ART_MODULE.LOGO_40
+    SPRITE = ART_MODULE.LOGO_64
     SPRITE_56 = ART_MODULE.LOGO_56
+    SPRITE_40 = ART_MODULE.LOGO_40
     SPRITE_MARK = ART_MODULE.MARK_40
 else:
     SPRITE_56 = None
+    SPRITE_40 = None
 
 
 def scale_grid(grid, scale):
@@ -1045,11 +1047,14 @@ class App:
                 self.kitty_pending = (cells_w, art_rows)
                 return lines[:rows]
 
-        art = render_halfblock(SPRITE, th)                # 40x22 cells
-        if SPRITE_56 is not None:
-            big_art = render_halfblock(SPRITE_56, th)      # 56x31 cells
-            if (len(big_art[0]) + 2 <= width and len(big_art) + 1 + 6 + 2 <= rows):
-                art = big_art
+        art = render_halfblock(SPRITE_40 if SPRITE_40 else SPRITE, th)
+        for grid in (SPRITE, SPRITE_56, SPRITE_40):
+            if grid is None:
+                continue
+            cand = render_halfblock(grid, th)
+            if (len(cand[0]) + 2 <= width and len(cand) + 1 + 6 + 2 <= rows):
+                art = cand
+                break
         wm = []
         room = rows - len(art) - 2
         big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
@@ -1099,11 +1104,14 @@ class App:
                 self.kitty_pending = (cells_w, art_rows)
                 return lines[:rows]
 
-        art = render_halfblock(SPRITE, th)                # 40x22 cells
-        if SPRITE_56 is not None:
-            big_art = render_halfblock(SPRITE_56, th)      # 56x31 cells
-            if (len(big_art[0]) + 2 <= width and len(big_art) + 1 + 6 + 2 <= rows):
-                art = big_art
+        art = render_halfblock(SPRITE_40 if SPRITE_40 else SPRITE, th)
+        for grid in (SPRITE, SPRITE_56, SPRITE_40):
+            if grid is None:
+                continue
+            cand = render_halfblock(grid, th)
+            if (len(cand[0]) + 2 <= width and len(cand) + 1 + 6 + 2 <= rows):
+                art = cand
+                break
         wm = []
         room = rows - len(art) - 2
         big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])

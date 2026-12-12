@@ -40,7 +40,9 @@ Art: the scene is a 64x58 pixel grid rendered to terminal cells with half
 blocks; the header uses a cropped 24x24 mark and a 7-row block wordmark that is
 picked by terminal width. `kestrel-menu-art.png` is the sprite preview.
 
-The art source is `tools/art/kestrel-256.png` (256x256). Like Serpantinum's
+The art source is `tools/art/kestrel-256.png` (256x256). The generator
+auto-trims transparent margins (`tools/art/kestrel-tight.png`, used by the kitty
+path) and builds a 64x64 grid by exact 4:1 majority (no blur). Like Serpantinum's
 `logo_pixel.py`, the TUI keeps **one clean pixel grid** instead of noisy
 downscales: `tools/art/build_art.py` (Pillow, dev-time only) writes
 `tools/kestrel_art.py` with `LOGO_40` (40x44, exact source palette), plus

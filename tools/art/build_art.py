@@ -28,6 +28,7 @@ from PIL import Image
 HERE = pathlib.Path(__file__).resolve().parent
 OUT_MODULE = HERE.parent / "kestrel_art.py"
 OUT_PREVIEW = HERE.parent / "kestrel-menu-art.png"
+OUT_TIGHT = HERE / "kestrel-tight.png"
 BG = (16, 18, 24)
 LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
@@ -84,6 +85,21 @@ def grid_strings(classes):
     return tuple("".join("." if idx < 0 else LETTERS[idx] for idx in row) for row in classes)
 
 
+def trim_square(img, pad_ratio=0.05):
+    """Trim transparent margins, then pad to a centred square (subject fills it)."""
+    rgba = img.convert("RGBA")
+    bbox = rgba.getbbox()
+    if bbox:
+        rgba = rgba.crop(bbox)
+    w, h = rgba.size
+    side = max(w, h)
+    pad = int(side * pad_ratio)
+    side += 2 * pad
+    out = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    out.paste(rgba, ((side - w) // 2, (side - h) // 2))
+    return out.resize((256, 256), Image.NEAREST)
+
+
 def pad(classes, n):
     w = len(classes[0]) + 2 * n
     empty = [-1] * w
@@ -118,6 +134,9 @@ def main():
     palette = exact_palette(img)
     print("palette:", palette)
 
+    tight = trim_square(img)
+    tight.save(OUT_TIGHT)
+    logo64 = pixel_grid(tight, palette, 64, 64)     # exact 4:1 from 256: no blur
     logo = pixel_grid(img, palette, 40, 44)
     logo56 = pixel_grid(img, palette, 56, 62)
     mark_src = img.crop((62, 3, 242, 183))
@@ -138,7 +157,8 @@ def main():
         lines.append(f'    "{LETTERS[i]}": ({r}, {g}, {b}),')
     lines.append("}")
     lines.append("")
-    for name, grid in (("LOGO_40", grid_strings(logo)),
+    for name, grid in (("LOGO_64", grid_strings(logo64)),
+                       ("LOGO_40", grid_strings(logo)),
                        ("LOGO_56", grid_strings(logo56)),
                        ("MARK_24", grid_strings(mark24)),
                        ("MARK_32", grid_strings(mark32)),
@@ -149,7 +169,7 @@ def main():
         lines.append(")")
         lines.append("")
     OUT_MODULE.write_text("\n".join(lines))
-    halfblock_preview(grid_strings(logo56), palette, OUT_PREVIEW)
+    halfblock_preview(grid_strings(logo64), palette, OUT_PREVIEW)
     print("wrote", OUT_MODULE, "and", OUT_PREVIEW)
 
 
