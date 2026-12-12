@@ -24,6 +24,7 @@ import select
 import shutil
 import signal
 import struct
+import subprocess
 import sys
 import termios
 import time
@@ -65,6 +66,57 @@ def kitty_transmit(path, image_id, chunk=4096):
         more = 1 if start + chunk < len(payload) else 0
         seqs.append(f"\x1b_Ga=t,f=100,i={image_id},q=2,m={more};{part}\x1b\\")
     return "".join(seqs)
+
+
+# ---------------------------------------------------------------------------
+# Persistent menu state and runtime helpers
+# ---------------------------------------------------------------------------
+
+STATE_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
+                         "kestrel-menu")
+STATE_PATH = os.path.join(STATE_DIR, "state.json")
+
+SCHEMES = {
+    "amber":    {"accent": (232, 168, 74),  "hi": (250, 205, 120), "sel": (52, 44, 30)},
+    "lavender": {"accent": (186, 156, 235), "hi": (216, 196, 255), "sel": (40, 34, 52)},
+    "mint":     {"accent": (126, 200, 154), "hi": (176, 236, 196), "sel": (28, 46, 38)},
+    "ice":      {"accent": (122, 186, 232), "hi": (172, 220, 250), "sel": (28, 40, 52)},
+    "rose":     {"accent": (224, 142, 160), "hi": (250, 186, 200), "sel": (50, 32, 40)},
+    "mono":     {"accent": (196, 196, 196), "hi": (236, 236, 236), "sel": (42, 42, 42)},
+}
+
+
+def load_state():
+    try:
+        with open(STATE_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, indent=2, ensure_ascii=False)
+            fh.write("\n")
+    except OSError:
+        pass
+
+
+def find_kestrel():
+    """Locate the kestrel binary: env override, PATH, then repo builds."""
+    candidates = [os.environ.get("KESTREL_BIN"), shutil.which("kestrel")]
+    repo = os.path.dirname(os.path.realpath(__file__))
+    candidates += [
+        os.path.join(repo, "..", "build", "release", "kestrel"),
+        os.path.join(repo, "..", "build", "debug", "kestrel"),
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return os.path.realpath(candidate)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -135,7 +187,7 @@ class Theme:
     DIM = "\x1b[2m"
     REV = "\x1b[7m"
 
-    def __init__(self) -> None:
+    def __init__(self, scheme: str = "amber") -> None:
         term = os.environ.get("TERM", "").lower()
         colorterm = os.environ.get("COLORTERM", "").lower()
         if os.environ.get("NO_COLOR") or term == "dumb":
@@ -149,18 +201,19 @@ class Theme:
         else:
             self.depth = 4
 
+        colors = SCHEMES.get(scheme, SCHEMES["amber"])
         self.bg_page = (16, 18, 24)
-        self.c_accent = (232, 168, 74)      # amber (kestrel)
-        self.c_accent_hi = (250, 205, 120)
+        self.c_accent = colors["accent"]
+        self.c_accent_hi = colors["hi"]
         self.c_text = (232, 230, 224)
         self.c_sub = (168, 164, 154)
         self.c_muted = (110, 108, 102)
         self.c_border = (74, 70, 64)
-        self.c_border_hi = (232, 168, 74)
+        self.c_border_hi = colors["accent"]
         self.c_success = (150, 200, 140)
         self.c_warn = (240, 190, 110)
         self.c_danger = (230, 120, 120)
-        self.c_sel_bg = (48, 42, 32)
+        self.c_sel_bg = colors["sel"]
         self.c_pill_bg = (38, 36, 32)
         self.c_lav = (190, 160, 230)
         self.mono_shades = " .:-=+*#%@"
@@ -745,15 +798,6 @@ VERSIONS = [
 ]
 MIN_ROLLBACK = "v0.15.0"
 
-CONFIGS = [
-    ("all-best.toml", "proven", "YouTube + SoundCloud + Discord"),
-    ("youtube-best.toml", "proven", "midsld + disorder"),
-    ("soundcloud-best.toml", "proven", "ipfrag(abs:64)"),
-    ("discord-best.toml", "proven", "multisplit 3 + udp-fake"),
-    ("11-yt-midsld-disorder.toml", "ab", "YouTube A/B"),
-    ("03-split-fake.toml", "ab", "old split+fake baseline"),
-]
-
 CHANGELOG = [
     ("Added", "udp-fake(blob, repeats) + STUN/RTP detection for Discord RTC"),
     ("Changed", "SoundCloud uses ipfrag(abs:64) (proven faster than reordering)"),
@@ -766,7 +810,8 @@ MAIN_ITEMS = [
     ("configs", "Configs", "proven / experimental / custom profiles"),
     ("versions", "Versions & rollback", "download any version from v0.15.0"),
     ("update", "Update", "check, changelog, staged update"),
-    ("service", "Service", "systemd enable/disable, logs"),
+    ("service", "Service", "start, stop, enable, install"),
+    ("settings", "Settings", "colour scheme, graphics"),
     ("privacy", "Privacy", "network calls, zero telemetry"),
     ("diagnostics", "Diagnostics", "doctor, status, dump"),
     ("about", "About", "art, version, keys"),
@@ -779,15 +824,22 @@ MAIN_ITEMS = [
 
 class App:
     def __init__(self):
-        self.theme = Theme()
+        self.state = load_state()
+        self.scheme = self.state.get("scheme", "amber")
+        self.theme = Theme(self.scheme)
         self.term = Terminal()
+        self.kestrel = find_kestrel()
         self.screen = "main"
         self.cursor = 0
         self.ver_cursor = 0
         self.cfg_cursor = 0
+        self.set_cursor = 0
         self.toast = ""
         self.toast_until = 0.0
-        self.trial_badge = "TRIAL UI · no real logic"
+        self.trial_badge = "service + configs live · update/rollback mocked"
+        self._dirty = True
+        self.status_cache = (0.0, None)
+        self.version_label = self.detect_version()
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
@@ -798,6 +850,10 @@ class App:
         self.kitty_image = None
         self.choose_variant(random.randrange(len(self.variants)))
         self.kitty = kitty_supported() and self.term.tty
+        if self.state.get("kitty") == "on":
+            self.kitty = True
+        elif self.state.get("kitty") == "off":
+            self.kitty = False
         self.kitty_geo = None
         self.kitty_pending = None
         self.kitty_sent = False
@@ -817,6 +873,189 @@ class App:
                 nxt += 1
             self.choose_variant(nxt)
         self.notify(f"sprite {self.variant + 1}/{len(self.variants)}")
+
+    # -- runtime helpers -------------------------------------------------------
+    def detect_version(self):
+        if not self.kestrel:
+            return "v0.25.0"
+        proc = self._run([self.kestrel, "--version"], timeout=4)
+        if proc is not None and proc.returncode == 0 and proc.stdout.strip():
+            first = proc.stdout.strip().splitlines()[0].split()
+            if len(first) >= 2:
+                return "v" + first[1]
+        return "v0.25.0"
+
+    def _run(self, argv, timeout=6):
+        try:
+            return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    def kestrel_status(self):
+        """Live daemon status from the control socket (cached for one second)."""
+        if not self.kestrel:
+            return None
+        now = time.monotonic()
+        if now - self.status_cache[0] < 1.0:
+            return self.status_cache[1]
+        proc = self._run([self.kestrel, "status", "--json"], timeout=4)
+        data = None
+        if proc is not None and proc.returncode == 0:
+            try:
+                data = json.loads(proc.stdout.strip().splitlines()[-1])
+            except (ValueError, IndexError):
+                data = None
+        self.status_cache = (now, data)
+        return data
+
+    def service_state(self):
+        active = self._run(["systemctl", "is-active", "kestrel.service"], timeout=3)
+        enabled = self._run(["systemctl", "is-enabled", "kestrel.service"], timeout=3)
+        return ((active.stdout.strip() if active else "unknown"),
+                (enabled.stdout.strip() if enabled else "unknown"))
+
+    def has_unit(self):
+        for path in ("/etc/systemd/system/kestrel.service",
+                     "/usr/lib/systemd/system/kestrel.service",
+                     "/usr/local/lib/systemd/system/kestrel.service"):
+            if os.path.isfile(path):
+                return True
+        return False
+
+    def _suspend(self):
+        self.term.kitty_clear()
+        self.term.leave()
+
+    def _resume(self):
+        self.term.enter()
+        self.kitty_sent = False
+        self._dirty = True
+
+    def ensure_sudo(self):
+        if os.geteuid() == 0:
+            return True
+        self._suspend()
+        print("\nkestrel-menu: this action needs root. Enter your sudo password below.\n")
+        try:
+            rc = subprocess.call(["sudo", "-v"])
+        except OSError:
+            rc = 1
+        self._resume()
+        if rc != 0:
+            self.notify("sudo failed", 3.0)
+        return rc == 0
+
+    def run_external(self, argv, pause=False):
+        self._suspend()
+        print("\n$ " + " ".join(argv) + "\n")
+        try:
+            rc = subprocess.call(argv)
+        except OSError as exc:
+            print(exc)
+            rc = 127
+        if pause:
+            try:
+                input("\nEnter to return to kestrel-menu...")
+            except EOFError:
+                pass
+        self._resume()
+        return rc
+
+    def privileged(self, argv, pause=False):
+        if os.geteuid() != 0:
+            argv = ["sudo"] + list(argv)
+        return self.run_external(list(argv), pause=pause)
+
+    def write_root_file(self, path, content):
+        if os.geteuid() == 0:
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(content)
+                return 0
+            except OSError:
+                return 1
+        try:
+            proc = subprocess.run(["sudo", "tee", path], input=content, text=True,
+                                  capture_output=True)
+            return proc.returncode
+        except OSError:
+            return 1
+
+    def apply_scheme(self, name):
+        self.scheme = name
+        self.theme = Theme(name)
+        self.state["scheme"] = name
+        save_state(self.state)
+        self.notify("colour scheme: " + name)
+
+    def set_kitty(self, mode):
+        self.state["kitty"] = mode
+        save_state(self.state)
+        base = kitty_supported() and self.term.tty
+        self.kitty = {"on": True, "off": False}.get(mode, base)
+        if self.kitty:
+            self.kitty_sent = False
+        self.notify("graphics: " + mode)
+
+    def apply_config(self, path):
+        if not os.path.isfile(path):
+            self.notify("config not found: " + path, 3.0)
+            return
+        if not self.kestrel:
+            self.notify("kestrel binary not found", 3.0)
+            return
+        check = self._run([self.kestrel, "config", "check", "--config", path])
+        if check is None or check.returncode != 0:
+            tail = ""
+            if check is not None:
+                text = (check.stdout + check.stderr).strip().splitlines()
+                tail = text[-1] if text else ""
+            self.notify("config check failed: " + tail[:70], 4.0)
+            return
+        if not self.ensure_sudo():
+            return
+        rc = self.privileged(["install", "-D", "-m", "0644", path, "/etc/kestrel/kestrel.toml"])
+        if rc != 0:
+            self.notify("failed to install config", 3.0)
+            return
+        drop_dir = "/etc/systemd/system/kestrel.service.d"
+        self.privileged(["mkdir", "-p", drop_dir])
+        drop = "[Service]\nEnvironment=KESTREL_CONFIG=/etc/kestrel/kestrel.toml\n"
+        if self.write_root_file(os.path.join(drop_dir, "config.conf"), drop) != 0:
+            self.notify("failed to write systemd drop-in", 3.0)
+            return
+        self.privileged(["systemctl", "daemon-reload"])
+        if self.has_unit():
+            self.privileged(["systemctl", "restart", "kestrel.service"])
+        self.state["config"] = path
+        save_state(self.state)
+        self.notify("config applied: " + os.path.basename(path), 3.5)
+
+    def service_action(self, action):
+        if action == "install":
+            script = os.path.join(SCRIPT_DIR, "..", "packaging", "install.sh")
+            if not os.path.isfile(script):
+                self.notify("packaging/install.sh not found", 3.0)
+                return
+            self.privileged([os.path.abspath(script)], pause=True)
+            self.notify("install finished", 3.0)
+            return
+        if not self.ensure_sudo():
+            return
+        commands = {
+            "start": ["systemctl", "start", "kestrel.service"],
+            "stop": ["systemctl", "stop", "kestrel.service"],
+            "restart": ["systemctl", "restart", "kestrel.service"],
+            "enable": ["systemctl", "enable", "kestrel.service"],
+            "disable": ["systemctl", "disable", "kestrel.service"],
+        }
+        argv = commands.get(action)
+        if argv is None:
+            return
+        rc = self.privileged(argv)
+        self.status_cache = (0.0, None)
+        self.notify(f"{action}: " + ("ok" if rc == 0 else "failed"), 3.0)
 
     def notify(self, text, seconds=2.2):
         self.toast = text
@@ -885,7 +1124,7 @@ class App:
             left = pad(menu_lines[idx] if idx < len(menu_lines) else "", left_w)
             card.append(left + th.style("│ ", fg=th.c_border) + (detail[idx] if idx < len(detail) else ""))
         out.extend(frame(th, card, bw, title="kestrel", color=th.c_border_hi,
-                         right_badge=th.style("v0.25.0", fg=th.c_muted)))
+                         right_badge=th.style(self.version_label, fg=th.c_muted)))
         out.append("")
         out.append(key_hints(th, [("↑↓", "move"), ("Enter", "open"), ("?", "keys"), ("q", "quit")], bw))
         return out
@@ -894,16 +1133,29 @@ class App:
         th = self.theme
         key = MAIN_ITEMS[self.cursor][0]
         if key == "overview":
+            data = self.kestrel_status()
+            active, enabled = self.service_state()
+            running = data is not None
+            config = self.state.get("config")
+            config_name = os.path.basename(config) if config else "built-in default"
+            uptime = "-"
+            counters = "-"
+            flows = "-"
+            if data:
+                secs = int(data.get("uptime_s", 0) or 0)
+                uptime = f"{secs // 3600}h {secs % 3600 // 60}m"
+                flows = str(data.get("flows", "-"))
+                counters = str(data.get("counters", "-"))[:60]
+            status = (th.style("● running", fg=th.c_success, bold=True) if running
+                      else th.style("● not running", fg=th.c_danger, bold=True))
             return [
                 th.style("Status", fg=th.c_sub, bold=True),
-                th.style("● running", fg=th.c_success, bold=True) + th.style("  systemd: enabled", fg=th.c_muted),
-                "config  " + th.style("all-best.toml", fg=th.c_accent_hi) + th.style("  proven", fg=th.c_success),
-                "uptime  3h 12m" + th.style("   packets 1.2M · fakes 9", fg=th.c_muted),
+                status + th.style(f"  service: {active} · {enabled}", fg=th.c_muted),
+                "config  " + th.style(config_name, fg=th.c_accent_hi),
+                f"uptime  {uptime}" + th.style(f"   flows {flows}", fg=th.c_muted),
+                th.style("counters " + counters, fg=th.c_muted),
                 "",
-                th.style("last events", fg=th.c_sub, bold=True),
-                th.style("  youtube.com   split midsld+disorder", fg=th.c_text),
-                th.style("  discord.com   multisplit(3)  · RTC 41 ms", fg=th.c_text),
-                th.style("  soundcloud    ipfrag(abs:64)", fg=th.c_text),
+                th.style("Service: start/stop · Configs: apply and restart", fg=th.c_muted),
             ]
         if key == "configs":
             return [th.style("proven profiles", fg=th.c_sub, bold=True),
@@ -924,10 +1176,19 @@ class App:
                     th.style("network: GitHub only, on request", fg=th.c_muted),
                     "", th.style("trial: check/update are mocked", fg=th.c_warn)]
         if key == "service":
+            active, enabled = self.service_state()
+            unit = "installed" if self.has_unit() else th.style("not installed", fg=th.c_warn)
             return [th.style("Service", fg=th.c_sub, bold=True),
-                    "unit     kestrel.service",
-                    "state    " + th.style("active", fg=th.c_success) + " · enabled",
-                    "", th.style("trial: start/stop/enable are mocked", fg=th.c_warn)]
+                    "unit     kestrel.service (" + unit + ")",
+                    "state    " + active + " · " + enabled,
+                    "", th.style("s start · x stop · r restart", fg=th.c_muted),
+                    th.style("e enable · d disable · i install", fg=th.c_muted)]
+        if key == "settings":
+            mode = self.state.get("kitty", "auto")
+            return [th.style("Settings", fg=th.c_sub, bold=True),
+                    "colour scheme   " + th.style(self.scheme, fg=th.c_accent_hi),
+                    "graphics        " + th.style(mode, fg=th.c_text),
+                    "", th.style("enter opens the settings list", fg=th.c_muted)]
         if key == "privacy":
             return [th.style("Telemetry: OFF (always)", fg=th.c_success, bold=True),
                     th.style("Sends: nothing in this trial build", fg=th.c_text),
@@ -946,20 +1207,93 @@ class App:
         return []
 
     # -- configs screen -------------------------------------------------------
+    def config_items(self):
+        repo = os.path.dirname(SCRIPT_DIR)
+        items = []
+        for sub, badge in (("examples/proven", "proven"), ("examples/ab", "ab")):
+            directory = os.path.join(repo, sub)
+            try:
+                names = sorted(os.listdir(directory))
+            except OSError:
+                continue
+            for name in names:
+                if name.endswith(".toml"):
+                    items.append((name, os.path.join(directory, name), badge))
+        try:
+            for name in sorted(os.listdir("/etc/kestrel")):
+                if name.endswith(".toml"):
+                    items.append((name, os.path.join("/etc/kestrel", name), "system"))
+        except OSError:
+            pass
+        return items
+
     def render_configs(self, width, height):
         th = self.theme
         bw = self.box_width(width)
-        title = th.style("Configs", fg=th.c_accent, bold=True)
+        items = self.config_items()
+        if not items:
+            return self.render_info("Configs", ["no configs found"], width, height)
+        self.cfg_cursor = min(self.cfg_cursor, len(items) - 1)
+        visible = max(4, height - 12)
+        start = max(0, min(self.cfg_cursor - visible // 2, len(items) - visible))
+        active = self.state.get("config")
         rows = []
-        for idx, (name, badge, desc) in enumerate(CONFIGS):
-            sel = idx == self.cfg_cursor
-            mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if sel else "  "
-            badge_s = pill(th, badge, th.c_success if badge == "proven" else th.c_warn)
-            rows.append(mark + pad(name, 26) + " " + pad(badge_s, 10) + " " + th.style(desc, fg=th.c_muted))
+        for idx in range(start, min(len(items), start + visible)):
+            name, path, badge = items[idx]
+            selected = idx == self.cfg_cursor
+            mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+            badge_color = th.c_success if badge == "proven" else (th.c_warn if badge == "ab" else th.c_accent)
+            badge_s = pill(th, badge, badge_color)
+            current = th.style(" ●", fg=th.c_success) if path == active else "  "
+            rows.append(mark + pad(name, 30) + current + " " + badge_s)
         body = frame(th, rows, bw, title="configs", color=th.c_border_hi,
-                     right_badge=th.style("4 proven · 2 ab", fg=th.c_muted))
+                     right_badge=th.style(f"{len(items)} profiles", fg=th.c_muted))
         out = [th.style("Configs", fg=th.c_text, bold=True), ""] + body + [""]
-        out.append(key_hints(th, [("↑↓", "move"), ("Enter", "apply (mock)"), ("Esc", "back")], bw))
+        out.append(key_hints(th, [("↑↓", "move"), ("Enter", "apply and restart"),
+                                  ("Esc", "back")], bw))
+        return out
+
+    # -- service screen -------------------------------------------------------
+    def render_service(self, width, height):
+        th = self.theme
+        active, enabled = self.service_state()
+        data = self.kestrel_status()
+        unit = "installed" if self.has_unit() else th.style("not installed", fg=th.c_warn)
+        uptime = "-"
+        if data:
+            secs = int(data.get("uptime_s", 0) or 0)
+            uptime = f"{secs // 3600}h {secs % 3600 // 60}m"
+        lines = [
+            "unit      kestrel.service (" + unit + ")",
+            "active    " + (th.style(active, fg=th.c_success) if active == "active"
+                            else th.style(active, fg=th.c_danger)),
+            "enabled   " + enabled,
+            "daemon    " + (th.style("running", fg=th.c_success) if data
+                            else th.style("not running", fg=th.c_danger)),
+            "uptime    " + uptime,
+            "",
+            th.style("s start · x stop · r restart", fg=th.c_muted),
+            th.style("e enable · d disable · i install", fg=th.c_muted),
+        ]
+        return self.render_info("Service", lines, width, height)
+
+    # -- settings screen ------------------------------------------------------
+    def render_settings(self, width, height):
+        th = self.theme
+        bw = self.box_width(width)
+        mode = self.state.get("kitty", "auto")
+        values = [("colour scheme", self.scheme), ("graphics", mode)]
+        rows = []
+        for idx, (label, value) in enumerate(values):
+            selected = idx == self.set_cursor
+            mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+            rows.append(mark + pad(label, 18) + th.style("‹ " + value + " ›",
+                                                         fg=th.c_accent_hi, bold=True))
+        body = frame(th, rows, bw, title="settings", color=th.c_border_hi,
+                     right_badge=th.style("persisted", fg=th.c_muted))
+        out = [th.style("Settings", fg=th.c_text, bold=True), ""] + body + [""]
+        out.append(key_hints(th, [("↑↓", "move"), ("←→", "change"), ("Enter", "change"),
+                                  ("Esc", "back")], bw))
         return out
 
     # -- versions / rollback screen ------------------------------------------
@@ -1111,6 +1445,10 @@ class App:
             return self.render_versions(width, height)
         if self.screen == "update":
             return self.render_update(width, height)
+        if self.screen == "service":
+            return self.render_service(width, height)
+        if self.screen == "settings":
+            return self.render_settings(width, height)
         if self.screen == "about":
             return self.render_about(width)
         key = self.screen
@@ -1144,27 +1482,22 @@ class App:
                 self.cursor = (self.cursor - 1) % len(MAIN_ITEMS)
             elif key in ("ENTER", "\r", "\n"):
                 section = MAIN_ITEMS[self.cursor][0]
-                if section == "configs":
-                    self.screen = "configs"
-                elif section == "versions":
-                    self.screen = "versions"
-                elif section == "update":
-                    self.screen = "update"
-                elif section == "about":
-                    self.screen = "about"
+                if section in ("configs", "versions", "update", "service", "settings", "about"):
+                    self.screen = section
                 else:
-                    self.notify(f"trial UI: '{section}' is mocked (no logic)")
+                    self.notify("use the menu below; service actions live in Service")
             elif key == "q":
                 return False
         elif self.screen == "configs":
+            items = self.config_items()
             if key == "ESC":
                 self.screen = "main"
-            elif key in ("DOWN", "j"):
-                self.cfg_cursor = (self.cfg_cursor + 1) % len(CONFIGS)
-            elif key in ("UP", "k"):
-                self.cfg_cursor = (self.cfg_cursor - 1) % len(CONFIGS)
-            elif key in ("ENTER", "\r", "\n"):
-                self.notify(f"trial UI: apply '{CONFIGS[self.cfg_cursor][0]}' disabled")
+            elif key in ("DOWN", "j") and items:
+                self.cfg_cursor = (self.cfg_cursor + 1) % len(items)
+            elif key in ("UP", "k") and items:
+                self.cfg_cursor = (self.cfg_cursor - 1) % len(items)
+            elif key in ("ENTER", "\r", "\n") and items:
+                self.apply_config(items[self.cfg_cursor][1])
         elif self.screen == "versions":
             if key == "ESC":
                 self.screen = "main"
@@ -1181,6 +1514,31 @@ class App:
                 self.screen = "main"
             elif key in ("c", "u"):
                 self.notify("trial UI: update actions are mocked")
+        elif self.screen == "service":
+            if key == "ESC":
+                self.screen = "main"
+            elif key in ("s", "x", "r", "e", "d", "i"):
+                self.service_action({"s": "start", "x": "stop", "r": "restart",
+                                     "e": "enable", "d": "disable", "i": "install"}[key])
+        elif self.screen == "settings":
+            if key == "ESC":
+                self.screen = "main"
+            elif key in ("DOWN", "j"):
+                self.set_cursor = (self.set_cursor + 1) % 2
+            elif key in ("UP", "k"):
+                self.set_cursor = (self.set_cursor - 1) % 2
+            elif key in ("LEFT", "RIGHT", "ENTER", "\r", "\n"):
+                if self.set_cursor == 0:
+                    names = list(SCHEMES)
+                    step = -1 if key == "LEFT" else 1
+                    idx = names.index(self.scheme) if self.scheme in names else 0
+                    self.apply_scheme(names[(idx + step) % len(names)])
+                else:
+                    modes = ["auto", "on", "off"]
+                    cur = self.state.get("kitty", "auto")
+                    step = -1 if key == "LEFT" else 1
+                    idx = modes.index(cur) if cur in modes else 0
+                    self.set_kitty(modes[(idx + step) % len(modes)])
         elif self.screen == "about":
             if key == "ESC":
                 self.screen = "main"
@@ -1213,6 +1571,9 @@ class App:
         try:
             running = True
             while running:
+                if self._dirty:
+                    last = None
+                    self._dirty = False
                 lines = self.render()
                 if self.toast and time.monotonic() < self.toast_until:
                     toast = self.theme.style("◆ " + self.toast, fg=self.theme.c_warn, bold=True)
