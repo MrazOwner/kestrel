@@ -10,4 +10,5 @@ domains = ["youtube.com", "www.youtube.com", "googlevideo.com", "rr1---sn-test.g
 lists = ["domains"]
 l7 = "tls"
 dports = [443]
+dpi = "reassembling"
 do = "split(at=sni) -> fake(fool=ttl+badsum)"

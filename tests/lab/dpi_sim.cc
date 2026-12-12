@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "l7/l7_tls.h"
+#include "l7/l7_tls_ch.h"
 #include "quic/quic_crypto.h"
 
 namespace {
@@ -185,15 +186,21 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
                     std::to_string(ip[12]) + "." + std::to_string(ip[13]) + "." +
                     std::to_string(ip[14]) + "." + std::to_string(ip[15]);
 
-  if (state.cfg.mode == "stateless") {
-    // A stateless DPI inspects each packet independently (string match / single
-    // record parse); it never buffers across segments.
+  if (state.cfg.mode == "string") {
+    // A string-matching DPI looks for the blocked host anywhere in each packet
+    // (the common cheap implementation), no reassembly and no TLS parsing.
     for (const std::string& host : state.cfg.block) {
       if (payload_contains(payload, host)) {
-        log_event("drop stateless host=" + host + " flow=" + key);
+        log_event("drop string host=" + host + " flow=" + key);
         return true;
       }
     }
+    return false;
+  }
+
+  if (state.cfg.mode == "stateless") {
+    // A stateless DPI parses each packet independently (single TLS record);
+    // it never buffers across segments.
     const auto hello = kestrel::l7::parse_client_hello(payload);
     if (hello.status == kestrel::l7::HelloStatus::ok && sni_blocked(hello.sni, state.cfg.block)) {
       log_event("drop stateless sni=" + hello.sni + " flow=" + key);
@@ -215,17 +222,42 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
       std::copy(payload.begin(), payload.end(),
                 flow.stream.begin() + static_cast<std::ptrdiff_t>(relative));
     }
-    if (!flow.decided) {
-      const auto hello = kestrel::l7::parse_client_hello(flow.stream);
-      if (hello.status == kestrel::l7::HelloStatus::ok) {
-        flow.decided = true;
-        if (sni_blocked(hello.sni, state.cfg.block)) {
-          flow.blocked = true;
-          log_event("drop reassembled sni=" + hello.sni + " flow=" + key);
-        } else {
-          log_event("pass reassembled sni=" + hello.sni + " flow=" + key);
-        }
-      }
+    if (flow.decided) {
+      return flow.blocked;
+    }
+    // Hold (drop) until the first TLS record is complete: a reassembling DPI
+    // buffers the handshake instead of forwarding it.
+    const auto& stream = flow.stream;
+    if (stream.size() < 5 || stream[0] != 0x16) {
+      return true;
+    }
+    const std::size_t record_len = (static_cast<std::size_t>(stream[3]) << 8u) | stream[4];
+    if (5 + record_len > stream.size()) {
+      return true;
+    }
+    const std::span<const std::uint8_t> handshake(stream.data() + 5, record_len);
+    if (handshake.size() < 4 || handshake[0] != 1) {
+      flow.decided = true;
+      return false;
+    }
+    const std::size_t body_len = (static_cast<std::size_t>(handshake[1]) << 16u) |
+                                 (static_cast<std::size_t>(handshake[2]) << 8u) | handshake[3];
+    if (4 + body_len > handshake.size()) {
+      // The first record does not hold the whole ClientHello (tlsrec): a DPI
+      // that parses one record cannot see the SNI and gives up.
+      flow.decided = true;
+      log_event("pass record-split flow=" + key);
+      return false;
+    }
+    const auto parsed = kestrel::l7::parse_client_hello_body(
+        std::span<const std::uint8_t>(handshake.data() + 4, body_len));
+    flow.decided = true;
+    if (parsed.has_value() && sni_blocked(parsed->sni, state.cfg.block)) {
+      flow.blocked = true;
+      log_event("drop reassembled sni=" + parsed->sni + " flow=" + key);
+    } else {
+      log_event("pass reassembled sni=" + (parsed.has_value() ? parsed->sni : std::string()) +
+                " flow=" + key);
     }
     return flow.blocked;
   }

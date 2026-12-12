@@ -45,9 +45,11 @@ Safety properties:
 DPI simulator modes (`tests/lab/dpi_sim.cc`):
 
 - `none` - pass-through baseline;
-- `stateless` - per-packet TLS ClientHello parse / host-name match, no buffering;
-- `reassembling` - buffers the TCP stream, parses the first TLS record, blocks
-  blacklisted SNI (models a DPI that does not follow `tlsrec` record splits);
+- `stateless` - per-packet TLS ClientHello parse (no buffering, no raw match);
+- `string` - cheap string-matching DPI: blocked host found anywhere in a packet;
+- `reassembling` - buffers the TCP stream (holds packets until the first record
+  is complete), parses the first TLS record only, so `tlsrec` record splits are
+  not followed;
 - `checksum` - `--drop-badsum` drops packets with invalid TCP checksum,
   `--require-ts` drops data segments without TCP timestamps;
 - `quic_sni` - decrypts QUIC Initial (RFC 9001 keys are public) and blocks
@@ -62,6 +64,8 @@ DPI simulator modes (`tests/lab/dpi_sim.cc`):
 | passthrough_kestrel | none | passthrough.toml | TLS ok (interception is transparent) |
 | stateless_split | stateless | split.toml | TLS ok |
 | stateless_multisplit | stateless | multisplit.toml | TLS ok |
+| string_split | string | split.toml | fail (the second segment starts with the whole hostname) |
+| string_multisplit | string | multisplit.toml | TLS ok (midsld cuts break the hostname) |
 | reassembling_split | reassembling | split.toml | fail (single split does not defeat reassembly) |
 | reassembling_multisplit | reassembling | multisplit.toml | fail |
 | reassembling_tlsrec | reassembling | tlsrec.toml | TLS ok (SNI moves out of the first record) |

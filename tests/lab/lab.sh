@@ -317,6 +317,8 @@ run_tls_matrix() {
   scenario_tls "passthrough_kestrel"     ok   none         "$LAB_DIR/scenarios/passthrough.toml" "www.youtube.com"
   scenario_tls "stateless_split"         ok   stateless    "$LAB_DIR/scenarios/split.toml"       "www.youtube.com"
   scenario_tls "stateless_multisplit"    ok   stateless    "$LAB_DIR/scenarios/multisplit.toml"  "www.youtube.com"
+  scenario_tls "string_split"            fail string       "$LAB_DIR/scenarios/split.toml"       "www.youtube.com"
+  scenario_tls "string_multisplit"       ok   string       "$LAB_DIR/scenarios/multisplit.toml"  "www.youtube.com"
   scenario_tls "reassembling_split"      fail reassembling "$LAB_DIR/scenarios/split.toml"       "www.youtube.com"
   scenario_tls "reassembling_multisplit" fail reassembling "$LAB_DIR/scenarios/multisplit.toml"  "www.youtube.com"
   scenario_tls "reassembling_tlsrec"     ok   reassembling "$LAB_DIR/scenarios/tlsrec.toml"     "www.youtube.com"
