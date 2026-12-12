@@ -18,7 +18,7 @@ and everything is removed on exit (`trap` on EXIT/INT/TERM).
                                                   TLS server (SAN: youtube.com,
                                                   googlevideo.com, soundcloud.com,
                                                   discord.com) + UDP sink
-                                                  + dpi_sim on ingress NFQUEUE
+                                                  + dpi_sim on prerouting NFQUEUE
 ```
 
 ```bash

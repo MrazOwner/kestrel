@@ -144,10 +144,25 @@ setup_net() {
     sleep 0.1
   done
 
-  ip netns exec "$SERVER_NS" nft add table inet klab
-  ip netns exec "$SERVER_NS" nft 'add chain inet klab ingress { type filter hook ingress device "vs0" priority -150; policy accept; }'
-  ip netns exec "$SERVER_NS" nft add rule inet klab ingress tcp dport 443 queue num "$QUEUE" bypass
-  ip netns exec "$SERVER_NS" nft add rule inet klab ingress udp dport 443 queue num "$QUEUE" bypass
+  # Queue arriving packets in prerouting (the inet-ingress hook + queue is not
+  # supported by every kernel; prerouting is portable and equivalent for local
+  # delivery in this lab).
+  if ! ip netns exec "$SERVER_NS" nft add table inet klab; then
+    say "lab: cannot create the nft table in $SERVER_NS" >&2
+    exit 1
+  fi
+  if ! ip netns exec "$SERVER_NS" nft 'add chain inet klab prerouting { type filter hook prerouting priority -150; policy accept; }'; then
+    say "lab: cannot create the prerouting chain" >&2
+    exit 1
+  fi
+  if ! ip netns exec "$SERVER_NS" nft add rule inet klab prerouting iifname "vs0" tcp dport 443 queue num "$QUEUE" bypass; then
+    say "lab: cannot queue TCP/443 (NFQUEUE unsupported in netns?)" >&2
+    exit 1
+  fi
+  if ! ip netns exec "$SERVER_NS" nft add rule inet klab prerouting iifname "vs0" udp dport 443 queue num "$QUEUE" bypass; then
+    say "lab: cannot queue UDP/443" >&2
+    exit 1
+  fi
 
   say "lab: netns up ($CLIENT_NS $CLIENT_IP <-> $SERVER_NS $SERVER_IP)"
 }
