@@ -9,7 +9,7 @@ Extract into this directory so the layout is:
   third_party/windivert/windivert.h
   third_party/windivert/x64/WinDivert.lib
   third_party/windivert/x64/WinDivert.dll
-  third_party/windivert/x64/WinDivert.sys
+  third_party/windivert/x64/WinDivert64.sys
 
 Then from the repository root run:
   build-windows.bat
@@ -17,4 +17,6 @@ Then from the repository root run:
 The build script also accepts another SDK location:
   build-windows.bat C:\tools\WinDivert-2.2.2-A
 
-These files are local build dependencies and are ignored by git.
+These files can stay local or be committed to git together with the project
+(third_party/windivert is no longer ignored). Include LICENSE from the archive
+when committing them.

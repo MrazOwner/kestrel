@@ -4,10 +4,9 @@ cd /d "%~dp0"
 set "ROOT=%CD%"
 
 rem WinDivert can be passed as the first argument. Otherwise the script looks
-rem in third_party\windivert, then in src\windows\windivert.
+rem in third_party\windivert, then src\windows\windivert.
 set "WINROOT="
 if not "%~1"=="" set "WINROOT=%~1"
-
 if not defined WINROOT if exist "%ROOT%\third_party\windivert\windivert.h" set "WINROOT=%ROOT%\third_party\windivert"
 if not defined WINROOT if exist "%ROOT%\src\windows\windivert\windivert.h" set "WINROOT=%ROOT%\src\windows\windivert"
 if not defined WINROOT if exist "%ROOT%\windivert\windivert.h" set "WINROOT=%ROOT%\windivert"
@@ -19,15 +18,38 @@ if not exist "%WINROOT%\x64\WinDivert.lib" goto need_windivert
 where cmake >nul 2>nul
 if errorlevel 1 goto need_cmake
 
-rem Pick up the MSVC environment automatically unless this is already a
-rem Developer Command Prompt.
-set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
-if not defined VSCMD_ARG_TGT_ARCH if exist "%VSWHERE%" for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-if not defined VSCMD_ARG_TGT_ARCH goto need_vs
+rem Find the MSVC environment for any installed Visual Studio / Build Tools
+rem version (2017, 2019, 2022, 2026/18, ...). vswhere is installed with every
+rem modern Visual Studio; the fallback loop covers stripped Build Tools.
+if not defined VSCMD_ARG_TGT_ARCH goto find_vs
+goto have_env
 
-rem Drop a previous Ninja cache so the Visual Studio generator can configure.
+:find_vs
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if exist "%VSWHERE%" for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find VC\Auxiliary\Build\vcvars64.bat`) do call "%%i"
+if defined VSCMD_ARG_TGT_ARCH goto have_env
+for /d %%d in ("%ProgramFiles%\Microsoft Visual Studio\*") do if exist "%%d\BuildTools\VC\Auxiliary\Build\vcvars64.bat" call "%%d\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+if defined VSCMD_ARG_TGT_ARCH goto have_env
+for /d %%d in ("%ProgramFiles%\Microsoft Visual Studio\*") do if exist "%%d\Community\VC\Auxiliary\Build\vcvars64.bat" call "%%d\Community\VC\Auxiliary\Build\vcvars64.bat"
+if defined VSCMD_ARG_TGT_ARCH goto have_env
+for /d %%d in ("%ProgramFiles%\Microsoft Visual Studio\*") do if exist "%%d\Professional\VC\Auxiliary\Build\vcvars64.bat" call "%%d\Professional\VC\Auxiliary\Build\vcvars64.bat"
+if defined VSCMD_ARG_TGT_ARCH goto have_env
+for /d %%d in ("%ProgramFiles%\Microsoft Visual Studio\*") do if exist "%%d\Enterprise\VC\Auxiliary\Build\vcvars64.bat" call "%%d\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+if defined VSCMD_ARG_TGT_ARCH goto have_env
+where cl >nul 2>nul
+if not errorlevel 1 goto have_env
+goto need_vs
+
+:have_env
+echo === compiler ===
+where cl
+echo.
+
+rem NMake is always shipped with MSVC and does not depend on the Visual
+rem Studio generator version known to CMake. A stale cache from another
+rem generator must be removed first.
 if exist "%ROOT%\build\windows\CMakeCache.txt" (
-  findstr /C:"CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022" "%ROOT%\build\windows\CMakeCache.txt" >nul
+  findstr /C:"CMAKE_GENERATOR:INTERNAL=NMake Makefiles" "%ROOT%\build\windows\CMakeCache.txt" >nul
   if errorlevel 1 (
     echo Removing old build\windows configured with another generator...
     rmdir /s /q "%ROOT%\build\windows"
@@ -35,24 +57,25 @@ if exist "%ROOT%\build\windows\CMakeCache.txt" (
 )
 
 echo === configuring ===
-cmake -S "%ROOT%" -B "%ROOT%\build\windows" -G "Visual Studio 17 2022" -A x64 -DKESTREL_WINDIVERT_ROOT="%WINROOT%"
+cmake -S "%ROOT%" -B "%ROOT%\build\windows" -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release -DKESTREL_WINDIVERT_ROOT="%WINROOT%"
 if errorlevel 1 goto failed
 
 echo === building ===
-cmake --build "%ROOT%\build\windows" --config Release
+cmake --build "%ROOT%\build\windows"
 if errorlevel 1 goto failed
 
-set "EXEDIR=%ROOT%\build\windows"
-if exist "%ROOT%\build\windows\Release\kestrel.exe" set "EXEDIR=%ROOT%\build\windows\Release"
-if not exist "%EXEDIR%\kestrel.exe" goto failed
-
-copy /Y "%WINROOT%\x64\WinDivert.dll" "%EXEDIR%\" >nul
-copy /Y "%WINROOT%\x64\WinDivert.sys" "%EXEDIR%\" >nul
+if not exist "%ROOT%\build\windows\kestrel.exe" goto failed
+copy /Y "%WINROOT%\x64\WinDivert.dll" "%ROOT%\build\windows\" >nul
+if exist "%WINROOT%\x64\WinDivert64.sys" (
+  copy /Y "%WINROOT%\x64\WinDivert64.sys" "%ROOT%\build\windows\" >nul
+) else (
+  copy /Y "%WINROOT%\x64\WinDivert.sys" "%ROOT%\build\windows\" >nul
+)
 
 echo.
 echo === done ===
-echo Built: %EXEDIR%\kestrel.exe
-echo WinDivert.dll and WinDivert.sys copied next to it.
+echo Built: %ROOT%\build\windows\kestrel.exe
+echo WinDivert.dll and WinDivert64.sys copied next to it.
 echo Run as administrator: run-windows.bat
 exit /b 0
 
@@ -68,10 +91,10 @@ echo Put it in third_party\windivert so these files exist:
 echo   third_party\windivert\windivert.h
 echo   third_party\windivert\x64\WinDivert.lib
 echo   third_party\windivert\x64\WinDivert.dll
-echo   third_party\windivert\x64\WinDivert.sys
+echo   third_party\windivert\x64\WinDivert64.sys
 echo.
-echo The folder third_party\windivert already exists in the repository.
-echo If you prefer src\windows\windivert, that location is detected too.
+echo The folder third_party\windivert exists in the repository.
+echo src\windows\windivert is detected too.
 echo Or pass another path: build-windows.bat C:\tools\WinDivert-2.2.2-A
 exit /b 1
 
@@ -81,9 +104,9 @@ exit /b 1
 
 :need_vs
 echo.
-echo Visual Studio 2022 C++ tools were not found.
-echo Install "Desktop development with C++" (MSVC v143 + Windows SDK) and rerun,
-echo or run this script from "x64 Native Tools Command Prompt for VS 2022".
+echo No MSVC compiler found.
+echo Install "Desktop development with C++" in any Visual Studio or Build Tools
+echo version (2017, 2019, 2022, 2026/18), then rerun this script.
 exit /b 1
 
 :failed

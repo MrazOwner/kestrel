@@ -1,0 +1,7 @@
+* text=auto
+
+# Windows build artifacts: never convert line endings or diffs.
+*.dll binary
+*.sys binary
+*.lib binary
+*.exe binary

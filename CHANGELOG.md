@@ -31,6 +31,8 @@
 - docs: инструкция по сборке и ограничения Windows-версии
 - windows: отдельный текстовый файл BUILD-WINDOWS.txt со сборкой для тестеров
 - windows: build-windows.bat и run-windows.bat, WinDivert кладётся в third_party/windivert
+- windows: сборка находит любую версию Visual Studio/Build Tools через NMake
+- windows: WinDivert 2.2.2-A и лицензия добавлены в third_party
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

@@ -14,10 +14,12 @@ Windows-версия использует WinDivert вместо nftables/NFQUEU
 WinDivert можно положить и в src\windows\windivert — скрипт проверяет и этот
 путь. Но канонический вариант — third_party\windivert.
 
-Собрать всё самому можно, только на Windows с установленным Visual Studio
-2022 (или Build Tools 2022) с C++ и Windows SDK. Если на вашей машине VS нет,
-сборку можно сделать на компьютере друга с VS; готовый kestrel.exe потом
-запускается на вашей Windows. Linux-сборка Windows-бинарник не создаёт.
+Собрать всё самому можно на любой Windows с MSVC: Visual Studio или Build
+Tools любой версии (2017, 2019, 2022, 2026/18) с компонентом C++ и Windows
+SDK. Скрипт находит установленную версию сам. Если на вашей машине VS нет,
+сборку можно сделать на компьютере друга; готовый build\windows целиком
+(kestrel.exe + WinDivert.dll + WinDivert64.sys) потом запускается у вас.
+Linux-сборка Windows-бинарник не создаёт.
 
 1. СКАЧАТЬ WINDIVERT
 --------------------
@@ -31,7 +33,7 @@ WinDivert можно положить и в src\windows\windivert — скрип
   windivert.h
   x64\WinDivert.lib
   x64\WinDivert.dll
-  x64\WinDivert.sys
+  x64\WinDivert64.sys
 
 2. КУДА ПОЛОЖИТЬ
 ----------------
@@ -45,10 +47,18 @@ WinDivert можно положить и в src\windows\windivert — скрип
         x64\
           WinDivert.lib
           WinDivert.dll
-          WinDivert.sys
+          WinDivert64.sys
 
 То есть windivert.h лежит в корне third_party\windivert, а файлы x64 — в
-подпапке x64. Папка third_party\windivert не попадает в git.
+подпапке x64. Папка third_party\windivert теперь не игнорируется git: при
+желании можно закоммитить SDK целиком, чтобы друг не скачивал его отдельно:
+
+  git add third_party\windivert
+  git commit -m "third_party: add WinDivert 2.2.2-A"
+  git push origin main
+
+Если раньше файлы не добавлялись, теперь .gitignore их не блокирует. При
+коммите стоит положить и LICENSE из архива WinDivert.
 
 Если не хотите класть в репозиторий, можно распаковать в любое место и
 передать путь первым аргументом (или положить в src\windows\windivert —
@@ -58,11 +68,12 @@ WinDivert можно положить и в src\windows\windivert — скрип
 3. ЧТО ЕЩЁ НУЖНО
 ----------------
 - Windows 10 или Windows 11, x64.
-- Visual Studio 2022 Build Tools с компонентом "Desktop development with C++"
-  (MSVC v143 и Windows SDK).
+- Visual Studio или Build Tools с компонентом "Desktop development with C++"
+  (MSVC и Windows SDK). Подходит любая версия: 2017, 2019, 2022, 2026/18.
 - CMake 3.25 или новее в PATH.
 
-Ninja не нужен: скрипт использует генератор Visual Studio 17 2022.
+Ninja не нужен: скрипт сам вызывает vcvars64 и собирает через NMake, поэтому
+не зависит от версии генератора Visual Studio.
 
 4. СБОРКА
 ---------
@@ -71,15 +82,15 @@ Ninja не нужен: скрипт использует генератор Visu
   build-windows.bat
 
 Можно двойным кликом, можно из cmd. Скрипт сам:
-  - находит Visual Studio и вызывает vcvars64;
-  - конфигурирует build\windows;
+  - находит любую установленную Visual Studio / Build Tools и вызывает vcvars64;
+  - конфигурирует build\windows через NMake;
   - собирает Release;
-  - копирует WinDivert.dll и WinDivert.sys рядом с kestrel.exe.
+  - копирует WinDivert.dll и драйвер (WinDivert64.sys) рядом с kestrel.exe.
 
 В конце будет:
-  build\windows\Release\kestrel.exe
-  build\windows\Release\WinDivert.dll
-  build\windows\Release\WinDivert.sys
+  build\windows\kestrel.exe
+  build\windows\WinDivert.dll
+  build\windows\WinDivert64.sys
 
 5. ЗАПУСК
 ---------
@@ -94,12 +105,12 @@ Ninja не нужен: скрипт использует генератор Visu
 Остановка: Ctrl+C в окне. Окно должно оставаться открытым.
 Для другого профиля запустите вручную от администратора:
 
-  build\windows\Release\kestrel.exe run --config путь\к\профилю.toml
+  build\windows\kestrel.exe run --config путь\к\профилю.toml
 
 6. ПРОВЕРКА КОНФИГА И ДИАГНОСТИКА
 ----------------------------------
-  build\windows\Release\kestrel.exe config check --config examples\proven\all-best.toml
-  build\windows\Release\kestrel.exe doctor
+  build\windows\kestrel.exe config check --config examples\proven\all-best.toml
+  build\windows\kestrel.exe doctor
 
 doctor должен показать:
   os        windows
@@ -113,7 +124,7 @@ doctor должен показать:
   - либо передайте путь: build-windows.bat C:\tools\WinDivert-2.2.2-A.
 
 "WinDivertOpen failed" при запуске
-  - WinDivert.dll и WinDivert.sys должны лежать рядом с kestrel.exe;
+  - WinDivert.dll и драйвер (WinDivert64.sys) должны лежать рядом с kestrel.exe;
   - запуск только от администратора;
   - Defender/антивирус может блокировать драйвер — добавьте папку в исключения.
 

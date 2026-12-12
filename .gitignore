@@ -29,6 +29,4 @@ tests/lab/certs/
 __pycache__/
 *.pyc
 
-# Local WinDivert SDK (downloaded by the user, README stays tracked)
-/third_party/windivert/*
-!/third_party/windivert/README.txt
+# WinDivert SDK may be committed to the repository (third_party/windivert).
