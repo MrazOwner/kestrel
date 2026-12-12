@@ -26,6 +26,7 @@ from PIL import Image
 HERE = pathlib.Path(__file__).resolve().parent
 OUT_MODULE = HERE.parent / "kestrel_art.py"
 OUT_PREVIEW = HERE.parent / "kestrel-menu-art.png"
+OUT_ANIM = HERE.parent / "kestrel-menu-anim.gif"
 SHEET = HERE / "kestrel-sheet-256.png"
 BG = (16, 18, 24)
 LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -117,6 +118,43 @@ def halfblock_preview(grid, palette, path, scale=8):
     img.save(path)
 
 
+ANIM_PATTERN = ((0, 0), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1), (0, 1))
+
+
+def shift(grid, dx, dy):
+    width = len(grid[0])
+    empty = "." * width
+    out = []
+    for y in range(len(grid)):
+        source = y - dy
+        if 0 <= source < len(grid):
+            row = grid[source]
+            out.append("." * dx + row[: width - dx] if dx >= 0 else row[-dx:] + "." * (-dx))
+        else:
+            out.append(empty)
+    return out
+
+
+def animated_preview(grid, palette, path, scale=8):
+    frames = []
+    for dx, dy in ANIM_PATTERN:
+        frame = shift(grid, dx, dy)
+        img = Image.new("RGBA", (len(frame[0]) * scale, (len(frame) // 2) * 2 * scale),
+                        BG + (255,))
+        px = img.load()
+        for cy in range(0, len(frame) - 1, 2):
+            for cx in range(len(frame[0])):
+                for ddx in range(scale):
+                    for ddy in range(scale):
+                        x = cx * scale + ddx
+                        for ch, off in ((frame[cy][cx], 0), (frame[cy + 1][cx], scale)):
+                            if ch != ".":
+                                px[x, cy // 2 * 2 * scale + off + ddy] = (
+                                    lift(palette[LETTERS.index(ch)]) + (255,))
+        frames.append(img.convert("P", palette=Image.ADAPTIVE, colors=64))
+    frames[0].save(path, save_all=True, append_images=frames[1:], duration=220, loop=0)
+
+
 def main():
     sheet = Image.open(SHEET).convert("RGBA")
     palette = exact_palette(sheet)
@@ -156,6 +194,7 @@ def main():
     lines.append("")
     OUT_MODULE.write_text("\n".join(lines))
     halfblock_preview(variants[0], palette, OUT_PREVIEW)
+    animated_preview(variants[0], palette, OUT_ANIM)
     print("wrote", OUT_MODULE, "+", len(variants), "sprites and", OUT_PREVIEW)
 
 

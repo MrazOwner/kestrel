@@ -46,6 +46,14 @@ def screen_checks(module):
                 errors.append(f"{screen} {cols}x{rows}: {len(lines)} lines > {rows}")
             if max(widths) > cols:
                 errors.append(f"{screen} {cols}x{rows}: width {max(widths)} > {cols}")
+    app = module.App()
+    app.term.cols, app.term.rows = 120, 42
+    app.anim_index = 0
+    first = app.render()
+    app.anim_index = 1 % len(app.anim_frames)
+    second = app.render()
+    if first == second:
+        errors.append("animation frames render identically")
     return errors
 
 
@@ -227,6 +235,15 @@ def main():
         module.STATE_DIR = os.path.join(home, "state")
         module.STATE_PATH = os.path.join(module.STATE_DIR, "state.json")
         app = module.App()
+        if len(app.anim_frames) < 2:
+            errors.append("animation has fewer than two frames")
+        png = module.grid_png_bytes(app.anim_frames[0])
+        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+            errors.append("grid_png_bytes is not a PNG")
+        app.set_animation("off")
+        if module.load_state().get("animation") != "off":
+            errors.append("animation setting was not persisted")
+        app.set_animation("on")
         app.apply_scheme("mint")
         if module.load_state().get("scheme") != "mint":
             errors.append("colour scheme was not persisted")

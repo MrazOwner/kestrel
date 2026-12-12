@@ -20,6 +20,7 @@
 - kestrel-menu: настройки цвета и графики, сохраняются между запусками
 - kestrel-menu: случайный спрайт kestrel при запуске, r — другой спрайт
 - kestrel-menu: kitty graphics с запасным half-block
+- kestrel-menu: анимация логотипа (плавное парение), переключатель в Settings
 - docs: новый README с двумя способами запуска, CLI и проверенными стратегиями
 - docs: справочник по конфигу и DSL в docs/configuration.md
 - install.sh: установка одной командой из GitHub со сборкой, конфигом, меню и запуском

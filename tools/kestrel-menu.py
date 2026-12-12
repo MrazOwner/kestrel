@@ -56,10 +56,7 @@ def kitty_supported():
     return "kitty" in term or prog in ("wezterm", "ghostty", "kitty")
 
 
-def kitty_transmit(path, image_id, chunk=4096):
-    """Return the escape sequence that transmits a PNG (single or chunked)."""
-    with open(path, "rb") as fh:
-        data = fh.read()
+def kitty_transmit_data(data, image_id, chunk=4096):
     payload = base64.b64encode(data).decode("ascii")
     seqs = []
     for start in range(0, len(payload), chunk):
@@ -493,6 +490,61 @@ def scale_grid(grid, scale):
     return out
 
 
+ANIM_PATTERN = ((0, 0), (1, 0), (1, -1), (0, -1), (-1, -1), (-1, 0), (-1, 1), (0, 1))
+
+
+def shift_grid(grid, dx, dy):
+    """Shift a pixel grid with transparent padding (used for the float animation)."""
+    width = len(grid[0])
+    empty = "." * width
+    shifted = []
+    for y in range(len(grid)):
+        source = y - dy
+        if 0 <= source < len(grid):
+            row = grid[source]
+            if dx >= 0:
+                shifted.append("." * dx + row[: width - dx])
+            else:
+                shifted.append(row[-dx:] + "." * (-dx))
+        else:
+            shifted.append(empty)
+    return shifted
+
+
+def animation_frames(grid):
+    return [shift_grid(grid, dx, dy) for dx, dy in ANIM_PATTERN]
+
+
+def grid_png_bytes(grid, scale=4):
+    """Render a pixel grid to an RGBA PNG using only the standard library."""
+    import struct
+    import zlib
+
+    palette = PALETTE_LETTERS
+    width, height = len(grid[0]) * scale, len(grid) * scale
+    rows = []
+    for y in range(height):
+        row = bytearray([0])
+        for x in range(width):
+            ch = grid[y // scale][x // scale]
+            rgb = palette.get(ch)
+            if rgb is None:
+                row.extend((0, 0, 0, 0))
+            else:
+                row.extend(lift_dark(rgb) + (255,))
+        rows.append(bytes(row))
+    raw = b"".join(rows)
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data
+                + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    return (b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6))
+            + chunk(b"IEND", b""))
+
+
 LIFT_ENABLED = os.environ.get("KESTREL_MENU_LIFT", "1").lower() not in ("0", "false", "no")
 
 
@@ -843,6 +895,7 @@ class App:
         self.trial_badge = "service + configs live · update/rollback mocked"
         self._dirty = True
         self.status_cache = (0.0, None)
+        self.service_cache = (0.0, ("unknown", "unknown"))
         self.version_label = self.detect_version()
         self.sudo_prompt = None
         self.pending_privileged = None
@@ -853,6 +906,10 @@ class App:
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
+        self.anim_on = self.state.get("animation", "on") != "off"
+        self.anim_index = 0
+        self.anim_interval = 0.22
+        self.last_anim = 0.0
         self.variants = VARIANTS
         self.variant = 0
         self.logo = VARIANTS[0]
@@ -871,7 +928,11 @@ class App:
     def choose_variant(self, idx):
         self.variant = idx % len(self.variants)
         self.logo = self.variants[self.variant]
-        self.mark = [row[::2] for row in self.logo[::2]] if len(self.logo[0]) > 32 else self.logo
+        self.anim_frames = animation_frames(self.logo)
+        self.anim_marks = [[row[::2] for row in frame[::2]] if len(frame[0]) > 32 else frame
+                           for frame in self.anim_frames]
+        self.anim_index = 0
+        self.mark = self.anim_marks[0]
         self.kitty_image = (os.path.join(SCRIPT_DIR, "art", f"kestrel-{self.variant:02d}-256.png")
                             if ART_MODULE is not None else None)
         self.kitty_sent = False
@@ -919,10 +980,15 @@ class App:
         return data
 
     def service_state(self):
+        now = time.monotonic()
+        if now - self.service_cache[0] < 1.0:
+            return self.service_cache[1]
         active = self._run(["systemctl", "is-active", "kestrel.service"], timeout=3)
         enabled = self._run(["systemctl", "is-enabled", "kestrel.service"], timeout=3)
-        return ((active.stdout.strip() if active else "unknown"),
-                (enabled.stdout.strip() if enabled else "unknown"))
+        state = ((active.stdout.strip() if active else "unknown"),
+                 (enabled.stdout.strip() if enabled else "unknown"))
+        self.service_cache = (now, state)
+        return state
 
     def status_word(self):
         """Running means the daemon answers on the control socket."""
@@ -1151,6 +1217,7 @@ class App:
             self.state["config"] = path
             save_state(self.state)
             self.status_cache = (0.0, None)
+            self.service_cache = (0.0, ("unknown", "unknown"))
             self.notify("config applied: " + os.path.basename(path), 3.5)
 
         self.start_privileged(action, "apply config")
@@ -1212,6 +1279,7 @@ class App:
                 run_argv = ["systemctl", "restart", "kestrel.service"]
             proc = self.sudo_run(run_argv)
             self.status_cache = (0.0, None)
+            self.service_cache = (0.0, ("unknown", "unknown"))
             if proc.returncode != 0:
                 self.notify(f"{command} failed: " + self.last_error(proc), 5.0)
                 return
@@ -1242,6 +1310,7 @@ class App:
                     if proc.returncode != 0:
                         rc = proc.returncode
                     self.status_cache = (0.0, None)
+                    self.service_cache = (0.0, ("unknown", "unknown"))
                 self.notify("install: " + ("ok" if rc == 0 else f"failed ({rc}), see Diagnostics"), 5.0)
 
             self.start_privileged(install_action, "install kestrel")
@@ -1270,6 +1339,7 @@ class App:
                     pass
                 self._resume()
                 self.status_cache = (0.0, None)
+                self.service_cache = (0.0, ("unknown", "unknown"))
                 self.notify("foreground run finished", 3.0)
 
             self.start_privileged(run_foreground, "run kestrel in foreground")
@@ -1295,6 +1365,7 @@ class App:
         def run_action():
             proc = self.sudo_run(argv)
             self.status_cache = (0.0, None)
+            self.service_cache = (0.0, ("unknown", "unknown"))
             if proc.returncode != 0:
                 self.notify(f"{command} failed: " + self.last_error(proc), 5.0)
                 return
@@ -1309,6 +1380,15 @@ class App:
         self.state["scheme"] = name
         save_state(self.state)
         self.notify("colour scheme: " + name)
+
+    def set_animation(self, mode):
+        self.state["animation"] = mode
+        save_state(self.state)
+        self.anim_on = {"on": True, "off": False}.get(mode, True)
+        if not self.anim_on:
+            self.anim_index = 0
+            self.mark = self.anim_marks[0]
+        self.notify("animation: " + mode)
 
     def set_kitty(self, mode):
         self.state["kitty"] = mode
@@ -1336,11 +1416,12 @@ class App:
         big = wordmark(th, "KESTREL-MENU", "big")
         mid = wordmark(th, "KESTREL-MENU", "mid")
         sm = wordmark(th, "KESTREL-MENU", "sm")
-        mark_w = len(self.mark[0]) if self.mark else 0
+        mark = self.anim_marks[self.anim_index] if self.anim_on else self.mark
+        mark_w = len(mark[0]) if mark else 0
         for art_w in (36, 32, 24, 20, 16, 0):
             if art_w and art_w > mark_w:
                 continue
-            art = render_halfblock(downsample(self.mark, art_w, art_w), th) if art_w else []
+            art = render_halfblock(downsample(mark, art_w, art_w), th) if art_w else []
             gap = 3 if art_w else 0
             for wm in (big, mid, sm):
                 if art_w + gap + dwidth(wm[0]) > width - 1:
@@ -1613,7 +1694,8 @@ class App:
         th = self.theme
         bw = self.box_width(width)
         mode = self.state.get("kitty", "auto")
-        values = [("colour scheme", self.scheme), ("graphics", mode)]
+        anim = "on" if self.anim_on else "off"
+        values = [("colour scheme", self.scheme), ("graphics", mode), ("animation", anim)]
         rows = []
         for idx, (label, value) in enumerate(values):
             selected = idx == self.set_cursor
@@ -1695,7 +1777,7 @@ class App:
     def render_about(self, width):
         th = self.theme
         rows = self.term.rows
-        use_png = self.kitty and self.kitty_image and os.path.isfile(self.kitty_image)
+        use_png = self.kitty
 
         if self.art_full and use_png:
             max_rows = max(4, rows - 3)
@@ -1707,22 +1789,24 @@ class App:
             self.kitty_pending = (cells_w, cells_h)
             return lines[:rows]
         if self.art_full:
+            frame = self.anim_frames[self.anim_index]
             scale = 1
             for cand in (4, 3, 2, 1):
-                if len(self.logo[0]) * cand <= width - 2 and (len(self.logo) // 2) * cand + 2 <= rows:
+                if len(frame[0]) * cand <= width - 2 and (len(frame) // 2) * cand + 2 <= rows:
                     scale = cand
                     break
-            art = render_halfblock(scale_grid(self.logo, scale), th)
+            art = render_halfblock(scale_grid(frame, scale), th)
             lines = list(art)
             lines.append(th.style("v back to info · r reroll · Esc back · q quit", fg=th.c_muted))
             return lines[:rows]
 
-        # largest square grid that still leaves room for the title/captions
-        art_grid = self.logo
-        for size in (len(self.logo[0]), 56, 48, 40, 32):
+        # largest square frame that still leaves room for the title/captions
+        frame = self.anim_frames[self.anim_index]
+        art_grid = frame
+        for size in (len(frame[0]), 56, 48, 40, 32):
             if size > width - 2:
                 continue
-            grid = self.logo if size == len(self.logo[0]) else downsample(self.logo, size, size)
+            grid = frame if size == len(frame[0]) else downsample(frame, size, size)
             if len(grid) // 2 + 3 <= rows:
                 art_grid = grid
                 break
@@ -1746,22 +1830,19 @@ class App:
             lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
         if len(lines) + 4 <= rows:
             lines.append("")
-            lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
-            lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
+            lines.append(th.style("kestrel-menu · service, configs, journal, settings", fg=th.c_sub))
+            lines.append(th.style("no telemetry · offline by default", fg=th.c_muted))
         if len(lines) + 2 <= rows:
             lines += ["", th.style("↑↓ move · r reroll · v full art · Esc back · q quit", fg=th.c_muted)]
         return lines[:rows]
 
     def draw_kitty(self):
-        """Show the sprite PNG through the kitty protocol when supported."""
-        if not self.kitty or not self.kitty_geo or not self.kitty_image:
-            return
-        if not os.path.isfile(self.kitty_image):
+        """Show the current animation frame through the kitty protocol."""
+        if not self.kitty or not self.kitty_geo:
             return
         cols, rows, x, y = self.kitty_geo
-        if not self.kitty_sent:
-            self.term.write(kitty_transmit(self.kitty_image, 1))
-            self.kitty_sent = True
+        frame = self.anim_frames[self.anim_index]
+        self.term.write(kitty_transmit_data(grid_png_bytes(frame), 1))
         self.term.kitty_place(1, cols, rows, x, y)
 
     # -- dispatch -------------------------------------------------------------
@@ -1892,11 +1973,16 @@ class App:
             if key == "ESC":
                 self.screen = "main"
             elif key in ("DOWN", "j"):
-                self.set_cursor = (self.set_cursor + 1) % 2
+                self.set_cursor = (self.set_cursor + 1) % 3
             elif key in ("UP", "k"):
-                self.set_cursor = (self.set_cursor - 1) % 2
+                self.set_cursor = (self.set_cursor - 1) % 3
             elif key in ("LEFT", "RIGHT", "ENTER", "\r", "\n"):
-                if self.set_cursor == 0:
+                if self.set_cursor == 2:
+                    modes = ["on", "off"]
+                    cur = "on" if self.anim_on else "off"
+                    step = -1 if key == "LEFT" else 1
+                    self.set_animation(modes[(modes.index(cur) + step) % len(modes)])
+                elif self.set_cursor == 0:
                     names = list(SCHEMES)
                     step = -1 if key == "LEFT" else 1
                     idx = names.index(self.scheme) if self.scheme in names else 0
@@ -1958,6 +2044,13 @@ class App:
                 if key:
                     running = self.handle_key(key)
                 self.tick()
+                now = time.monotonic()
+                if (self.anim_on and self.term.tty and not self.sudo_prompt
+                        and self.screen in ("main", "about")
+                        and now - self.last_anim >= self.anim_interval):
+                    self.anim_index = (self.anim_index + 1) % len(self.anim_frames)
+                    self.last_anim = now
+                    self._dirty = True
         finally:
             self.term.kitty_clear()
             self.term.leave()
