@@ -55,6 +55,10 @@ DPI simulator modes (`tests/lab/dpi_sim.cc`):
 - `reassembling` - passively buffers the TCP stream and drops the packet that
   completes a blocked ClientHello (retransmissions stay blocked); parses the first
   TLS record only, so `tlsrec` record splits are not followed;
+Note: on-path `tlsrec` is intentionally NOT supported: splitting one TLS record
+adds a 5-byte header, which desynchronises TCP sequence numbers (works only in a
+SOCKS-style proxy that rewrites the whole stream). Use split/seqovl instead.
+
 - the lab also emulates the network path: packets with TTL <= 16 never reach the
   server (`--drop-low-ttl`), so fake packets with low TTL die on the way exactly
   like on a real provider path (in a local veth there are no hops otherwise);
@@ -76,7 +80,6 @@ DPI simulator modes (`tests/lab/dpi_sim.cc`):
 | string_multisplit | string | multisplit.toml | TLS ok (midsld cuts break the hostname) |
 | reassembling_split | reassembling | split.toml | fail (single split does not defeat reassembly) |
 | reassembling_multisplit | reassembling | multisplit.toml | fail |
-| reassembling_tlsrec | reassembling | tlsrec.toml | TLS ok (SNI moves out of the first record) |
 | checksum_drops_badsum_fake | checksum | split_fake_badsum.toml | TLS ok, sim logs `fake badsum` |
 | checksum_md5sig | checksum | md5sig.toml | TLS ok |
 | quic_baseline_blocked | quic_sni | - | UDP sink receives nothing |

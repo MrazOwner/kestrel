@@ -56,42 +56,13 @@ bool is_icmp_redirect(const pkt::PktView& view) {
   return bytes[40] == 137;
 }
 
-bool structural_kind(cfg::StepKind kind) {
-  switch (kind) {
-    case cfg::StepKind::split:
-    case cfg::StepKind::disorder:
-    case cfg::StepKind::ipfrag:
-    case cfg::StepKind::tlsrec:
-    case cfg::StepKind::ttl:
-    case cfg::StepKind::dup:
-    case cfg::StepKind::seqovl:
-    case cfg::StepKind::oob:
-      return true;
-    default:
-      return false;
-  }
-}
-
 // DPI classes adjust the strategy without touching the config:
 // reassembling -> prefer tlsrec over split/disorder when possible.
 std::vector<cfg::Step> effective_steps(const CompiledStrategy& strategy) {
-  std::vector<cfg::Step> steps = strategy.steps;
-  if (strategy.dpi != "reassembling") {
-    return steps;
-  }
-  for (cfg::Step& step : steps) {
-    if (step.kind == cfg::StepKind::split || step.kind == cfg::StepKind::disorder) {
-      step.kind = cfg::StepKind::tlsrec;
-      step.at = "sni";
-      return steps;
-    }
-  }
-  cfg::Step tlsrec;
-  tlsrec.kind = cfg::StepKind::tlsrec;
-  tlsrec.at = "sni";
-  steps.insert(steps.begin(), tlsrec);
-  (void)structural_kind;
-  return steps;
+  // Strategies are used as written. Historically dpi="reassembling" rewrote
+  // split into tlsrec, but on-path tlsrec breaks TCP sequencing, so that
+  // heuristic is gone; dpi classes now only affect fake fooling.
+  return strategy.steps;
 }
 
 }  // namespace
@@ -452,20 +423,19 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     if (strategy != nullptr && first_view.has_value()) {
       std::size_t split_steps = 0;
       bool has_disorder = false;
-      bool has_tlsrec = false;
       bool stream_compatible = true;
       for (const cfg::Step& step : steps) {
         if (step.kind == cfg::StepKind::split) {
           ++split_steps;
         } else if (step.kind == cfg::StepKind::disorder) {
           has_disorder = true;
-        } else if (step.kind == cfg::StepKind::tlsrec) {
-          has_tlsrec = true;
         } else if (step.kind != cfg::StepKind::fake) {
+          // tlsrec is refused by build_stream_plan (ADR-9); anything that is not
+          // split/disorder/fake keeps the strategy on the legacy path.
           stream_compatible = false;
         }
       }
-      const bool multi = (split_steps >= 2 || has_disorder || has_tlsrec) && stream_compatible;
+      const bool multi = (split_steps >= 2 || has_disorder) && stream_compatible;
       if (multi) {
         PendingPlan stream_plan;
         if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,

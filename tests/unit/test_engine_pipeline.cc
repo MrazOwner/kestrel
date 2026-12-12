@@ -451,13 +451,16 @@ TEST(pipeline_checksum_aware_dpi_replaces_badsum_with_md5) {
   CHECK(plans[0].reason.find("badsum") == std::string::npos);
 }
 
-TEST(pipeline_reassembling_dpi_uses_tlsrec) {
+TEST(pipeline_reassembling_dpi_no_longer_rewrites_split_into_tlsrec) {
+  // dpi classes must not silently change the strategy: on-path tlsrec breaks
+  // TCP sequencing, so the configured split is used as written.
   FlowHarness harness(config_with_dpi("reassembling"));
   const auto hello = kestrel::testutil::build_client_hello("reasm.example");
   CHECK(harness.feed(hello, 502) == kestrel::engine::Verdict::hold);
   const auto plans = harness.pipeline.take_plans();
   CHECK_EQ(plans.size(), 1u);
-  CHECK(plans[0].reason.find("tlsrec") != std::string::npos);
+  CHECK(plans[0].reason.find("split") != std::string::npos);
+  CHECK(plans[0].reason.find("tlsrec") == std::string::npos);
 }
 
 TEST(pipeline_fake_delay_is_carried_into_the_plan) {
@@ -709,12 +712,11 @@ do = "split(at=sni_mid) -> split(at=sni_mid+3) -> disorder"
   CHECK_EQ(total, hello.size());
 }
 
-TEST(pipeline_tlsrec_stream_handles_multi_segment_client_hello) {
-  // ML-KEM-era ClientHellos are ~1.5-1.6 KB and span several TCP segments; the
-  // record split must be applied to the reassembled stream, not the first packet.
+TEST(pipeline_refuses_on_path_tlsrec) {
+  // On-path tlsrec adds a TLS record header (5 bytes), shifting the server's
+  // rcv_nxt while the client keeps its seq; the next client segment would lose
+  // its first bytes. It must never be applied on-path.
   const auto hello = kestrel::testutil::build_client_hello("www.youtube.com", 1500);
-  CHECK(hello.size() > 1400);
-
   const std::string text = R"CFG(
 schema_version = 2
 
@@ -726,34 +728,11 @@ do = "tlsrec(at=sni)"
   const auto config = kestrel::cfg::parse_config(text, "tlsrec.toml");
   CHECK(config.has_value());
   FlowHarness harness(*config);
-
-  const std::size_t first_len = 1460;
-  CHECK(harness.feed(slice(hello, 0, first_len), 800) == kestrel::engine::Verdict::hold);
-  CHECK(harness.feed(slice(hello, first_len, hello.size() - first_len), 900) ==
-        kestrel::engine::Verdict::hold);
+  CHECK(harness.feed(slice(hello, 0, 1400), 800) == kestrel::engine::Verdict::hold);
+  harness.feed(slice(hello, 1400, hello.size() - 1400), 900);
   const auto plans = harness.pipeline.take_plans();
-  CHECK_EQ(plans.size(), 1u);
-  CHECK(plans[0].reason.find("tlsrec stream") != std::string::npos);
-  CHECK(!plans[0].emissions.empty());
-
-  // Reassembling the emissions gives two TLS records that together carry the
-  // original ClientHello payload (the second record adds its own 5-byte header).
-  std::vector<std::uint8_t> reassembled;
-  for (const auto& emission : plans[0].emissions) {
-    const auto view = kestrel::pkt::parse(emission.bytes);
-    CHECK(view.has_value());
-    const auto payload = view->payload();
-    reassembled.insert(reassembled.end(), payload.begin(), payload.end());
-  }
-  CHECK_EQ(reassembled.size(), hello.size() + 5);
-  CHECK_EQ(reassembled[0], static_cast<std::uint8_t>(0x16));
-  CHECK_EQ(reassembled[1], static_cast<std::uint8_t>(0x03));
-  // The first record is shorter than the original one (that is the tlsrec trick).
-  const std::size_t first_record_len =
-      (static_cast<std::size_t>(reassembled[3]) << 8u) | reassembled[4];
-  CHECK(first_record_len + 5 < hello.size());
-  // Two valid records: scan record headers at 0 and right after the first record.
-  const std::size_t second_record_at = first_record_len + 5;
-  CHECK_EQ(reassembled[second_record_at], static_cast<std::uint8_t>(0x16));
-  CHECK_EQ(reassembled[second_record_at + 1], static_cast<std::uint8_t>(0x03));
+  CHECK(plans.empty());  // safe refusal: packets pass through untouched
+  const auto explanation = harness.pipeline.last_explanation();
+  CHECK(explanation.has_value());
+  CHECK(explanation->detail.find("not usable on-path") != std::string::npos);
 }

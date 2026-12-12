@@ -21,7 +21,7 @@ lists = ["discord", "discord_voice_hosts"]
 l7 = "tls"
 dports = [443]
 dpi = "checksum-aware"
-do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+md5sig+ts, dupsid)"
+do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_mid)"
 
 # Discord voice: UDP fragmentation (this is the suspect for slow RTC).
 [strategy.discord_voice]

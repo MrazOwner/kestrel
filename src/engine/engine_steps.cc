@@ -205,40 +205,14 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         break;
       }
       case cfg::StepKind::tlsrec: {
-        if (first_packet.payload_len == 0) {
-          plan.reason = "tlsrec requires a payload";
-          return false;
-        }
-        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
-        if (!offset.has_value()) {
-          plan.reason = "tlsrec position '" + step.at + "' does not resolve";
-          return false;
-        }
-        const auto split = l7::split_tls_record(first_packet.payload(), *offset);
-        if (!split) {
-          plan.reason = split.error().message;
-          return false;
-        }
-        const auto tcp =
-            pkt::tcp_parse(first_packet.l4_bytes(), first_packet.l3_len - first_packet.l4_offset);
-        if (!tcp) {
-          plan.reason = tcp.error().message;
-          return false;
-        }
-        constexpr unsigned k_drop_mask = 0x001u | 0x002u | 0x004u | 0x020u;
-        const unsigned kept = static_cast<unsigned>(tcp->flags) & ~k_drop_mask;
-        const std::uint16_t flags = static_cast<std::uint16_t>(kept | 0x0010u);
-        const auto first = build_segment(first_packet, *tcp, tcp->seq, split->first, flags);
-        const auto second =
-            build_segment(first_packet, *tcp, tcp->seq + static_cast<std::uint32_t>(*offset),
-                          split->second, flags);
-        if (!first || !second) {
-          plan.reason = "tlsrec: cannot build a segment";
-          return false;
-        }
-        plan.emissions = {Emission{*first}, Emission{*second}};
-        plan.reason = "tlsrec@" + str::from_u64(*offset) + " parts=2";
-        return true;
+        // On-path tlsrec cannot work: splitting one record into two adds a
+        // 5-byte TLS header, so the server's rcv_nxt shifts while the client
+        // keeps its own seq and the next client segment loses its first bytes.
+        // It only works in a SOCKS-style proxy that rewrites the whole stream.
+        plan.reason =
+            "tlsrec is not usable on-path (adds a TLS header, breaks TCP seq); "
+            "use split/seqovl instead";
+        return false;
       }
       case cfg::StepKind::quic_desync: {
         if (first_packet.l4 != pkt::L4Proto::udp) {
@@ -409,7 +383,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   std::optional<std::size_t> disorder_from;
   bool disorder = false;
   const cfg::Step* fake_step = nullptr;
-  const cfg::Step* tlsrec_step = nullptr;
+
   for (const cfg::Step& step : steps) {
     switch (step.kind) {
       case cfg::StepKind::split: {
@@ -437,47 +411,23 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
         fake_step = &step;
         break;
       case cfg::StepKind::tlsrec:
-        tlsrec_step = &step;
-        break;
+        plan.reason = "tlsrec is not usable on-path; use split/seqovl";
+        return false;
       default:
         plan.reason = "step is not supported in the stream plan";
         return false;
     }
   }
-  if (tlsrec_step != nullptr && (!cuts.empty() || disorder)) {
-    plan.reason = "tlsrec cannot be combined with split/disorder in one plan";
-    return false;
-  }
+
   std::sort(cuts.begin(), cuts.end());
   cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
 
-  // Record-level split over the whole reassembled ClientHello: modern
-  // ClientHellos (ML-KEM, ~1.6 KB) span several TCP segments, so a "first
-  // packet only" tlsrec never applies to them.
-  std::vector<std::uint8_t> transformed;
-  if (tlsrec_step != nullptr) {
-    const auto offset =
-        split::resolve_position(tlsrec_step->at, sni_offset, stream.size(), sni_len);
-    if (!offset.has_value()) {
-      plan.reason = "tlsrec position '" + tlsrec_step->at + "' does not resolve";
-      return false;
-    }
-    const auto records = l7::split_tls_record(stream, *offset);
-    if (!records) {
-      plan.reason = records.error().message;
-      return false;
-    }
-    transformed = records->first;
-    transformed.insert(transformed.end(), records->second.begin(), records->second.end());
-  } else if (cuts.empty()) {
+  if (cuts.empty()) {
     plan.reason = "multi-split needs at least one cut";
     return false;
   }
   const split::Order order = disorder ? split::Order::disorder : split::Order::forward;
-  const std::span<const std::uint8_t> stream_data =
-      tlsrec_step != nullptr ? std::span<const std::uint8_t>(transformed) : stream;
-  const auto stream_plan =
-      split::plan_tcp_stream(first_packet, stream_data, cuts, order, disorder_from);
+  const auto stream_plan = split::plan_tcp_stream(first_packet, stream, cuts, order, disorder_from);
   if (!stream_plan) {
     plan.reason = stream_plan.error().message;
     return false;
@@ -513,12 +463,8 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   for (const split::Emission& emission : stream_plan->emissions) {
     plan.emissions.push_back(Emission{emission.bytes});
   }
-  if (tlsrec_step != nullptr) {
-    plan.reason = "tlsrec stream parts=" + str::from_u64(stream_plan->emissions.size());
-  } else {
-    plan.reason = "multi-split cuts=" + str::from_u64(cuts.size()) + (disorder ? ",disorder" : "") +
-                  " parts=" + str::from_u64(stream_plan->emissions.size());
-  }
+  plan.reason = "multi-split cuts=" + str::from_u64(cuts.size()) + (disorder ? ",disorder" : "") +
+                " parts=" + str::from_u64(stream_plan->emissions.size());
   return true;
 }
 

@@ -33,11 +33,10 @@ def main() -> int:
     received = bytes.fromhex((work / "server-received.hex").read_text().strip())
 
     if mode == "tlsrec":
-        parts = records(received)
-        if len(parts) < 2:
-            errors.append(f"expected 2 TLS records on the server side, saw {len(parts)}")
-        if parts and b"".join(parts) != sent[5:]:
-            errors.append("TLS record payloads do not reassemble to the original handshake")
+        # On-path tlsrec is refused: the record split adds 5 bytes and breaks
+        # TCP sequencing, so the server must receive the original stream intact.
+        if received != sent:
+            errors.append("tlsrec must be refused: server stream differs from the sent one")
     elif mode == "oob":
         if received != sent:
             errors.append("server stream differs from the sent ClientHello")

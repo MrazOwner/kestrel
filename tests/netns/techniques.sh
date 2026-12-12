@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stage-3 techniques on a loopback topology (no root, no router):
-#   * tlsrec: the server receives two valid TLS records that reassemble to the
-#     original ClientHello;
+#   * tlsrec: refused on-path (it would add 5 bytes and break TCP seq), so the
+#     server receives the original ClientHello untouched;
 #   * oob: the out-of-window URG byte does not enter the server stream;
 #   * fake: the client-side fake has the requested mutations (no ACK flag and a
 #     TCP timestamp option) while the server still gets the real ClientHello.

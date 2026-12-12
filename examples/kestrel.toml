@@ -27,7 +27,7 @@ soundcloud   = { file = "lists/soundcloud.txt" }
 soundcloud_nets = { file = "lists/soundcloud-ips.txt" }
 
 # --- YouTube ----------------------------------------------------------------
-# TLS part: DPI here reassembles streams, so prefer tlsrec over simple split.
+# TLS part: DPI reassembles streams; length-preserving multisplit+reverse (tlsrec is refused on-path, ADR-9).
 [strategy.youtube_tls]
 lists = ["youtube", "googlevideo", "youtube_user"]
 l7 = "tls"
@@ -47,7 +47,7 @@ lists = ["discord", "discord_voice_hosts"]
 l7 = "tls"
 dports = [443]
 dpi = "checksum-aware"
-do = "tlsrec(at=sni) -> fake(source=real-ch, fool=ttl+md5sig+ts, dupsid)"
+do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_mid)"
 
 # Voice media is encrypted UDP; there is no SNI to match. Fragment datagrams so
 # a DPI that inspects QUIC/STUN/RTP payloads cannot parse a full packet.
@@ -80,7 +80,7 @@ l7 = "tls"
 dports = [443]
 do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_mid)"
 
-# Last resort for TLS hosts that are in no list: same recipe without tlsrec.
+# Last resort for TLS hosts that are in no list: simple split.
 [strategy.default_tls]
 l7 = "tls"
 dports = [443, 8443]

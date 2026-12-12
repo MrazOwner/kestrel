@@ -1,3 +1,5 @@
+# NOTE: on-path tlsrec is not supported by kestrel (see ADR-9).
+# This profile now uses a single split inside the hostname instead.
 schema_version = 2
 table = "kestrel"
 fail_open = true
@@ -19,7 +21,8 @@ lists = ["youtube", "googlevideo", "youtube_user"]
 l7 = "tls"
 dports = [443]
 dpi = "reassembling"
-do = "tlsrec(at=sni)"
+# tlsrec is refused on-path (adds a record header, breaks TCP seq).
+do = "split(at=sni+3)"
 
 # MSS clamp for every TCP 443 handshake (keep last).
 [strategy.base_mss]

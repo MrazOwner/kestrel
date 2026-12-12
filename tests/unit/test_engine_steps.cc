@@ -134,7 +134,9 @@ TEST(engine_steps_seqovl_prefixes_the_payload) {
   CHECK(plan.reason.find("seqovl=4") != std::string::npos);
 }
 
-TEST(engine_steps_tlsrec_emits_two_valid_records) {
+TEST(engine_steps_tlsrec_is_refused_on_path) {
+  // Splitting a record adds a 5-byte header, which desynchronises TCP seq: the
+  // plan must be refused instead of corrupting the connection.
   const auto record = kestrel::testutil::build_client_hello("tlsrec.example");
   auto spec = step_spec(0);
   spec.payload = record;
@@ -146,22 +148,8 @@ TEST(engine_steps_tlsrec_emits_two_valid_records) {
   auto tlsrec_step = step(kestrel::cfg::StepKind::tlsrec);
   tlsrec_step.at = "abs:60";
   kestrel::engine::PendingPlan plan;
-  CHECK(kestrel::engine::build_plan({tlsrec_step}, *view, std::nullopt, 8, plan));
-  CHECK_EQ(plan.emissions.size(), 2u);
-  const auto first = kestrel::pkt::parse(plan.emissions[0].bytes);
-  const auto second = kestrel::pkt::parse(plan.emissions[1].bytes);
-  CHECK(first.has_value());
-  CHECK(second.has_value());
-  CHECK_EQ(first->payload_len, 60u);
-  CHECK_EQ(second->payload_len, record.size() - 60u + 5u);
-  const auto first_tcp =
-      kestrel::pkt::tcp_parse(first->l4_bytes(), first->l3_len - first->l4_offset);
-  const auto second_tcp =
-      kestrel::pkt::tcp_parse(second->l4_bytes(), second->l3_len - second->l4_offset);
-  CHECK(first_tcp.has_value());
-  CHECK(second_tcp.has_value());
-  CHECK_EQ(second_tcp->seq, first_tcp->seq + 60u);
-  CHECK(plan.reason.find("tlsrec@60") != std::string::npos);
+  CHECK(!kestrel::engine::build_plan({tlsrec_step}, *view, std::nullopt, 8, plan));
+  CHECK(plan.reason.find("not usable on-path") != std::string::npos);
 }
 
 TEST(engine_steps_oob_emits_urgent_out_of_window_byte) {

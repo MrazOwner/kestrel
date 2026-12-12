@@ -126,3 +126,22 @@ Initial-секреты (HKDF-SHA256) и AES-128-GCM, плюс сборка ва�
 QUIC-специфичные split/disorder внутри потока. Это v1.1 (отдельный ADR).
 Инвариант безопасности тот же: fake/порча никогда не должны приниматься сервером
 как валидный QUIC (проверяется netns-стендом `quic`).
+
+## ADR-9. On-path tlsrec is not supported
+
+Status: accepted (2026-12-12).
+
+`tlsrec` splits one TLS handshake record into two valid records, which adds a
+5-byte record header to the byte stream. On an on-path transparent intercept the
+server's `rcv_nxt` shifts by +5 while the client keeps its own sequence numbers;
+the next client segment overlaps the injected bytes and loses its first bytes,
+so the connection breaks (verified against a real TLS stack and reproduced in
+the lab). ByeDPI can afford `-r tlsrec` because it is a SOCKS proxy and rewrites
+the whole stream as an endpoint.
+
+Decision: kestrel parses `tlsrec` in configs for compatibility but refuses to
+build a plan for it (`not usable on-path`), passing packets through untouched.
+Anti-DPI record-level tricks must preserve the byte count (split/seqovl/fake).
+
+Consequences: `dpi="reassembling"` no longer rewrites split into tlsrec; the
+lab scenario and the netns assertion were updated to expect the refusal.

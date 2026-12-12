@@ -7,7 +7,7 @@ Lists are shared with `examples/lists/`. Run one at a time:
 | file | what is tested |
 |---|---|
 | 01-tcp-only.toml | YouTube over TCP only (QUIC untouched), voice untouched |
-| 02-tlsrec-no-fake.toml | YouTube: tlsrec only, no fake |
+| 02-tlsrec-no-fake.toml | split inside hostname (on-path tlsrec is refused, ADR-9) |
 | 03-split-fake.toml | YouTube: split + fake (no tlsrec) |
 | 04-quic-block.toml | YouTube: QUIC blocked, browser falls back to TCP |
 | 05-mss-only.toml | YouTube: MSS clamp only, no payload desync |
