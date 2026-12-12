@@ -203,6 +203,7 @@ def main():
     big = majority_resize(img, palette, 96, 96)
     med = majority_resize(img, palette, 64, 64)
     small = majority_resize(img, palette, 48, 48)
+    tiny = majority_resize(img, palette, 32, 32)
     # header mark: the bird itself (no branch) so it stays readable when small
     mark_src = img.crop((62, 3, 242, 183))
     mark24 = majority_resize(mark_src, palette, 24, 24)
@@ -224,6 +225,7 @@ def main():
         "GRID_96": grid_from_classes(big, palette),
         "GRID_64": grid_from_classes(med, palette),
         "GRID_48": grid_from_classes(small, palette),
+        "GRID_32": grid_from_classes(tiny, palette),
         "MARK_24": grid_from_classes(mark24, palette),
         "MARK_32": grid_from_classes(mark32, palette),
         "MARK_36": grid_from_classes(mark36, palette),

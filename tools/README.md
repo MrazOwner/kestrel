@@ -23,7 +23,8 @@ Screens:
   mocked staged-download progress bar (`Enter` starts the fake download);
 - **Update** — mocked version check + changelog card;
 - **Service / Privacy / Diagnostics / About** — static cards;
-- **About** — full pixel-art scene + wordmark.
+- **About** — pixel-art scene + wordmark; `v` toggles a full-wallpaper art mode
+  (largest grid that fits the terminal, no clipping).
 
 `kestrel-menu-art.png` is a rendered preview of the pixel-art sprite.
 

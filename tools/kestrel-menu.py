@@ -395,10 +395,11 @@ if ART_MODULE is not None:
     ART_GRID_96 = ART_MODULE.GRID_96
     ART_GRID_64 = ART_MODULE.GRID_64
     ART_GRID_48 = ART_MODULE.GRID_48
+    ART_GRID_32 = ART_MODULE.GRID_32
     SPRITE = ART_GRID_64
     SPRITE_MARK = ART_MODULE.MARK_36
 else:
-    ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = None
+    ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = ART_GRID_32 = None
 
 
 def render_halfblock(grid, theme, mono=False):
@@ -427,7 +428,7 @@ def render_halfblock(grid, theme, mono=False):
         letters = sorted((c for c in PALETTE_LETTERS), key=lambda c: sum(PALETTE_LETTERS[c]))
         rank = {c: i for i, c in enumerate(letters)}
         total = max(1, len(letters) - 1)
-        for row in grid:
+        for row in grid[::2]:
             chars = []
             for ch in row:
                 if ch == ".":
@@ -712,39 +713,42 @@ class App:
         self.trial_badge = "TRIAL UI · no real logic"
         self.fake_progress = None
         self.fake_progress_start = 0.0
+        self.art_full = False
 
     def notify(self, text, seconds=2.2):
         self.toast = text
         self.toast_until = time.monotonic() + seconds
 
     # -- header ---------------------------------------------------------------
-    def header(self, width):
+    def header(self, width, max_rows):
+        """Wordmark + pixel-art mark, shrunk until it fits width AND height."""
         th = self.theme
-        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-        mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
-        sm_w = dwidth(wordmark(th, "KESTREL", "sm")[0])
-        art_w = 0
+        big = wordmark(th, "KESTREL", "big")
+        mid = wordmark(th, "KESTREL", "mid")
+        sm = wordmark(th, "KESTREL", "sm")
         mark_w = len(SPRITE_MARK[0]) if SPRITE_MARK else 0
-        for candidate in (36, 32, 24, 20, 16):
-            if candidate <= mark_w and width >= candidate + 3 + big_w + 2:
-                art_w = candidate
-                break
-        art = render_halfblock(downsample(SPRITE_MARK, art_w, art_w), th) if art_w else []
-        if (art_w + 3 if art_w else 0) + big_w <= width - 2:
-            wm = wordmark(th, "KESTREL", "big")
-        elif (art_w + 3 if art_w else 0) + mid_w <= width - 2:
-            wm = wordmark(th, "KESTREL", "mid")
-        else:
-            wm = wordmark(th, "KESTREL", "sm")
-        lines = []
-        wm_top = max(0, (len(art) - len(wm)) // 2)
-        for i in range(max(len(art), len(wm) + wm_top)):
-            left = art[i] if i < len(art) else " " * (art_w if art else 0)
-            right = wm[i - wm_top] if wm_top <= i < wm_top + len(wm) else ""
-            lines.append(left + "   " + th.style(right, fg=th.c_accent_hi, bold=True))
-        lines.append(" " * art_w + "   " + th.style("dpi bypass daemon · systemd", fg=th.c_muted))
-        lines.append(" " * art_w + "   " + th.style(self.trial_badge, fg=th.c_warn))
-        return lines
+        for art_w in (36, 32, 24, 20, 16, 0):
+            if art_w and art_w > mark_w:
+                continue
+            art = render_halfblock(downsample(SPRITE_MARK, art_w, art_w), th) if art_w else []
+            gap = 3 if art_w else 0
+            for wm in (big, mid, sm):
+                if art_w + gap + dwidth(wm[0]) > width - 1:
+                    continue
+                lines = []
+                wm_top = max(0, (len(art) - len(wm)) // 2)
+                for i in range(max(len(art), len(wm) + wm_top)):
+                    left = art[i] if i < len(art) else " " * art_w
+                    right = wm[i - wm_top] if wm_top <= i < wm_top + len(wm) else ""
+                    lines.append(left + " " * gap + th.style(right, fg=th.c_accent_hi, bold=True))
+                lines.append(" " * (art_w + gap) + th.style("dpi bypass daemon · systemd", fg=th.c_muted))
+                lines.append(" " * (art_w + gap) + th.style(self.trial_badge, fg=th.c_warn))
+                if len(lines) <= max_rows:
+                    return lines
+        return [th.style(self.trial_badge, fg=th.c_warn)]
+
+    def box_width(self, width):
+        return min(width - 4, 96)
 
     def box_width(self, width):
         return min(width - 4, 96)
@@ -752,8 +756,6 @@ class App:
     # -- main screen ----------------------------------------------------------
     def render_main(self, width, height):
         th = self.theme
-        out = self.header(width)
-        out.append("")
         bw = self.box_width(width)
         left_w = 27
         right_w = bw - left_w - 2
@@ -764,8 +766,16 @@ class App:
             label_s = th.style(label, fg=th.c_text, bold=selected)
             menu_lines.append(prefix + label_s)
         detail = self.detail_lines(right_w)
+        # blank + top border + rows + bottom border + blank + key hints
+        max_rows = max(6, height - 6)
+        card_rows = min(max(len(menu_lines), len(detail)), max_rows)
+        menu_lines = menu_lines[:card_rows]
+        detail = detail[:card_rows]
+        header = self.header(width, max(0, height - card_rows - 6))
+        out = list(header)
+        out.append("")
         card = []
-        for idx in range(max(len(menu_lines), len(detail))):
+        for idx in range(card_rows):
             left = pad(menu_lines[idx] if idx < len(menu_lines) else "", left_w)
             card.append(left + th.style("│ ", fg=th.c_border) + (detail[idx] if idx < len(detail) else ""))
         out.extend(frame(th, card, bw, title="kestrel", color=th.c_border_hi,
@@ -913,38 +923,59 @@ class App:
 
     def render_about(self, width):
         th = self.theme
-        bw = self.box_width(width)
+        rows = self.term.rows
+        if self.art_full and ART_MODULE is not None:
+            for grid in (ART_GRID_128, ART_GRID_96, ART_GRID_64, ART_GRID_48, ART_GRID_32):
+                if grid is None or len(grid[0]) + 2 > width:
+                    continue
+                rendered = render_halfblock(grid, th)
+                if len(rendered) + 2 > rows:
+                    continue
+                lines = [center(line, width) for line in rendered]
+                lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
+                if len(lines) > rows:
+                    lines = [center(line, width) for line in rendered][: rows - 1] + [
+                        center(th.style("v back to info", fg=th.c_muted), width)]
+                return lines
         art = []
         wm = []
+        captions = True
         if ART_MODULE is not None:
-            # captions: 1 blank + 2 descriptive lines; wordmark: 1 blank + 7 rows
-            for grid, min_cols in ((ART_GRID_128, 136), (ART_GRID_96, 100),
-                                   (ART_GRID_64, 76), (ART_GRID_48, 56)):
-                cells = len(grid) // 2
-                if width < min_cols:
+            for grid in (ART_GRID_128, ART_GRID_96, ART_GRID_64, ART_GRID_48, ART_GRID_32):
+                if grid is None:
                     continue
-                if cells + 12 <= self.term.rows:
-                    art = render_halfblock(grid, th)
-                    big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-                    wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
-                    break
-                if cells + 3 <= self.term.rows:
-                    art = render_halfblock(grid, th)
-                    break
-        else:
-            if self.term.rows >= 46 and width >= 90:
-                art = render_halfblock(SPRITE, th)
-            else:
-                art = render_halfblock(downsample(SPRITE, 48, 48), th)
-            big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-            wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
-        wm = [center(th.style(line, fg=th.c_accent_hi, bold=True), bw) for line in wm]
-        art = [center(line, bw) for line in art]
-        lines = art + ([""] + wm if wm else []) + [""]
-        lines += [center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), bw),
-                  center(th.style("no logic · no network · no telemetry", fg=th.c_muted), bw),
-                  "", center(th.style("↑↓ move · Enter open · Esc back · q quit", fg=th.c_muted), bw)]
-        return lines
+                gw = len(grid[0])
+                if gw + 2 > width:
+                    continue
+                rendered = render_halfblock(grid, th)
+                if len(rendered) + 5 > rows:
+                    continue
+                art = rendered
+                room = rows - len(art) - 2
+                big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+                mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
+                if room >= 7 and big_w <= width - 2:
+                    wm = wordmark(th, "KESTREL", "big")
+                elif room >= 5 and mid_w <= width - 2:
+                    wm = wordmark(th, "KESTREL", "mid")
+                elif room >= 1 and dwidth(wordmark(th, "KESTREL", "sm")[0]) <= width - 2:
+                    wm = wordmark(th, "KESTREL", "sm")
+                captions = rows - len(art) - (len(wm) + 1 if wm else 0) >= 5
+                break
+            if not art and rows >= 6:
+                big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+                wm = wordmark(th, "KESTREL", "big" if big_w <= width - 2 else "mid")
+        # Art is centred in the whole terminal, never inside the 96-col card box.
+        art = [center(line, width) for line in art]
+        wm = [center(th.style(line, fg=th.c_accent_hi, bold=True), width) for line in wm]
+        lines = art + ([""] + wm if wm else [])
+        if captions:
+            lines += [""]
+            lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
+            lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
+        if len(lines) + 2 <= rows:
+            lines += ["", center(th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted), width)]
+        return lines[:rows]
 
     # -- dispatch -------------------------------------------------------------
     def render(self):
@@ -1013,6 +1044,9 @@ class App:
         elif self.screen == "about":
             if key == "ESC":
                 self.screen = "main"
+            elif key in ("v", "V"):
+                self.art_full = not self.art_full
+                self.notify("full-art mode" if self.art_full else "info mode")
         else:
             if key == "ESC":
                 self.screen = "main"
