@@ -21,6 +21,7 @@
 #include "engine/engine_pipeline.h"
 #include "engine/engine_plan.h"
 #include "log/log.h"
+#include "nfqueue/conntrack.h"
 #include "nfqueue/nfq.h"
 #include "nfqueue/nfq_queue_stats.h"
 #include "nfqueue/nft.h"
@@ -397,6 +398,17 @@ int run_daemon(const cfg::CompiledConfig& compiled, const DaemonOptions& options
              {{"hint", "'kestrel run' removes stale rules on the next start"}});
   } else {
     log_info(log::Sub::nft, log::Event::nft_removed, "nftables table removed");
+  }
+
+  if (options.flush_conntrack) {
+    const auto flushed = nfq::flush_conntrack();
+    if (!flushed) {
+      log_warn(log::Sub::nft, log::Event::conntrack_flush_failed,
+               "conntrack flush failed: " + flushed.error().message);
+    } else {
+      log_info(log::Sub::nft, log::Event::conntrack_flushed,
+               "conntrack entries flushed on shutdown");
+    }
   }
 
   if (capture != nullptr) {

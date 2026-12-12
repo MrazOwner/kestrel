@@ -12,6 +12,7 @@ struct DaemonOptions {
   std::string capture_path;
   std::size_t capture_ring{256};
   bool capture_only_decisions{false};
+  bool flush_conntrack{false};
 };
 
 // Foreground daemon: binds both nfqueue queues, installs the nftables table,

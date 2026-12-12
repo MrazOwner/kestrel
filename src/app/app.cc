@@ -36,6 +36,7 @@ int run(const cfg::Config& config, bool dry_run, const RunOptions& options) {
     daemon_options.capture_path = options.capture_path;
     daemon_options.capture_ring = options.capture_ring;
     daemon_options.capture_only_decisions = options.capture_only_decisions;
+    daemon_options.flush_conntrack = options.flush_conntrack;
     return run_daemon(*compiled, daemon_options);
   }
 

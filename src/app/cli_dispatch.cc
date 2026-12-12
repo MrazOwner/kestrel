@@ -101,6 +101,7 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "  --capture=FILE     write an annotated pcapng of queued packets\n"
         "  --capture-ring=N   blackbox ring capacity, 1..4096 (default: 256)\n"
         "  --capture-only-decisions  capture only packets that produced a decision\n"
+        "  --flush-conntrack  flush conntrack on shutdown (kills active connections)\n"
         "  --log-level=L      log level: err|warn|info|debug|trace\n"
         "  --log-format=F     log format: pretty|plain|json\n",
         out);

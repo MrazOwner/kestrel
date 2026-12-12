@@ -91,6 +91,7 @@ else()
     capture/capture_ring.cc
     capture/capture_policy.cc
     capture/capture.cc
+    nfqueue/conntrack.cc
     nfqueue/nfq.cc
     nfqueue/nfq_loop.cc
     nfqueue/nfq_verdict.cc

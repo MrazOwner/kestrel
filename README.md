@@ -107,7 +107,9 @@ sudo rm -rf /etc/kestrel
 cmake --preset release
 cmake --build --preset release
 ./build/release/kestrel config check --config examples/proven/all-best.toml
-sudo ./build/release/kestrel run --config examples/proven/all-best.toml --log-level=info
+sudo ./build/release/kestrel run --config examples/proven/all-best.toml
+# при необходимости очистить conntrack при остановке:
+sudo ./build/release/kestrel run --config examples/proven/all-best.toml --flush-conntrack --log-level=info
 ```
 
 ### kestrel-menu

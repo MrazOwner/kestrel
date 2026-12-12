@@ -23,6 +23,7 @@ struct RunFlags {
   std::string capture_path;
   std::size_t capture_ring{256};
   bool capture_only_decisions{false};
+  bool flush_conntrack{false};
   std::vector<std::string> rest;
 };
 
@@ -62,6 +63,10 @@ Result<RunFlags> split_run_flags(int argc, char** argv) {
     }
     if (argument == "--capture-only-decisions") {
       flags.capture_only_decisions = true;
+      continue;
+    }
+    if (argument == "--flush-conntrack") {
+      flags.flush_conntrack = true;
       continue;
     }
     flags.rest.emplace_back(argument);
@@ -108,6 +113,7 @@ int run_run(int argc, char** argv, const GlobalOpts& /*global*/) {
   options.capture_path = flags->capture_path;
   options.capture_ring = flags->capture_ring;
   options.capture_only_decisions = flags->capture_only_decisions;
+  options.flush_conntrack = flags->flush_conntrack;
   return run(layered.config, parsed->dry_run, options);
 }
 

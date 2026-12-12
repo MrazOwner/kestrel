@@ -11,6 +11,7 @@ struct RunOptions {
   std::string capture_path;
   std::size_t capture_ring{256};
   bool capture_only_decisions{false};
+  bool flush_conntrack{false};
 };
 
 // Phase 0 entry point of `kestrel run`. Compiles the configuration and either
