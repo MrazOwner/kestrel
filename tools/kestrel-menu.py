@@ -424,9 +424,10 @@ SPRITE_MARK = build_mark()
 if ART_MODULE is not None:
     PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
     SPRITE = ART_MODULE.LOGO_40
-    SPRITE_MARK = ART_MODULE.MARK_32
+    SPRITE_56 = ART_MODULE.LOGO_56
+    SPRITE_MARK = ART_MODULE.MARK_40
 else:
-    pass
+    SPRITE_56 = None
 
 
 def scale_grid(grid, scale):
@@ -528,18 +529,34 @@ WORDMARK_BIG = {
     "T": ("████████╗", "╚══██╔══╝", "   ██║   ", "   ██║   ", "   ██║   ", "   ╚═╝   "),
     "R": ("██████╗ ", "██╔══██╗", "██████╔╝", "██╔══██╗", "██║  ██║", "╚═╝  ╚═╝"),
     "L": ("██╗     ", "██║     ", "██║     ", "██║     ", "███████╗", "╚══════╝"),
+    "M": ("███╗   ███╗", "████╗ ████║", "██╔████╔██║", "██║╚██╔╝██║", "██║ ╚═╝ ██║", "╚═╝     ╚═╝"),
+    "U": ("██╗   ██╗", "██║   ██║", "██║   ██║", "██║   ██║", "╚██████╔╝", " ╚═════╝ "),
+    "N": ("███╗   ██╗", "████╗  ██║", "██╔██╗ ██║", "██║╚██╗██║", "██║ ╚████║", "╚═╝  ╚═══╝"),
+    "-": ("        ", "        ", "        ", "██████  ", "╚═════╝ ", "        "),
+}
+WORDMARK = {
+    "K": ("█  █", "█ █ ", "██  ", "█ █ ", "█  █"),
+    "E": ("████", "█   ", "███ ", "█   ", "████"),
+    "S": ("████", "█   ", "███ ", "   █", "████"),
+    "T": ("████", " ██ ", " ██ ", " ██ ", " ██ "),
+    "R": ("████", "█  █", "████", "█ █ ", "█  █"),
+    "L": ("█   ", "█   ", "█   ", "█   ", "████"),
+    "M": ("█   █", "██ ██", "█ █ █", "█   █", "█   █"),
+    "U": ("█   █", "█   █", "█   █", "█   █", " ███ "),
+    "N": ("█   █", "██  █", "█ █ █", "█  ██", "█   █"),
+    "-": ("     ", "     ", "█████", "     ", "     "),
 }
 WORDMARK_COMPACT = {"K": "█ █", "E": "███", "S": "███", "T": " █ ", "R": "█ █", "L": "█  "}
 
 
 def wordmark(theme, text="KESTREL", size="big"):
     """size: big (7 rows, wide tracking), mid (5 rows), sm (1 row)."""
+    if size == "sm":
+        return [" ".join(text)]
     if size == "big":
         glyphs, rows, gap = WORDMARK_BIG, 6, "  "
-    elif size == "mid":
-        glyphs, rows, gap = WORDMARK, 5, " "
     else:
-        glyphs, rows, gap = WORDMARK_COMPACT, 1, " "
+        glyphs, rows, gap = WORDMARK, 5, " "
     lines = []
     for r in range(rows):
         parts = []
@@ -773,9 +790,9 @@ class App:
     def header(self, width, max_rows):
         """Wordmark + pixel-art mark, shrunk until it fits width AND height."""
         th = self.theme
-        big = wordmark(th, "KESTREL", "big")
-        mid = wordmark(th, "KESTREL", "mid")
-        sm = wordmark(th, "KESTREL", "sm")
+        big = wordmark(th, "KESTREL-MENU", "big")
+        mid = wordmark(th, "KESTREL-MENU", "mid")
+        sm = wordmark(th, "KESTREL-MENU", "sm")
         mark_w = len(SPRITE_MARK[0]) if SPRITE_MARK else 0
         for art_w in (36, 32, 24, 20, 16, 0):
             if art_w and art_w > mark_w:
@@ -995,14 +1012,18 @@ class App:
             return lines[:rows]
 
         art = render_halfblock(SPRITE, th)                # 40x22 cells
+        if SPRITE_56 is not None:
+            big_art = render_halfblock(SPRITE_56, th)      # 56x31 cells
+            if (len(big_art[0]) + 2 <= width and len(big_art) + 1 + 6 + 2 <= rows):
+                art = big_art
         wm = []
         room = rows - len(art) - 2
-        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-        mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
+        big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
+        mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
         if room >= 7 and big_w <= width - 2:
-            wm = wordmark(th, "KESTREL", "big")
+            wm = wordmark(th, "KESTREL-MENU", "big")
         elif room >= 6 and mid_w <= width - 2:
-            wm = wordmark(th, "KESTREL", "mid")
+            wm = wordmark(th, "KESTREL-MENU", "mid")
         lines = [center(line, width) for line in art]
         if wm:
             lines.append("")
@@ -1015,14 +1036,18 @@ class App:
         return lines[:rows]
 
         art = render_halfblock(SPRITE, th)                # 40x22 cells
+        if SPRITE_56 is not None:
+            big_art = render_halfblock(SPRITE_56, th)      # 56x31 cells
+            if (len(big_art[0]) + 2 <= width and len(big_art) + 1 + 6 + 2 <= rows):
+                art = big_art
         wm = []
         room = rows - len(art) - 2
-        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-        mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
+        big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
+        mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
         if room >= 7 and big_w <= width - 2:
-            wm = wordmark(th, "KESTREL", "big")
+            wm = wordmark(th, "KESTREL-MENU", "big")
         elif room >= 6 and mid_w <= width - 2:
-            wm = wordmark(th, "KESTREL", "mid")
+            wm = wordmark(th, "KESTREL-MENU", "mid")
         lines = [center(line, width) for line in art]
         if wm:
             lines.append("")
@@ -1050,7 +1075,7 @@ class App:
         self.term.kitty_place(1, cols, rows, x, y)
 
     # -- dispatch -------------------------------------------------------------
-    def render(self):
+    def render_body(self):
         width, height = self.term.cols, self.term.rows
         self.kitty_geo = None
         if self.screen == "main":
@@ -1066,6 +1091,14 @@ class App:
         key = self.screen
         label, desc = next(((i[1], i[2]) for i in MAIN_ITEMS if i[0] == key), (key, ""))
         return self.render_info(label, self.detail_lines(self.box_width(width) - 4), width, height)
+
+    def render(self):
+        lines = self.render_body()
+        rows = self.term.rows
+        if 0 < len(lines) < rows:
+            pad = (rows - len(lines)) // 2
+            lines = [""] * pad + lines
+        return lines
 
     # -- input ----------------------------------------------------------------
     def handle_key(self, key):

@@ -47,7 +47,9 @@ downscales: `tools/art/build_art.py` (Pillow, dev-time only) writes
 `MARK_24`/`MARK_32` for the header. `kestrel-menu-art.png` is rendered with the
 same half-block cells as the TUI, so it matches the interactive About screen.
 
-The wordmark uses the ANSI-shadow style (╗ ╔ ═ ║) in three sizes. On About, `v`
+The wordmark is `KESTREL-MENU` in the ANSI-shadow style (╗ ╔ ═ ║), three
+sizes; the About screen prefers the larger 56x62 logo and the whole layout is
+vertically centred like Serpantinum's screens. On About, `v`
 toggles full-art mode: on kitty/WezTerm/ghostty the **real 256px PNG** is shown
 through the kitty graphics protocol (as Serpantinum does in `logo_pixel.py`);
 everywhere else the logo is scaled by whole numbers (crisp, no blur). Set
