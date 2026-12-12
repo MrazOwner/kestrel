@@ -30,3 +30,6 @@ __pycache__/
 *.pyc
 
 # WinDivert SDK may be committed to the repository (third_party/windivert).
+
+# Stray lab flow names like 443:10.99.0.1 are invalid on Windows
+/443:*
