@@ -182,7 +182,7 @@ class Theme:
 # proportional; rendered with half blocks, braille-like density via downsampling)
 # ---------------------------------------------------------------------------
 
-SPRITE_W, SPRITE_H = 48, 42
+SPRITE_W, SPRITE_H = 64, 58
 TRANSPARENT = "."
 
 PALETTE_LETTERS = {
@@ -255,57 +255,72 @@ def _outline(src, ch="O"):
 
 
 def build_sprite():
-    """Pixel kestrel perched on an oak branch (48x42 grid).
+    """Large pixel kestrel perched on an oak branch (64x58 grid).
 
-    The scene is kept small on purpose: a clean side profile, a folded wing,
-    a long tail below the branch and a few oak leaves plus one acorn. It is
-    rendered to cells with half blocks, so it must read at 20-40 columns.
+    Detail budget goes into the silhouette, not noise: a cream head with a
+    hooked beak, a folded wing with feather lines, streaked chest, long tail,
+    toes gripping a bark-textured branch, oak leaves and two acorns.
     """
     grid = _blank_grid(SPRITE_W, SPRITE_H)
 
     def branch_y(x):
         t = x / (SPRITE_W - 1)
-        return 29.5 - 6.0 * t + 1.5 * math.sin(t * math.pi)
+        return 41.0 - 9.0 * t + 2.0 * math.sin(t * math.pi)
 
-    # --- oak branch (tapered, with moss and small leaf clusters) ------------
+    # --- oak branch: bark, moss, leaf clusters, acorns ----------------------
     for x in range(0, SPRITE_W):
         y = int(round(branch_y(x)))
-        thick = 3 if x < 30 else 2
+        thick = 4 if x < 40 else 3
         _line(grid, x, y, x, y + thick - 1, "s")
-        if x % 5 == 0:
-            grid[min(SPRITE_H - 1, y)][x] = "g"
-    for cx, up in ((4, 5), (11, 6), (37, 6), (44, 5)):
+        if x % 7 == 1:
+            grid[min(SPRITE_H - 1, y + 1)][x] = "O"      # bark notch
+        if x % 9 == 4:
+            grid[min(SPRITE_H - 1, y)][x] = "g"          # moss
+    for cx, up in ((5, 7), (14, 8), (24, 7), (46, 8), (54, 7), (61, 6)):
         by = int(round(branch_y(cx)))
-        _line(grid, cx, by, cx - 2, by - up, "s")
-        _ellipse(grid, cx - 3, by - up - 1, 2, 2, "g")
-        _ellipse(grid, cx - 4, by - up - 2, 2, 1, "G")
-        _ellipse(grid, cx - 1, by - up - 2, 2, 1, "G")
-    # acorn hanging under the branch
-    acx, acy = 33, int(round(branch_y(33))) + 3
-    _ellipse(grid, acx, acy + 1, 1, 1, "d")
-    _line(grid, acx - 1, acy, acx + 1, acy, "O")
+        _line(grid, cx, by, cx - 3, by - up, "s")
+        _ellipse(grid, cx - 4, by - up - 1, 3, 2, "g")
+        _ellipse(grid, cx - 5, by - up - 2, 2, 2, "G")
+        _ellipse(grid, cx - 2, by - up - 2, 3, 1, "G")
+        _ellipse(grid, cx - 6, by - up, 2, 1, "g")
+    # two oak acorns hanging under the branch (cap + amber body + stem)
+    for acx in (9, 53):
+        acy = int(round(branch_y(acx))) + 4
+        _line(grid, acx, acy - 4, acx, acy - 3, "s")
+        _ellipse(grid, acx, acy - 2, 3, 1, "O")     # cap
+        _ellipse(grid, acx, acy, 2, 2, "d")         # body
+        grid[acy + 1][acx] = "l"                    # highlight
 
     # --- kestrel (side profile, facing left) --------------------------------
     bird = _blank_grid(SPRITE_W, SPRITE_H)
-    # tail: long, angled below the branch to the right
-    _poly(bird, [(24, 24), (31, 28), (37, 34), (33, 34), (27, 29), (23, 27)], "d")
+    # tail with feather notches
+    _poly(bird, [(32, 33), (42, 38), (51, 46), (46, 46), (37, 41), (31, 38)], "d")
+    _line(bird, 33, 34, 43, 40, "l")
     # body profile
-    _poly(bird, [(20, 7), (15, 9), (16, 12), (14, 17), (15, 22), (18, 26),
-                 (23, 27), (26, 25), (23, 19), (24, 13), (24, 9)], "b")
-    _ellipse(bird, 18, 20, 2, 4, "l")                     # chest highlight
-    # folded wing: elongated, darker, with a light leading edge
-    _poly(bird, [(20, 12), (26, 14), (27, 20), (23, 25), (19, 21)], "d")
-    _line(bird, 20, 13, 24, 24, "l")
-    # head: cream with pale crown, hooked beak, eye
-    _ellipse(bird, 18, 8, 4, 4, "w")
-    _ellipse(bird, 17, 6, 3, 2, "l")
-    _poly(bird, [(15, 5), (9, 8), (15, 11)], "d")
-    bird[7][16] = "O"
-    bird[7][17] = "O"
-    # legs + claws gripping the branch
-    _line(bird, 20, 26, 20, 29, "d", thick=1)
-    _line(bird, 23, 26, 23, 29, "d", thick=1)
-    _line(bird, 19, 29, 24, 29, "d", thick=1)
+    _poly(bird, [(28, 9), (21, 12), (22, 16), (19, 23), (20, 30), (24, 36),
+                 (31, 37), (36, 34), (33, 27), (34, 19), (34, 12)], "b")
+    # chest + streaks (kestrel markings)
+    _ellipse(bird, 25, 27, 3, 7, "l")
+    for sy, sx in ((24, 23), (28, 24), (32, 25), (29, 27)):
+        bird[sy][sx] = "d"
+    # folded wing with feather lines
+    _poly(bird, [(27, 16), (36, 20), (37, 28), (32, 34), (26, 28)], "d")
+    for i in range(4):
+        _line(bird, 28 + i, 19 + i, 33 + i, 30 + i, "l")
+    # head, crown, hooked beak, eye with catchlight
+    _ellipse(bird, 24, 12, 5, 5, "w")
+    _ellipse(bird, 23, 9, 4, 2, "l")
+    _poly(bird, [(21, 8), (13, 12), (21, 16)], "d")
+    bird[11][22] = "O"
+    bird[11][23] = "O"
+    bird[10][21] = "l"
+    # legs, toes and claws on the branch
+    _line(bird, 26, 35, 26, 39, "d", thick=2)
+    _line(bird, 31, 35, 31, 39, "d", thick=2)
+    _line(bird, 23, 39, 29, 39, "d", thick=2)
+    _line(bird, 29, 39, 35, 39, "d", thick=2)
+    _line(bird, 25, 38, 25, 40, "O")
+    _line(bird, 32, 38, 32, 40, "O")
 
     for y in range(SPRITE_H):
         for x in range(SPRITE_W):
@@ -356,8 +371,8 @@ def downsample(grid, target_w, target_h, threshold=0.42):
 
 def build_mark():
     """Compact header mark: the bird cropped out of the scene, downsampled."""
-    crop = [row[8:38] for row in SPRITE[0:36]]
-    return downsample(crop, 22, 22)
+    crop = [row[14:53] for row in SPRITE[2:47]]
+    return downsample(crop, 24, 24)
 
 
 SPRITE_MARK = build_mark()
@@ -423,12 +438,25 @@ WORDMARK = {
     "R": ("████", "█  █", "████", "█ █ ", "█  █"),
     "L": ("█   ", "█   ", "█   ", "█   ", "████"),
 }
+WORDMARK_BIG = {
+    "K": ("█     █", "█    █ ", "█   █  ", "████   ", "█   █  ", "█    █ ", "█     █"),
+    "E": ("███████", "█      ", "█      ", "██████ ", "█      ", "█      ", "███████"),
+    "S": (" ██████", "█      ", "█      ", " █████ ", "      █", "      █", "██████ "),
+    "T": ("███████", "   ██  ", "   ██  ", "   ██  ", "   ██  ", "   ██  ", "   ██  "),
+    "R": ("██████ ", "█     █", "█     █", "██████ ", "█   █  ", "█    █ ", "█     █"),
+    "L": ("█      ", "█      ", "█      ", "█      ", "█      ", "█      ", "███████"),
+}
 WORDMARK_COMPACT = {"K": "█ █", "E": "███", "S": "███", "T": " █ ", "R": "█ █", "L": "█  "}
 
 
-def wordmark(theme, text="KESTREL", compact=False):
-    glyphs = WORDMARK_COMPACT if compact else WORDMARK
-    rows = 1 if compact else 5
+def wordmark(theme, text="KESTREL", size="big"):
+    """size: big (7 rows, wide tracking), mid (5 rows), sm (1 row)."""
+    if size == "big":
+        glyphs, rows, gap = WORDMARK_BIG, 7, "   "
+    elif size == "mid":
+        glyphs, rows, gap = WORDMARK, 5, " "
+    else:
+        glyphs, rows, gap = WORDMARK_COMPACT, 1, " "
     lines = []
     for r in range(rows):
         parts = []
@@ -437,8 +465,8 @@ def wordmark(theme, text="KESTREL", compact=False):
                 parts.append("  ")
                 continue
             glyph = glyphs.get(ch, ("  ",))
-            parts.append(glyph[r] if r < len(glyph) else " " * dwidth(glyph[0]))
-        lines.append(" ".join(parts))
+            parts.append(glyph[r] if r < len(glyph) else " " * len(glyph[0]))
+        lines.append(gap.join(parts))
     return lines
 
 
@@ -646,13 +674,25 @@ class App:
     # -- header ---------------------------------------------------------------
     def header(self, width):
         th = self.theme
-        art_w = 22 if width >= 84 else 16
-        art = render_halfblock(downsample(SPRITE_MARK, art_w, art_w), th)
-        wm = wordmark(th, "KESTREL", compact=width < 72)
+        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+        mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
+        sm_w = dwidth(wordmark(th, "KESTREL", "sm")[0])
+        art_w = 0
+        for candidate in (24, 20, 16):
+            if width >= candidate + 3 + big_w + 2:
+                art_w = candidate
+                break
+        art = render_halfblock(downsample(SPRITE_MARK, art_w, art_w), th) if art_w else []
+        if (art_w + 3 if art_w else 0) + big_w <= width - 2:
+            wm = wordmark(th, "KESTREL", "big")
+        elif (art_w + 3 if art_w else 0) + mid_w <= width - 2:
+            wm = wordmark(th, "KESTREL", "mid")
+        else:
+            wm = wordmark(th, "KESTREL", "sm")
         lines = []
         wm_top = max(0, (len(art) - len(wm)) // 2)
         for i in range(max(len(art), len(wm) + wm_top)):
-            left = art[i] if i < len(art) else " " * art_w
+            left = art[i] if i < len(art) else " " * (art_w if art else 0)
             right = wm[i - wm_top] if wm_top <= i < wm_top + len(wm) else ""
             lines.append(left + "   " + th.style(right, fg=th.c_accent_hi, bold=True))
         lines.append(" " * art_w + "   " + th.style("dpi bypass daemon · systemd", fg=th.c_muted))
@@ -827,8 +867,12 @@ class App:
     def render_about(self, width):
         th = self.theme
         bw = self.box_width(width)
-        art = render_halfblock(SPRITE, th)
-        wm = wordmark(th, "KESTREL")
+        if self.term.rows >= 46 and width >= 90:
+            art = render_halfblock(SPRITE, th)
+        else:
+            art = render_halfblock(downsample(SPRITE, 48, 48), th)
+        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+        wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
         wm = [center(th.style(line, fg=th.c_accent_hi, bold=True), bw) for line in wm]
         art = [center(line, bw) for line in art]
         lines = art + [""] + wm + [""]

@@ -30,3 +30,7 @@ Screens:
 Next iteration (real logic, not this prototype): git-based update/rollback
 (staged replace, checksum, health check, rollback), systemd/service actions,
 config validation via `kestrel config check`, zero telemetry guarantee.
+
+Art: the scene is a 64x58 pixel grid rendered to terminal cells with half
+blocks; the header uses a cropped 24x24 mark and a 7-row block wordmark that is
+picked by terminal width. `kestrel-menu-art.png` is the sprite preview.
