@@ -6,6 +6,9 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 
 Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
 процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
+История версий и правила версионирования — в [CHANGELOG.md](CHANGELOG.md):
+MINOR — заметное обновление, PATCH — только исправления (один мелкий фикс версию
+не поднимает; такие правки копятся в `[Unreleased]`).
 
 **Статус:** фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
 (профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика

@@ -31,6 +31,9 @@ python3 tools/treecheck.py .
 step "flags check (docs/flags.txt vs cfg enums)"
 python3 tools/flagscheck.py .
 
+step "changelog check (CHANGELOG.md vs project version)"
+python3 tools/changelogcheck.py
+
 step "tests (ctest, preset: debug)"
 ctest --test-dir build/debug --output-on-failure --no-tests=error
 
