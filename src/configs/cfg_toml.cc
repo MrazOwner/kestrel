@@ -20,6 +20,23 @@ namespace kestrel::cfg {
 namespace {
 
 constexpr std::size_t k_max_config_bytes = std::size_t{1} * 1024 * 1024;
+
+bool is_absolute_path(std::string_view path) {
+  if (path.empty()) {
+    return false;
+  }
+  if (path.front() == '/' || path.front() == '\\') {
+    return true;
+  }
+  // Windows drive letter: C:\path or C:/path.
+  return path.size() >= 2 && path[1] == ':' &&
+         ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'));
+}
+
+std::string directory_of(std::string_view path) {
+  const std::size_t slash = path.find_last_of("/\\");
+  return slash == std::string_view::npos ? std::string() : std::string(path.substr(0, slash + 1));
+}
 constexpr std::size_t k_max_list_bytes = std::size_t{8} * 1024 * 1024;
 constexpr std::size_t k_max_list_lines = 200'000;
 constexpr std::size_t k_max_list_line = 1024;
@@ -363,11 +380,8 @@ struct Parser {
     if (resolved.empty()) {
       return fail_at(1, "empty list file path");
     }
-    if (resolved.front() != '/') {
-      const std::string base(path);
-      const std::size_t slash = base.find_last_of('/');
-      resolved =
-          slash == std::string::npos ? resolved : std::string(base.substr(0, slash + 1)) + resolved;
+    if (!is_absolute_path(resolved)) {
+      resolved = directory_of(path) + resolved;
     }
     std::ifstream input(resolved, std::ios::binary);
     if (!input.is_open()) {
@@ -672,17 +686,14 @@ Result<Config> parse_config(std::string_view text, std::string_view path) {
     return std::unexpected(ran.error());
   }
   // Load udp-fake blobs now: the packet path must not touch the filesystem.
-  const std::string config_path(path);
-  const std::size_t slash = config_path.find_last_of('/');
-  const std::string base_dir =
-      slash == std::string::npos ? std::string() : config_path.substr(0, slash + 1);
+  const std::string base_dir = directory_of(path);
   for (Config& config = parser.config; auto& strategy : config.strategies) {
     for (cfg::Step& step : strategy.steps) {
       if (step.blob.empty()) {
         continue;
       }
       std::string resolved = step.blob;
-      if (resolved.front() != '/') {
+      if (!is_absolute_path(resolved)) {
         resolved = base_dir + resolved;
       }
       std::ifstream input(resolved, std::ios::binary);

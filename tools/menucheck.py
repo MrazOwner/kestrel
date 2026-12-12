@@ -79,9 +79,21 @@ def action_checks(module):
     app.kestrel_status = lambda: None
 
     configs = app.config_items()
-    proven = next((path for _, path, badge in configs if badge == "proven"), None)
+    # Prefer a proven config with external list/blob references: the inline
+    # variant intentionally has no ../ paths to rewrite.
+    proven = None
+    for _, path, badge in configs:
+        if badge != "proven":
+            continue
+        try:
+            text = open(path, encoding="utf-8").read()
+        except OSError:
+            continue
+        if "file = \"../" in text or "blob=../" in text:
+            proven = path
+            break
     if not proven:
-        return ["no proven config found for action test"]
+        return ["no proven config with external paths found for action test"]
     prepared, files = app.prepare_config(proven)
     text = open(prepared, encoding="utf-8").read()
     if "../" in text or "/etc/kestrel/files/" not in text:
