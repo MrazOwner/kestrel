@@ -28,3 +28,6 @@ tests/lab/certs/
 
 __pycache__/
 *.pyc
+
+# Local WinDivert SDK (downloaded by the user)
+/third_party/windivert/

@@ -1,133 +1,119 @@
 KESTREL: СБОРКА И ЗАПУСК ПОД WINDOWS (МИНИМАЛЬНАЯ ВЕРСИЯ)
 ============================================================
 
-Это отдельная инструкция по сборке Windows-версии. Linux-сборка не меняется.
-Windows-версия работает в foreground от администратора, использует WinDivert
-вместо nftables/NFQUEUE и тот же движок, что и Linux, поэтому подходит
-examples\proven\all-best.toml.
+Windows-версия использует WinDivert вместо nftables/NFQUEUE и тот же движок,
+что Linux, поэтому подходит examples\proven\all-best.toml.
+Сборка запускается одним bat-файлом. WinDivert скачивается отдельно.
 
-ВАЖНО
------
-Сейчас это минимальная версия, она ещё не проходила сборку и запуск на
-Windows. Первый бинарник будет собираться у тестеров. Если будет ошибка
-компиляции или запуска, пришлите полный текст ошибки.
+1. СКАЧАТЬ WINDIVERT
+--------------------
+Нужна версия 2.2.2-A, архив x64:
 
-1. ЧТО НУЖНО
--------------
-- Windows 10 или Windows 11, x64.
-- Visual Studio Build Tools 2022 с компонентом "Desktop development with C++"
-  (MSVC v143 и Windows SDK).
-- CMake 3.25 или новее.
-- Ninja (ставится вместе с Build Tools или отдельно).
-- WinDivert SDK, например WinDivert-2.2.2-A.
-  Скачать: https://github.com/basil00/WinDivert/releases
-- Исходники kestrel.
+  https://github.com/basil00/WinDivert/releases
+  прямой файл:
+  https://github.com/basil00/WinDivert/releases/download/v2.2.2-A/WinDivert-2.2.2-A.zip
 
-Распакуйте WinDivert, например в:
-  C:\tools\WinDivert-2.2.2-A
-
-В этой папке должны быть:
+Распакуйте архив. Внутри будет папка WinDivert-2.2.2-A, в ней:
   windivert.h
   x64\WinDivert.lib
   x64\WinDivert.dll
   x64\WinDivert.sys
 
-2. ОТКРЫТЬ СБОРОЧНУЮ КОНСОЛЬ
------------------------------
-Откройте "x64 Native Tools Command Prompt for VS 2022" (или Developer
-PowerShell for VS 2022). Перейдите в папку с исходниками kestrel:
+2. КУДА ПОЛОЖИТЬ
+----------------
+Скопируйте содержимое в папку third_party\windivert внутри репозитория,
+чтобы получилось ровно так:
 
-  cd C:\path\to\kestrel
+  kestrel\
+    third_party\
+      windivert\
+        windivert.h
+        x64\
+          WinDivert.lib
+          WinDivert.dll
+          WinDivert.sys
 
-3. СКОНФИГУРИРОВАТЬ СБОРКУ
---------------------------
-  cmake -S . -B build\windows -G Ninja ^
-    -DCMAKE_BUILD_TYPE=Release ^
-    -DKESTREL_WINDIVERT_ROOT=C:\tools\WinDivert-2.2.2-A
+То есть windivert.h лежит в корне third_party\windivert, а файлы x64 — в
+подпапке x64. Папка third_party\windivert не попадает в git.
 
-Если CMake не нашёл WinDivert, проверьте, что путь указывает на папку с
-windivert.h, а библиотека лежит в x64\WinDivert.lib.
+Если не хотите класть в репозиторий, можно распаковать в любое место и
+передать путь первым аргументом:
+  build-windows.bat C:\tools\WinDivert-2.2.2-A
 
-4. СОБРАТЬ
-----------
-  cmake --build build\windows
+3. ЧТО ЕЩЁ НУЖНО
+----------------
+- Windows 10 или Windows 11, x64.
+- Visual Studio 2022 Build Tools с компонентом "Desktop development with C++"
+  (MSVC v143 и Windows SDK).
+- CMake 3.25 или новее в PATH.
 
-В конце должен появиться файл:
-  build\windows\kestrel.exe
+Ninja не нужен: скрипт использует генератор Visual Studio 17 2022.
 
-Альтернатива: готовый PowerShell-скрипт сам всё соберёт и скопирует WinDivert:
+4. СБОРКА
+---------
+Откройте папку kestrel и запустите:
 
-  .\scripts\build-windows.ps1 -WinDivertRoot C:\tools\WinDivert-2.2.2-A
+  build-windows.bat
 
-5. ПОЛОЖИТЬ WINDIVERT РЯДОМ С EXE
+Можно двойным кликом, можно из cmd. Скрипт сам:
+  - находит Visual Studio и вызывает vcvars64;
+  - конфигурирует build\windows;
+  - собирает Release;
+  - копирует WinDivert.dll и WinDivert.sys рядом с kestrel.exe.
+
+В конце будет:
+  build\windows\Release\kestrel.exe
+  build\windows\Release\WinDivert.dll
+  build\windows\Release\WinDivert.sys
+
+5. ЗАПУСК
+---------
+Запустите:
+
+  run-windows.bat
+
+Скрипт сам запросит права администратора (UAC) и запустит:
+
+  kestrel.exe run --config examples\proven\all-best.toml
+
+Остановка: Ctrl+C в окне. Окно должно оставаться открытым.
+Для другого профиля запустите вручную от администратора:
+
+  build\windows\Release\kestrel.exe run --config путь\к\профилю.toml
+
+6. ПРОВЕРКА КОНФИГА И ДИАГНОСТИКА
 ----------------------------------
-WinDivert.dll и WinDivert.sys должны лежать в той же папке, что kestrel.exe:
+  build\windows\Release\kestrel.exe config check --config examples\proven\all-best.toml
+  build\windows\Release\kestrel.exe doctor
 
-  copy C:\tools\WinDivert-2.2.2-A\x64\WinDivert.dll build\windows\
-  copy C:\tools\WinDivert-2.2.2-A\x64\WinDivert.sys build\windows\
-
-Скрипт build-windows.ps1 делает это автоматически.
-
-6. ПРОВЕРИТЬ КОНФИГ
---------------------
-  .\build\windows\kestrel.exe config check --config examples\proven\all-best.toml
-
-Должно быть: ok
-
-7. ДИАГНОСТИКА
----------------
-Запустите от имени администратора:
-
-  .\build\windows\kestrel.exe doctor
-
-Ожидаемый вывод:
+doctor должен показать:
   os        windows
   admin     yes
   windivert dll found
 
-8. ЗАПУСК
-----------
-Откройте PowerShell от имени администратора, перейдите в папку репозитория:
-
-  .\build\windows\kestrel.exe run --config examples\proven\all-best.toml
-
-Что должно произойти:
-  - WinDivert загрузит драйвер (первый раз может занять пару секунд);
-  - в консоли появится "kestrel: WinDivert backend ready";
-  - откройте YouTube, SoundCloud, Discord и проверьте, что всё работает;
-  - остановка: Ctrl+C, при этом удержанные пакеты будут отпущены,
-    а в консоль напечатается статистика seen/accepted/dropped/emitted.
-
-Если нужен другой профиль, укажите свой путь к .toml. Списки и blobs в
-all-best.toml лежат относительно файла конфига, поэтому запуск из
-репозитория работает без правок. Если переносите конфиг в другое место,
-скопируйте рядом examples\lists и examples\blobs.
-
-9. ЕСЛИ ЧТО-ТО НЕ РАБОТАЕТ
+7. ЕСЛИ ЧТО-ТО НЕ РАБОТАЕТ
 ---------------------------
-"WinDivertOpen failed (error ...)"
-  - проверьте, что WinDivert.dll и WinDivert.sys лежат рядом с kestrel.exe;
-  - запустите консоль от администратора;
-  - проверьте, не блокирует ли драйвер Defender/антивирус;
-  - попробуйте добавить папку с kestrel.exe в исключения.
+"WinDivert not found at ..."
+  - проверьте структуру third_party\windivert: windivert.h и x64\WinDivert.lib;
+  - либо передайте путь: build-windows.bat C:\tools\WinDivert-2.2.2-A.
+
+"WinDivertOpen failed" при запуске
+  - WinDivert.dll и WinDivert.sys должны лежать рядом с kestrel.exe;
+  - запуск только от администратора;
+  - Defender/антивирус может блокировать драйвер — добавьте папку в исключения.
 
 "administrator rights are required"
-  - запустите PowerShell через "Запуск от имени администратора".
+  - запускайте run-windows.bat, он сам поднимет UAC.
 
 "WinDivert SDK not found" при сборке
-  - проверьте -DKESTREL_WINDIVERT_ROOT;
-  - проверьте, что windivert.h лежит в корне этой папки;
-  - проверьте, что x64\WinDivert.lib существует.
+  - скрипт не нашёл windivert.h или x64\WinDivert.lib;
+  - проверьте путь и повторите.
 
 Ошибки компиляции MSVC
-  - пришлите полный текст ошибки, включая имя файла и строку;
-  - Windows-код ещё не собирался, первые ошибки ожидаемы.
+  - пришлите полный текст, включая файл и строку;
+  - Windows-код ещё не собирался в этой среде, первые ошибки ожидаемы.
 
-Интернет не работает совсем
-  - остановите kestrel (Ctrl+C) и проверьте, что доступ вернулся;
-  - пришлите лог консоли и укажите провайдера/город.
-
-10. ЧТО УЖЕ ЕСТЬ И ЧЕГО НЕТ
+8. ЧТО УЖЕ ЕСТЬ И ЧЕГО НЕТ
 ----------------------------
 Есть:
   - те же стратегии, что на Linux: split, disorder, multisplit, fake,
@@ -137,16 +123,16 @@ all-best.toml лежат относительно файла конфига, п�
 
 Нет пока:
   - службы Windows и автозапуска;
-  - status/dump через named pipe (сейчас заглушки);
+  - status/dump через named pipe (заглушки);
   - capture и pcapng;
-  - локальной лаборатории DPI (тесты на реальных машинах);
+  - локальной лаборатории DPI;
   - kestrel-menu.
 
 Ограничения минимальной версии:
   - только IPv4 (фильтр "ip and (tcp or udp)");
   - нужен администратор;
   - окно консоли должно оставаться открытым;
-  - возможны особенности Windows-стека: offload/retransmit, поэтому
-    первый прогон лучше делать с включённым debug-логом и смотреть счётчики.
+  - возможны особенности Windows-стека (offload/retransmit), первый прогон
+    лучше делать с debug-логом и смотреть счётчики.
 
 Архитектура и подробности: docs\windows.md

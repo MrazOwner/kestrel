@@ -42,8 +42,10 @@
       "inherits": "base",
       "binaryDir": "${sourceDir}/build/windows",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release"
-      }
+        "KESTREL_WINDIVERT_ROOT": "${sourceDir}/third_party/windivert"
+      },
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64"
     }
   ],
   "buildPresets": [
@@ -61,7 +63,8 @@
     },
     {
       "name": "windows-release",
-      "configurePreset": "windows-release"
+      "configurePreset": "windows-release",
+      "configuration": "Release"
     }
   ]
 }

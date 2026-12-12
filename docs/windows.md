@@ -23,32 +23,19 @@ same CLI and the same config files. There is nothing to enable at runtime.
 
 ## Build
 
-Полная пошаговая инструкция для тестеров лежит в отдельном текстовом файле
-`BUILD-WINDOWS.txt` в корне репозитория. Ниже краткая версия.
+1. Download WinDivert 2.2.2-A (x64) from
+   https://github.com/basil00/WinDivert/releases
+   direct: https://github.com/basil00/WinDivert/releases/download/v2.2.2-A/WinDivert-2.2.2-A.zip
+2. Extract it into `third_party\windivert` so that the layout is:
+   `windivert.h`, `x64\WinDivert.lib`, `x64\WinDivert.dll`, `x64\WinDivert.sys`.
+3. Run `build-windows.bat` from the repository root.
 
-Requirements:
+The script finds Visual Studio 2022, configures the Visual Studio generator,
+builds Release and copies `WinDivert.dll`/`WinDivert.sys` next to `kestrel.exe`.
+Ninja is not required. A custom SDK path can be passed as the first argument:
+`build-windows.bat C:\tools\WinDivert-2.2.2-A`.
 
-- Windows 10/11 x64.
-- Visual Studio Build Tools with MSVC 2022 (C++23), CMake 3.25+, Ninja.
-- WinDivert SDK, for example WinDivert-2.2.2-A, from the official release.
-
-From a Developer PowerShell:
-
-```powershell
-cmake -S . -B build/windows -G Ninja `
-  -DCMAKE_BUILD_TYPE=Release `
-  -DKESTREL_WINDIVERT_ROOT=C:\tools\WinDivert-2.2.2-A
-cmake --build build/windows
-
-copy C:\tools\WinDivert-2.2.2-A\x64\WinDivert.dll build\windows\
-copy C:\tools\WinDivert-2.2.2-A\x64\WinDivert.sys build\windows\
-```
-
-Or use the helper:
-
-```powershell
-.\scripts\build-windows.ps1 -WinDivertRoot C:\tools\WinDivert-2.2.2-A
-```
+The full step-by-step Russian instructions are in `BUILD-WINDOWS.txt`.
 
 ## Run with the proven profile
 
@@ -56,10 +43,12 @@ Start an elevated PowerShell in the repository root. The WinDivert driver is
 installed on first open, so administrator rights are required.
 
 ```powershell
-.\build\windows\kestrel.exe config check --config examples\proven\all-best.toml
-.\build\windows\kestrel.exe doctor
-.\build\windows\kestrel.exe run --config examples\proven\all-best.toml
+.\build\windows\Release\kestrel.exe config check --config examples\proven\all-best.toml
+.\build\windows\Release\kestrel.exe doctor
+.\run-windows.bat
 ```
+
+`run-windows.bat` elevates itself through UAC and starts the proven profile.
 
 `all-best.toml` references `../lists` and `../blobs`, which resolve relative to
 the config file, so running from the repository works as is. If you move the

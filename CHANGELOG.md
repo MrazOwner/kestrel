@@ -30,6 +30,7 @@
 - windows: минимальный backend на WinDivert вне nftables/NFQUEUE, сборка по CMake, запуск all-best в foreground
 - docs: инструкция по сборке и ограничения Windows-версии
 - windows: отдельный текстовый файл BUILD-WINDOWS.txt со сборкой для тестеров
+- windows: build-windows.bat и run-windows.bat, WinDivert кладётся в third_party/windivert
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files
