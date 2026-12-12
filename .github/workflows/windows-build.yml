@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   build:
@@ -50,6 +51,24 @@ jobs:
             configure.log
             build.log
           if-no-files-found: ignore
+
+      - name: Report build failure to an issue
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            let log = 'no log';
+            for (const f of ['build.log', 'configure.log']) {
+              if (fs.existsSync(f)) { log = f + '\n' + fs.readFileSync(f, 'utf8'); }
+            }
+            const body = 'Windows build failed for ' + context.sha + '\n\n```\n' + log.slice(-60000) + '\n```';
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: 'CI windows build failure ' + context.sha.slice(0, 8),
+              body
+            });
 
       - name: Stage runnable folder
         shell: pwsh
