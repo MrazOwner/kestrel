@@ -26,6 +26,10 @@
 - kestrel-menu: запуск демона в foreground с выбранным конфигом
 - kestrel-menu: start, enable и restart сами ставят пакет, если юнита нет
 - kestrel-menu: лог установки показывается в Diagnostics при ошибке
+- kestrel-menu: Overview и Service объединены в один экран Status
+- kestrel-menu: Diagnostics стал просмотрщиком журнала с прокруткой
+- systemd: демон и локальные клиенты используют один сокет /run/kestrel/kestrel.sock
+- исправлено: статус показывал disabled, потому что демон писал сокет под своим uid
 
 ## 0.25.0
 

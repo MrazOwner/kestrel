@@ -807,14 +807,13 @@ CHANGELOG = [
 ]
 
 MAIN_ITEMS = [
-    ("overview", "Overview", "status, active config, counters"),
+    ("status", "Status", "daemon, service, actions"),
     ("configs", "Configs", "proven / experimental / custom profiles"),
     ("versions", "Versions & rollback", "download any version from v0.15.0"),
     ("update", "Update", "check, changelog, staged update"),
-    ("service", "Service", "start, stop, enable, install"),
     ("settings", "Settings", "colour scheme, graphics"),
+    ("diagnostics", "Diagnostics", "journal viewer with scrolling"),
     ("privacy", "Privacy", "network calls, zero telemetry"),
-    ("diagnostics", "Diagnostics", "doctor, status, dump"),
     ("about", "About", "art, version, keys"),
 ]
 
@@ -848,6 +847,9 @@ class App:
         self.sudo_prompt = None
         self.pending_privileged = None
         self.install_log = ""
+        self.diag_lines = []
+        self.diag_scroll = 0
+        self.diag_loaded = False
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
@@ -921,6 +923,25 @@ class App:
         enabled = self._run(["systemctl", "is-enabled", "kestrel.service"], timeout=3)
         return ((active.stdout.strip() if active else "unknown"),
                 (enabled.stdout.strip() if enabled else "unknown"))
+
+    def status_word(self):
+        """Running means the daemon answers on the control socket."""
+        data = self.kestrel_status()
+        active = self.service_state()[0]
+        if data is not None:
+            return "running", self.theme.c_success
+        if active in ("active", "activating", "reloading"):
+            return "starting", self.theme.c_warn
+        if active == "failed":
+            return "failed", self.theme.c_danger
+        return "stopped", self.theme.c_muted
+
+    def autostart_word(self, enabled):
+        if enabled.startswith("enabled"):
+            return "on"
+        if enabled in ("disabled", "not-found", ""):
+            return "off" if enabled == "disabled" else "unknown"
+        return enabled
 
     def has_unit(self):
         for path in ("/etc/systemd/system/kestrel.service",
@@ -1007,6 +1028,9 @@ class App:
         self.sudo_prompt = None
         self.pending_privileged = None
         self.install_log = ""
+        self.diag_lines = []
+        self.diag_scroll = 0
+        self.diag_loaded = False
         self.notify("cancelled", 2.0)
 
     def last_error(self, proc, limit=90):
@@ -1152,7 +1176,10 @@ class App:
         except OSError as exc:
             print(exc)
             lines.append(str(exc))
-        self.install_log = "".join(lines[-60:])
+        self.install_log = ""
+        self.diag_lines = []
+        self.diag_scroll = 0
+        self.diag_loaded = False.join(lines[-60:])
         if rc != 0 and "password is required" in self.install_log.lower():
             need_password = True
         else:
@@ -1373,31 +1400,26 @@ class App:
     def detail_lines(self, width):
         th = self.theme
         key = MAIN_ITEMS[self.cursor][0]
-        if key == "overview":
+        if key == "status":
+            state, color = self.status_word()
             data = self.kestrel_status()
-            active, enabled = self.service_state()
-            running = data is not None
+            enabled = self.service_state()[1]
             config = self.state.get("config")
             config_name = os.path.basename(config) if config else "built-in default"
-            uptime = "-"
-            counters = "-"
-            flows = "-"
+            lines = [
+                th.style("Status", fg=th.c_sub, bold=True),
+                th.style("● " + state, fg=color, bold=True) + th.style(
+                    "   autostart: " + self.autostart_word(enabled), fg=th.c_muted),
+                "config  " + th.style(config_name, fg=th.c_accent_hi),
+            ]
             if data:
                 secs = int(data.get("uptime_s", 0) or 0)
-                uptime = f"{secs // 3600}h {secs % 3600 // 60}m"
-                flows = str(data.get("flows", "-"))
-                counters = str(data.get("counters", "-"))[:60]
-            status = (th.style("● running", fg=th.c_success, bold=True) if running
-                      else th.style("● not running", fg=th.c_danger, bold=True))
-            return [
-                th.style("Status", fg=th.c_sub, bold=True),
-                status + th.style(f"  service: {active} · {enabled}", fg=th.c_muted),
-                "config  " + th.style(config_name, fg=th.c_accent_hi),
-                f"uptime  {uptime}" + th.style(f"   flows {flows}", fg=th.c_muted),
-                th.style("counters " + counters, fg=th.c_muted),
-                "",
-                th.style("Service: start/stop · Configs: apply and restart", fg=th.c_muted),
-            ]
+                lines.append(f"uptime  {secs // 3600}h {secs % 3600 // 60}m"
+                             + th.style(f"   flows {data.get('flows', '-')}", fg=th.c_muted))
+                lines.append(th.style("counters " + str(data.get("counters", "-"))[:60],
+                                      fg=th.c_muted))
+            lines += ["", th.style("Enter opens status and actions", fg=th.c_muted)]
+            return lines
         if key == "configs":
             return [th.style("proven profiles", fg=th.c_sub, bold=True),
                     th.style("  all-best.toml", fg=th.c_text) + pill(th, "proven", th.c_success),
@@ -1416,14 +1438,7 @@ class App:
                     "latest     " + th.style("v0.25.0", fg=th.c_success),
                     th.style("network: GitHub only, on request", fg=th.c_muted),
                     "", th.style("trial: check/update are mocked", fg=th.c_warn)]
-        if key == "service":
-            active, enabled = self.service_state()
-            unit = "installed" if self.has_unit() else th.style("not installed", fg=th.c_warn)
-            return [th.style("Service", fg=th.c_sub, bold=True),
-                    "unit     kestrel.service (" + unit + ")",
-                    "state    " + active + " · " + enabled,
-                    "", th.style("s start · x stop · r restart", fg=th.c_muted),
-                    th.style("e enable · d disable · i install", fg=th.c_muted)]
+
         if key == "settings":
             mode = self.state.get("kitty", "auto")
             return [th.style("Settings", fg=th.c_sub, bold=True),
@@ -1436,25 +1451,9 @@ class App:
                     th.style("Update check: GET GitHub releases (future)", fg=th.c_text),
                     th.style("Never: configs, counters, hostnames, IDs", fg=th.c_muted)]
         if key == "diagnostics":
-            active, enabled = self.service_state()
-            data = self.kestrel_status()
-            lines = [th.style("Diagnostics", fg=th.c_sub, bold=True),
-                     "service   " + active + " · " + enabled,
-                     "daemon    " + ("running" if data else "not running"),
-                     ""]
-            tail = self.journal_tail(6)
-            if self.install_log.strip():
-                lines.append(th.style("install log (last lines)", fg=th.c_sub))
-                for line in self.install_log.strip().splitlines()[-4:]:
-                    lines.append(th.style(line[:78], fg=th.c_muted))
-                lines.append("")
-            if tail:
-                lines.append(th.style("journal (last lines)", fg=th.c_sub))
-                for line in tail.splitlines()[-5:]:
-                    lines.append(th.style(line[:78], fg=th.c_muted))
-            else:
-                lines.append(th.style("journal unavailable", fg=th.c_muted))
-            return lines
+            return [th.style("Diagnostics", fg=th.c_sub, bold=True),
+                    "live journal viewer with scrolling",
+                    "", th.style("Enter opens the log viewer", fg=th.c_muted)]
         if key == "about":
             return [th.style("kestrel-menu", fg=th.c_sub, bold=True),
                     "trial UI prototype · Python · no logic",
@@ -1509,29 +1508,87 @@ class App:
                                   ("Esc", "back")], bw))
         return out
 
-    # -- service screen -------------------------------------------------------
-    def render_service(self, width, height):
+    # -- status screen (merged overview + service) ----------------------------
+    def render_status(self, width, height):
         th = self.theme
+        bw = self.box_width(width)
+        state, color = self.status_word()
         active, enabled = self.service_state()
         data = self.kestrel_status()
         unit = "installed" if self.has_unit() else th.style("not installed", fg=th.c_warn)
-        uptime = "-"
+        config = self.state.get("config")
+        config_name = os.path.basename(config) if config else "built-in default"
+
+        info = [
+            th.style("● " + state, fg=color, bold=True)
+            + th.style("   autostart: " + self.autostart_word(enabled), fg=th.c_muted),
+            "unit       kestrel.service (" + unit + ")",
+            "service    " + active + " · " + enabled,
+            "config     " + th.style(config_name, fg=th.c_accent_hi),
+        ]
         if data:
             secs = int(data.get("uptime_s", 0) or 0)
-            uptime = f"{secs // 3600}h {secs % 3600 // 60}m"
-        lines = [
-            "unit      kestrel.service (" + unit + ")",
-            "active    " + (th.style(active, fg=th.c_success) if active == "active"
-                            else th.style(active, fg=th.c_danger)),
-            "enabled   " + enabled,
-            "daemon    " + (th.style("running", fg=th.c_success) if data
-                            else th.style("not running", fg=th.c_danger)),
-            "uptime    " + uptime,
-            "",
-            th.style("s start · x stop · r restart · f run foreground", fg=th.c_muted),
-            th.style("e enable · d disable · i install", fg=th.c_muted),
+            info.append(f"uptime     {secs // 3600}h {secs % 3600 // 60}m")
+            info.append(f"flows      {data.get('flows', '-')}")
+            info.append(th.style("counters   " + str(data.get("counters", "-"))[:64],
+                                 fg=th.c_muted))
+        actions = [
+            th.style("s", fg=th.c_accent_hi, bold=True) + "  start",
+            th.style("x", fg=th.c_accent_hi, bold=True) + "  stop",
+            th.style("r", fg=th.c_accent_hi, bold=True) + "  restart",
+            th.style("e", fg=th.c_accent_hi, bold=True) + "  enable autostart",
+            th.style("d", fg=th.c_accent_hi, bold=True) + "  disable autostart",
+            th.style("i", fg=th.c_accent_hi, bold=True) + "  install",
+            th.style("f", fg=th.c_accent_hi, bold=True) + "  run in foreground",
         ]
-        return self.render_info("Service", lines, width, height)
+        out = [th.style("Status", fg=th.c_text, bold=True), ""]
+        out.extend(frame(th, info, bw, title="kestrel", color=th.c_border_hi,
+                         right_badge=th.style(self.version_label, fg=th.c_muted)))
+        out.append("")
+        out.extend(frame(th, actions, bw, title="actions", color=th.c_border))
+        out.append("")
+        out.append(key_hints(th, [("s/x/r", "start stop restart"), ("e/d", "autostart"),
+                                  ("i", "install"), ("f", "foreground"), ("Esc", "back")], bw))
+        return out
+
+    # -- diagnostics: scrollable journal --------------------------------------
+    def refresh_diagnostics(self):
+        parts = []
+        tail = self.journal_tail(400)
+        parts.append(tail if tail else "journal unavailable")
+        if self.install_log.strip():
+            parts += ["", "--- install log ---", self.install_log.strip()]
+        self.diag_lines = "\n".join(parts).splitlines()
+        self.diag_loaded = True
+        self.diag_scroll = len(self.diag_lines)
+
+    def render_diagnostics(self, width, height):
+        th = self.theme
+        if not self.diag_loaded:
+            self.refresh_diagnostics()
+        bw = self.box_width(width)
+        visible = max(3, height - 10)
+        total = len(self.diag_lines)
+        max_scroll = max(0, total - visible)
+        self.diag_scroll = min(max(0, self.diag_scroll), max_scroll)
+        start = min(self.diag_scroll, max_scroll)
+        window = self.diag_lines[start:start + visible]
+        if not window:
+            window = ["no journal entries"]
+        active, enabled = self.service_state()
+        state, color = self.status_word()
+        header = th.style("● " + state, fg=color, bold=True) + th.style(
+            f"   service: {active} · {enabled}", fg=th.c_muted)
+        badge = th.style(f"{start + 1}-{min(total, start + visible)}/{total}",
+                         fg=th.c_muted)
+        body = frame(th, window, bw, title="journal", color=th.c_border_hi,
+                     right_badge=badge)
+        out = [th.style("Diagnostics", fg=th.c_text, bold=True), header, ""]
+        out.extend(body)
+        out.append("")
+        out.append(key_hints(th, [("↑↓/jk", "scroll"), ("PgUp/PgDn", "page"),
+                                  ("g/G", "top/end"), ("R", "refresh"), ("Esc", "back")], bw))
+        return out
 
     # -- settings screen ------------------------------------------------------
     def render_sudo_prompt(self, width, height):
@@ -1721,8 +1778,10 @@ class App:
             return self.render_versions(width, height)
         if self.screen == "update":
             return self.render_update(width, height)
-        if self.screen == "service":
-            return self.render_service(width, height)
+        if self.screen == "status":
+            return self.render_status(width, height)
+        if self.screen == "diagnostics":
+            return self.render_diagnostics(width, height)
         if self.screen == "settings":
             return self.render_settings(width, height)
         if self.screen == "about":
@@ -1769,8 +1828,11 @@ class App:
                 self.cursor = (self.cursor - 1) % len(MAIN_ITEMS)
             elif key in ("ENTER", "\r", "\n"):
                 section = MAIN_ITEMS[self.cursor][0]
-                if section in ("configs", "versions", "update", "service", "settings", "about"):
+                if section in ("status", "configs", "versions", "update", "settings",
+                               "diagnostics", "about"):
                     self.screen = section
+                    if section == "diagnostics":
+                        self.refresh_diagnostics()
                 else:
                     self.notify("use the menu below; service actions live in Service")
             elif key == "q":
@@ -1801,13 +1863,31 @@ class App:
                 self.screen = "main"
             elif key in ("c", "u"):
                 self.notify("trial UI: update actions are mocked")
-        elif self.screen == "service":
+        elif self.screen == "status":
             if key == "ESC":
                 self.screen = "main"
             elif key in ("s", "x", "r", "e", "d", "i", "f"):
                 self.service_action({"s": "start", "x": "stop", "r": "restart",
                                      "e": "enable", "d": "disable", "i": "install",
                                      "f": "foreground"}[key])
+        elif self.screen == "diagnostics":
+            visible = max(3, self.term.rows - 10)
+            if key == "ESC":
+                self.screen = "main"
+            elif key in ("DOWN", "j"):
+                self.diag_scroll += 1
+            elif key in ("UP", "k"):
+                self.diag_scroll -= 1
+            elif key == "PGDN":
+                self.diag_scroll += visible
+            elif key == "PGUP":
+                self.diag_scroll -= visible
+            elif key == "g":
+                self.diag_scroll = 0
+            elif key == "G":
+                self.diag_scroll = len(self.diag_lines)
+            elif key in ("R", "r"):
+                self.refresh_diagnostics()
         elif self.screen == "settings":
             if key == "ESC":
                 self.screen = "main"

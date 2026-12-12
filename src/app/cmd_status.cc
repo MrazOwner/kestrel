@@ -28,7 +28,7 @@ int run_status(int argc, char** argv, const GlobalOpts& /*global*/) {
     return exit_code(Err::usage);
   }
 
-  const std::string path = ctl_socket_path();
+  const std::string path = ctl_client_socket_path();
   const auto response = ctl_request(path, json ? "status json" : "status");
   if (!response) {
     log_err(log::Sub::cli, log::Event::cli_bad_option,

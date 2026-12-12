@@ -44,7 +44,7 @@ int run_dump(int argc, char** argv, const GlobalOpts& /*global*/) {
     return exit_code(Err::usage);
   }
 
-  const std::string path = ctl_socket_path();
+  const std::string path = ctl_client_socket_path();
   std::string command = "dump " + str::from_u64(last);
   if (json) {
     command += " json";

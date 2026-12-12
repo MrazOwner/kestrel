@@ -5,6 +5,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <dirent.h>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -224,6 +225,41 @@ std::string ctl_socket_path() {
   return "/tmp/kestrel-" + std::to_string(::getuid()) + ".sock";
 }
 
+std::string ctl_client_socket_path() {
+  if (const char* override_path = std::getenv("KESTREL_SOCKET");
+      override_path != nullptr && *override_path != '\0') {
+    return override_path;
+  }
+  if (const char* runtime_dir = std::getenv("XDG_RUNTIME_DIR");
+      runtime_dir != nullptr && *runtime_dir != '\0') {
+    const std::string user_path = std::string(runtime_dir) + "/kestrel.sock";
+    if (::access(user_path.c_str(), F_OK) == 0) {
+      return user_path;
+    }
+  }
+  constexpr const char* system_path = "/run/kestrel/kestrel.sock";
+  if (::access(system_path, F_OK) == 0) {
+    return system_path;
+  }
+  // Fallback for daemons running under another uid (old units, user+net
+  // namespace runs): /tmp/kestrel-<uid>.sock.
+  if (DIR* dir = ::opendir("/tmp"); dir != nullptr) {
+    while (const dirent* entry = ::readdir(dir)) {
+      const std::string name = entry->d_name;
+      if (name.rfind("kestrel-", 0) == 0 && name.size() > 12 &&
+          name.compare(name.size() - 5, 5, ".sock") == 0) {
+        const std::string candidate = "/tmp/" + name;
+        if (::access(candidate.c_str(), F_OK) == 0) {
+          ::closedir(dir);
+          return candidate;
+        }
+      }
+    }
+    ::closedir(dir);
+  }
+  return ctl_socket_path();
+}
+
 Result<int> ctl_listen(const std::string& path) {
   if (path.size() >= sizeof(sockaddr_un::sun_path)) {
     return fail(Err::io, "control socket path is too long: " + path);
@@ -241,7 +277,7 @@ Result<int> ctl_listen(const std::string& path) {
     ::close(fd);
     return fail(Err::io, "control socket bind: " + error);
   }
-  (void)::chmod(path.c_str(), 0600);
+  (void)::chmod(path.c_str(), 0666);
   if (::listen(fd, 8) != 0) {
     const std::string error = errno_text(errno);
     ::close(fd);

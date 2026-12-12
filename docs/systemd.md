@@ -55,3 +55,10 @@ Ctrl-C/SIGTERM завершает штатно. Не запускайте коп
 конфликт за таблицу nftables и NFQUEUE. Удаление: `sudo packaging/uninstall.sh`
 (останавливает юнит, удаляет файлы и таблицу `inet kestrel`); данные в
 `/var/lib/kestrel` и `/var/log/kestrel` сохраняются — удалите вручную.
+
+## Control socket
+
+The unit sets KESTREL_SOCKET=/run/kestrel/kestrel.sock so that the daemon and
+local clients use one stable path. The socket is world-connectable because
+kestrel status and kestrel dump must work from the normal user session.
+RuntimeDirectoryMode=0755 lets clients see the socket.

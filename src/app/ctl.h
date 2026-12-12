@@ -29,8 +29,11 @@ struct CtlContext {
 // Unix control socket path: KESTREL_SOCKET override, then XDG_RUNTIME_DIR,
 // then /tmp/kestrel-<uid>.sock.
 [[nodiscard]] std::string ctl_socket_path();
+// Client side: may differ from the server path because the system service
+// runs as the kestrel user and publishes its socket in /run/kestrel.
+[[nodiscard]] std::string ctl_client_socket_path();
 
-// Creates a non-blocking listening socket (0600, stale path removed).
+// Creates a non-blocking listening socket (0666 for local read clients).
 [[nodiscard]] Result<int> ctl_listen(const std::string& path);
 
 // Accepts and serves every pending client. Call when the listening fd is ready.

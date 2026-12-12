@@ -35,7 +35,7 @@ def load_module(home):
 
 def screen_checks(module):
     errors = []
-    for screen in ("main", "configs", "service", "settings", "about", "privacy"):
+    for screen in ("main", "status", "configs", "settings", "diagnostics", "about", "privacy"):
         for cols, rows in ((80, 24), (120, 42)):
             app = module.App()
             app.screen = screen
@@ -189,17 +189,7 @@ def pty_smoke():
                 captured.extend(data)
 
     pump(1.2)
-    for key in ("j", "j", "j", "j", "j", "\r", "\x1b[C", "\x1b[C", "\r", "\x1b",
-                "k", "\r", "i", "x", "\r", "\x1b", "\x1b",
-                "j", "\r", "\r", "\x1b", "\x1b",
-                "j", "\r", "\r", "\x1b",
-                "\r", "c", "\x1b",
-                "\r", "i", "\x1b", "\x1b",
-                "j", "\r", "\x1b[C", "\x1b[C", "\x1b",
-                "j", "\r", "\x1b",
-                "j", "\r", "\x1b",
-                "j", "\r", "r", "v", "v", "\x1b",
-                "q"):
+    for key in ("\r", "s", "x", "\r", "\x1b", "\x1b", "j", "\r", "\r", "\x1b", "\x1b", "j", "j", "\r", "\r", "\x1b", "\r", "c", "\x1b", "j", "\r", "\x1b[C", "\x1b[C", "\x1b", "j", "\r", "j", "j", "\x1b[6~", "R", "\x1b", "j", "\r", "\x1b", "j", "\r", "r", "v", "v", "\x1b", "q"):
         os.write(master, key.encode())
         pump(0.2)
     pump(0.4)
@@ -221,8 +211,10 @@ def pty_smoke():
     errors = []
     if "Traceback" in text:
         errors.append("traceback in interactive run")
-    if "action: install kestrel" not in text:
-        errors.append("sudo password prompt did not appear for the install action")
+    if "action: start kestrel" not in text:
+        errors.append("sudo password prompt did not appear for the status action")
+    if "action: apply config" not in text:
+        errors.append("sudo password prompt did not appear when applying a config")
     if os.waitstatus_to_exitcode(status) not in (0, -9, -15):
         errors.append(f"exit status {os.waitstatus_to_exitcode(status)}")
     return errors

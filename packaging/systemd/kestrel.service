@@ -32,7 +32,9 @@ User=kestrel
 Group=kestrel
 StateDirectory=kestrel
 RuntimeDirectory=kestrel
-RuntimeDirectoryMode=0750
+RuntimeDirectoryMode=0755
+# One stable control socket path for both the daemon and local clients.
+Environment=KESTREL_SOCKET=/run/kestrel/kestrel.sock
 LogsDirectory=kestrel
 
 # Ambient capabilities survive the setuid to kestrel; the bounding set is
