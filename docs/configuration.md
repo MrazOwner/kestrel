@@ -1,0 +1,241 @@
+# Конфигурация Kestrel
+
+Практический справочник: как читается конфиг, что означают секции и ключи,
+как записывается стратегия и какие рецепты реально проверены на живом
+провайдере. Внутреннее устройство движка описано в
+[docs/architecture.md](architecture.md).
+
+Конфиг — TOML, `schema_version = 2`. Проверить файл без запуска демона:
+
+```bash
+kestrel config check --config examples/proven/all-best.toml
+kestrel config print --config examples/proven/all-best.toml
+kestrel config schema --json
+```
+
+## 1. Верхний уровень
+
+```toml
+schema_version = 2
+table = "kestrel"
+queue_out = 0
+queue_in = 1
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+log_format = "pretty"
+```
+
+| Ключ | По умолчанию | Смысл |
+| --- | --- | --- |
+| `schema_version` | обязательно `2` | версия контракта конфига |
+| `table` | `kestrel` | имя таблицы nftables |
+| `queue_out` | `0` | номер NFQUEUE для исходящих |
+| `queue_in` | `1` | номер NFQUEUE для входящих (RST/ICMP-фильтр) |
+| `fail_open` | `true` | при сбое демона трафик не блокируется |
+| `fake_ttl` | `8` | TTL fake-пакетов по умолчанию (1..32) |
+| `log_level` | `info` | `err`, `warn`, `info`, `debug`, `trace` |
+| `log_format` | `pretty` | `pretty`, `plain`, `json` |
+
+Пути в конфиге (`file = "..."`, `blob=...`) разрешаются от каталога самого
+конфига. Демон, запущенный systemd, работает с `ProtectHome=yes`: если
+устанавливаете конфиг вручную, не оставляйте в нём ссылки на `/home`.
+
+## 2. Списки
+
+```toml
+[lists]
+youtube = ["youtube.com", "googlevideo.com", "ytimg.com", "*.youtube.com"]
+nets    = ["203.0.113.0/24", "2001:db8::/32"]
+big     = { file = "../lists/youtube.txt" }
+```
+
+- Список — массив доменов или CIDR, либо `{ file = "путь" }`.
+- В файле одна строка на запись: домен или CIDR; пустые строки и `#`
+  игнорируются.
+- Домены матчатся как точное имя или родительский домен: `youtube.com`
+  ловит `www.youtube.com`. Поддерживаются glob-шаблоны `*` и `?`.
+- Сети (CIDR) используются только когда SNI неизвестен (ECH, битый hello,
+  UDP): при известном хосте решают доменные списки.
+- `hosts = [...]` у стратегии — то же самое, но прямо в стратегии, без
+  отдельного `[lists]`.
+
+## 3. Стратегии
+
+```toml
+[strategy.youtube_tls]
+lists = ["youtube"]        # имена из [lists]
+hosts = ["example.com"]    # или прямые шаблоны
+l7 = "tls"                 # any, tls, http, quic, udp, stun, rtp
+dports = [443, "50000-50100"]
+dpi = ""                   # checksum-aware, reassembling, stateless, ech
+do = "split(at=midsld) -> disorder(at=midsld)"
+```
+
+| Ключ | Смысл |
+| --- | --- |
+| `lists` | списки доменов/CIDR, которые матчатся |
+| `hosts` | прямые домены или glob-шаблоны |
+| `l7` | протокольный класс: `any`, `tls`, `http`, `quic`, `udp`, `stun`, `rtp` |
+| `dports` | порты назначения: числа или строки-диапазоны |
+| `dpi` | класс DPI, меняет только fooling (см. ниже) |
+| `do` | стратегия: цепочка шагов через `->` |
+
+Выбор стратегии:
+
+1. Проверяются стратегии в порядке файла, берётся первая подходящая по
+   порту, `l7` и хосту.
+2. Если SNI известен, IP/CIDR-списки не решают; если SNI нет — наоборот,
+   подходят только стратегии с сетями.
+3. Стратегия без `lists`, `hosts` и сетей считается fallback: она
+   подходит ко всему. Ставьте её последней.
+4. `dpi = "ech"` ограничивает стратегию ECH-потоками.
+
+## 4. Позиции разрезов
+
+| Позиция | Где режет |
+| --- | --- |
+| `abs:N` | N-й байт payload (0 = начало) |
+| `sni` / `sni+N` / `sni-N` | начало SNI в ClientHello |
+| `host` / `host+N` / `host-N` | начало Host в HTTP |
+| `sni_mid`, `host_mid` | середина SNI/Host |
+| `sld`, `sld+N`, `sld-N` | начало SLD (`youtube` в `www.youtube.com`), с учётом `co.uk` |
+| `midsld`, `midsld+N`, `midsld-N` | середина SLD |
+| `endhost`, `endhost+N`, `endhost-N` | конец хоста |
+
+Для IP-фрагментации позиция кратна 8 байт: `ipfrag(abs:64)`.
+
+## 5. Шаги стратегии
+
+```
+split(at=midsld) -> disorder(at=midsld)
+multisplit(at=midsld, repeats=3) -> disorder
+fake(ttl=8, fool=badsum+badseq) -> split(at=sni)
+ipfrag(abs:64)
+udp-fake(blob=../blobs/stun2.bin, repeats=6)
+```
+
+| Шаг | Аргументы | Что делает |
+| --- | --- | --- |
+| `split` | `at=POSITION` | режет ClientHello на два TCP-сегмента |
+| `disorder` | `at=POSITION` | отправляет хвост раньше головы |
+| `multisplit` | `at=POSITION`, `repeats=N` | первый разрез по позиции, остаток на N частей (2..8) |
+| `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern` | decoy-пакет перед реальными сегментами |
+| `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX` | UDP: N fake-датаграмм с низким TTL, затем настоящая |
+| `ipfrag` | `abs:N` | IP-фрагментация пакета (TCP и UDP) |
+| `seqovl` | `overlap=N`, `pattern=HEX` | decoy-сегмент с seq ниже реального |
+| `ttl` | `N` или без аргумента | переписать hop limit реального пакета |
+| `dup` | `repeats=N` | N копий, все кроме последней с TTL 1 |
+| `tamper` | `at=POSITION` | испортить один байт payload |
+| `quic-block` | — | дропать QUIC, клиент уйдёт в TCP |
+| `quic-desync` | `ttl`, `repeats`, `at=abs:N`, `pattern` | fake QUIC Initial + IP-фрагментация |
+| `wssize` | `window=N` | переписать TCP window |
+| `mss` | `mss=N` | переписать/вставить MSS в SYN |
+| `tlsrec` | `at=POSITION` | разбить hello на две TLS-записи; на пути не применяется |
+| `oob` | `at=POSITION` | URG-байт вне окна (экспериментально) |
+| `accept` / `drop` | — | терминальное решение |
+
+Семантика fake и защита: fake никогда не должен приниматься сервером,
+поэтому guard сам добавляет обязательный слой, если в `fool` нет сильного
+(например, только TTL превращается в TTL + badsum). Фейк уходит с тем же
+5-tuple, но с notrack-пометкой, чтобы conntrack не загрязнялся.
+
+## 6. Fooling-слои
+
+| Слой | Смысл |
+| --- | --- |
+| `ttl` | низкий hop limit, fake умирает по пути |
+| `badsum` | битая L4-чексумма |
+| `badseq` | seq вне окна |
+| `md5sig` | опция TCP MD5 |
+| `ipid` | IP ID повторяет seq клиента |
+| `hopbyhop`, `hopbyhop2` | IPv6 extension-заголовки |
+| `ts` | TCP timestamp назад |
+| `datanoack` | снять ACK |
+| `badack` | сдвинуть ack_seq |
+
+Классы `dpi`:
+
+- `stateless` — fake не отправляется, остаётся только структурный десинк.
+- `checksum-aware` — вместо badsum используется md5sig.
+- `reassembling` — принимается как подсказка, но стратегия не переписывается.
+- `ech` — стратегия только для ECH-потоков.
+
+## 7. Проверенные рецепты
+
+Все рецепты ниже подтверждены на провайдере Интерсвязь. На других
+провайдерах они могут не работать: DPI ведёт себя по-разному, подбирайте
+свой вариант через `kestrel probe` и логи.
+
+YouTube, TLS:
+
+```toml
+[strategy.youtube_tls]
+lists = ["youtube", "googlevideo"]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld) -> disorder(at=midsld)"
+```
+
+SoundCloud, TLS:
+
+```toml
+[strategy.soundcloud_tls]
+lists = ["soundcloud"]
+l7 = "tls"
+dports = [443]
+do = "ipfrag(abs:64)"
+```
+
+Discord, TLS и голос:
+
+```toml
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "multisplit(at=midsld, repeats=3) -> disorder"
+
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "udp-fake(blob=../blobs/active_discord.bin, repeats=6)"
+
+[strategy.discord_stun]
+lists = ["discord_nets"]
+l7 = "stun"
+dports = [443]
+do = "udp-fake(blob=../blobs/stun2.bin, repeats=6)"
+```
+
+QUIC не трогаем: YouTube работает по QUIC, и блокировка QUIC только
+замедляет видео. Если провайдер блокирует QUIC отдельно, добавляйте
+`quic-block` осознанно.
+
+Готовые файлы лежат в `examples/proven/`: `youtube-best.toml`,
+`soundcloud-best.toml`, `discord-best.toml`, `all-best.toml` (всё вместе).
+
+## 8. Порядок работы
+
+1. Напишите конфиг, проверьте его: `kestrel config check --config FILE`.
+2. Посмотрите, какая стратегия выберется для хоста:
+   `kestrel probe --config FILE --host www.youtube.com`.
+3. Запустите в foreground с логами: `sudo kestrel run --config FILE --log-level=debug`.
+4. Убедитесь, что сайт открывается, а в логах нет утечек fake.
+5. Установите конфиг как системный: `sudo ./packaging/install.sh` или через
+   kestrel-menu (Configs → выбрать профиль → Enter).
+6. Если провайдер ведёт себя иначе, меняйте одну вещь за раз: сначала
+   `split`/`multisplit`, потом `disorder`, потом `ipfrag`/`fake`.
+
+## 9. Частые ошибки
+
+- `config check` не проходит: точное поле и позиция указаны в ошибке.
+- Стратегия не матчится: проверьте `l7`, `dports` и написание домена;
+  `probe` покажет причину.
+- Сайт открывается, но видео тормозит: вероятно, провайдер режет CDN по IP;
+  split/fake это не лечат.
+- Fake долетает до сервера: это ошибка конфигурации или сети, смотрите
+  `kestrel dump` и счётчик `fake_leaks` в `kestrel status`.
+- tlsrec на пути ломает TCP seq, поэтому движок отказывается его применять:
+  используйте `multisplit`/`ipfrag`.

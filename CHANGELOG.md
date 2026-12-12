@@ -20,6 +20,8 @@
 - kestrel-menu: настройки цвета и графики, сохраняются между запусками
 - kestrel-menu: случайный спрайт kestrel при запуске, r — другой спрайт
 - kestrel-menu: kitty graphics с запасным half-block
+- docs: новый README с двумя способами запуска, CLI и проверенными стратегиями
+- docs: справочник по конфигу и DSL в docs/configuration.md
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

@@ -1,284 +1,318 @@
 # Kestrel
 
-Демон обхода DPI для Linux на уровне пакетов: перехватывает соединения через
-nftables/NFQUEUE, пересобирает первые пакеты потока (split, disorder, fake, …) так,
-чтобы DPI не распознал соединение, а сервер получил валидный TCP-поток.
+Демон обхода DPI для Linux. Перехватывает соединения через nftables и
+NFQUEUE, пересобирает первые пакеты потока так, чтобы DPI не распознал
+соединение, а сервер получил валидный TCP-поток без лишних байт.
 
-Архитектура и принятые решения — в [docs/architecture.md](docs/architecture.md),
-процесс изменения контрактов — в [docs/decisions/README.md](docs/decisions/README.md).
-История версий и правила версионирования — в [CHANGELOG.md](CHANGELOG.md):
-MINOR — заметное обновление, PATCH — только исправления (один мелкий фикс версию
-не поднимает; такие правки копятся в `[Unreleased]`).
+Работает на уровне пакетов: split, disorder, multisplit, IP-фрагментация,
+fake-пакеты с защитой и UDP-fake для голоса. Никаких VPN, прокси и
+подмены сертификатов: трафик идёт напрямую, меняется только форма первых
+пакетов.
 
-Статус: фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
-(профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика
-(ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox); фаза 6a — IPv6-фрагментация,
-слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect; фаза 6b — техники
-`ttl`, `dup`, `seqovl` и `fakeopt:repeats`; фаза 6d — fake из реального ClientHello
-(`source=real-ch`, `sni`, `dupsid`); фаза 6e — `tlsrec`, `oob`, `ts`/`datanoack`/`badack`,
-`fakedsplit-pattern`. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
-реассемблинг, HOLD/replay), split через DROP + RAW и fake с guard'ом:
-фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
-(TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
-детектор утечки ловит ACK, подтверждающий фейк.
+<!-- TODO: здесь будет баннер/логотип и скриншоты kestrel-menu. -->
 
-## Что уже работает
+## Состояние
 
-- Сборка CMake + Ninja с `-Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti`.
-- Менеджер nftables: одна транзакция (`destroy` + `add`), `--dry-run`, идемпотентная
-  очистка после краха, qnum/table из конфига.
-- NFQUEUE pass-through: две очереди (egress после srcnat, ingress на raw), `FAIL_OPEN`,
-  maxlen, батч-приём, счётчики; корректный shutdown (снять правила → дочитать → закрыть).
-- Демон в foreground: signalfd (TERM/INT/HUP/USR1/USR2), `sd_notify` без libsystemd,
-  watchdog-heartbeat, метрики по SIGUSR1.
-- Команды `doctor` (диагностика окружения) и `selftest` (dry-run правил без root).
-- Слой пакетов: IPv4/IPv6 (с цепочкой extension-заголовков), TCP (опции MSS/TS/MD5),
-  UDP, L4-смещения и payload; сборка пакетов «с нуля» для будущих raw-инъекций;
-  полный пересчёт IPv4/L4-чексумм после мутаций; flow-ключи и печать для логов.
-- Golden-тесты на воспроизводимых hex-фикстурах (`tools/mkfixtures.py`) и netns-проба
-  GSO: подтверждено, что ядро отдаёт агрегированные супер-пакеты, парсер их держит.
-- L7: TLS record/handshake разбор, SNI и ECH, HTTP Host; bounded-реассемблинг
-  ClientHello с учётом GSO-агрегатов и ретрансмитов.
-- Engine: таблица потоков (LRU/TTL), матчинг стратегий по L7/порту/host-паттернам,
-  HOLD-очередь nfqueue с release по готовности ClientHello или таймауту 200 мс.
-- Netns-тест: ClientHello, размазанный по нескольким сегментам (MSS 400), склеивается,
-  SNI извлекается, стратегия выбирается, сервер получает все байты.
-- Split: позиции `abs:N`/`sni`/`host`/`sni+N`/`sni-N`, порядок forward/disorder,
-  разбиение больших payload на сегменты ≤ MTU, исполнение DROP + RAW через raw-сокеты,
-  транзакционный fallback (если emission не удался — оригинал пропускается).
-- Ретрансмиты: ядро после DROP делает TLP/fast-retransmit исходного сегмента — такие
-  пакеты в пределах десинкаемого диапазона разбиваются заново, полный ClientHello на
-  провод не уходит.
-- Netns-тест split: AF_PACKET-захват подтверждает, что на проводе 2+ сегмента,
-  ни один не несёт весь hello, сервер получает поток целиком.
-- Fake + fake_guard: TLS-блоб генерируется шаблоном; guard применяет слои
-  (hop-limit, битая L4-сумма, out-of-window seq, TCP MD5 option) и никогда не
-  выпускает фейк без сильного слоя — TTL-only автоматически получает badsum.
-- Shield: входящие RST и ICMP (включая ICMP с цитатой нашего фейка) дропаются
-  на время ожидания; детектор утечки по ACK, покрывающему fake-seq.
-- nftables: raw-output цепочка с `notrack` для своих пакетов — коннетрак не
-  загрязняется фейками с тем же 5-tuple.
-- `split_ip`: IPv4 и IPv6 фрагментация (`ipfrag`) как шаг стратегии
-  (`StepKind::ipfrag`, IPv6 — Fragment header, 8-байтовая граница).
-- Главный netns-стенд `fake-not-delivered`: три namespace (client — router — server),
-  захват на обеих сторонах. Фейк с TTL=1 виден до роутера и не виден серверу;
-  split-сегменты доходят, сервер получает ClientHello целиком.
-- Диагностика: `run --capture FILE` пишет аннотированный pcapng (комментарий на
-  каждый пакет: решение/хост/стратегия/emissions) и держит blackbox-кольцо;
-  SIGUSR2 выгружает `<FILE>.blackbox.jsonl`. `kestrel status`/`dump` — через
-  unix-сокет, без root.
-- Движок решений: компилируемый профиль стратегий (`engine_strategy`), per-host
-  fallback с backoff после видимого провала (RST/ICMP/утечка фейка), reason codes
-  (`reason.h`) и `kestrel explain` для одного пакета без root.
-- Netns-тесты без root: pass-through, GSO-проба, crash-cleanup (kill -9 не blackhole'ит трафик).
-- systemd-пакетинг: unit с hardening, sysusers/tmpfiles, install/uninstall.
-- CLI с субкомандами и стабильными exit codes (см. ниже).
-- Контракт конфига `schema_version = 2`: `[lists]`, `[strategy.<name>]`, pipeline-DSL `do`, ADR-7
-  с точными путями полей, канонический дамп и стабильный хеш.
-- Логи: уровни, подсистемы, стабильные event-id, форматы `pretty`/`plain`/`json`.
-- Юнит-тесты (29) и интеграционные тесты CLI, `.sh`-гейты CI.
-- Гейты: размер файла (≤1200 строк), правило слоёв по `#include`, clang-format.
+Проверено на живом провайдере Интерсвязь: YouTube, SoundCloud и Discord
+(TLS, голос, STUN) работают с профилями из `examples/proven/`. На других
+провайдерах DPI устроен иначе, поэтому эти же рецепты могут не сработать:
+стратегии подбираются под конкретную сеть, а не «для всех сразу».
+
+Что готово:
+
+- nftables/NFQUEUE-перехват с fail-open и очисткой правил после краха;
+- пересборка ClientHello из нескольких TCP-сегментов, HOLD/replay;
+- DROP + RAW: оригинал дропается, вместо него уходят новые сегменты;
+- split, order/disorder, multisplit, seqovl, IP-фрагментация;
+- fake-пакеты, которые не должны приниматься сервером, с обязательным
+  защитным слоем и детектором утечки;
+- UDP-fake для голоса, детект STUN/RTP, QUIC можно не трогать;
+- конфиг TOML `schema_version = 2` с доменными и IP-списками;
+- CLI, systemd-юнит, диагностика, локальная DPI-лаборатория и тесты;
+- kestrel-menu: интерактивное меню для установки, запуска, конфигов,
+  настроек и журнала.
+
+Подробности по конфигу и стратегиям: [docs/configuration.md](docs/configuration.md).
 
 ## Требования
 
-- Linux (Arch проверен), CMake ≥ 3.25, Ninja.
-- Компилятор с C++23: GCC ≥ 14 (проверено на 16.2), Clang ≥ 19.
-- `python3` для гейтов, `clang-format` для проверки формата, `git` для версии в `--version`.
-- `libnftables`, `libnetfilter_queue`, `libmnl` (Arch: `nftables libnetfilter_queue libmnl`).
+- Linux, проверено на Arch Linux.
+- CMake 3.25+ и Ninja.
+- GCC 14+ или Clang 19+ с поддержкой C++23.
+- `libnftables`, `libnetfilter_queue`, `libmnl`.
+  Arch: `sudo pacman -S nftables libnetfilter_queue libmnl`.
+- `python3` для меню и служебных скриптов, `clang-format` для проверок.
+- root для запуска демона (нужны CAP_NET_ADMIN и CAP_NET_RAW).
 
-## Конфиг (v2)
+## Установка и запуск
+
+Есть два равнозначных способа. Первый — терминал, он самый стабильный и
+подходит для скриптов. Второй — kestrel-menu, он понятнее для обычного
+использования и делает те же действия.
+
+### Способ 1: терминал
+
+```bash
+git clone <repo> kestrel
+cd kestrel
+
+cmake --preset release
+cmake --build --preset release
+
+# проверить выбранный профиль до запуска
+./build/release/kestrel config check --config examples/proven/all-best.toml
+./build/release/kestrel probe --config examples/proven/all-best.toml --host www.youtube.com
+
+# установить бинарник, systemd-юнит и пользователя kestrel
+sudo ./packaging/install.sh
+
+# поставить профиль и включить автозапуск
+# профиль all-best ссылается на ../lists и ../blobs, поэтому копируем их рядом
+sudo install -Dm644 examples/proven/all-best.toml /etc/kestrel/kestrel.toml
+sudo cp -r examples/lists /etc/lists
+sudo cp -r examples/blobs /etc/blobs
+sudo mkdir -p /etc/systemd/system/kestrel.service.d
+sudo tee /etc/systemd/system/kestrel.service.d/config.conf >/dev/null <<'EOF'
+[Service]
+Environment=KESTREL_CONFIG=/etc/kestrel/kestrel.toml
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now kestrel
+
+# проверить, что демон отвечает
+kestrel status
+journalctl -u kestrel -n 20 --no-pager
+```
+
+Если профиль ссылается на списки и блобы, их надо положить в доступное
+демону место: systemd-юнит работает с `ProtectHome=yes`, поэтому пути в
+`/home` недоступны. kestrel-menu делает это автоматически: копирует
+списки и блобы в `/etc/kestrel/files` и переписывает конфиг.
+
+Запуск без установки, в терминале:
+
+```bash
+sudo ./build/release/kestrel run --config examples/proven/all-best.toml --log-level=info
+```
+
+Остановка и удаление:
+
+```bash
+sudo systemctl disable --now kestrel
+sudo ./packaging/uninstall.sh
+```
+
+### Способ 2: kestrel-menu
+
+```bash
+python3 tools/kestrel-menu.py
+```
+
+Меню само находит бинарник kestrel в PATH или в `build/release` и работает
+как обычный пользователь: для действий нужен root, пароль вводится в
+собственном окне меню, а не в системном sudo.
+
+Что нажимать:
+
+1. Статус: пункт Status. Если юнита нет, нажми `i` — меню установит
+   пакет, поставит профиль по умолчанию и запустит демон.
+2. Профиль: пункт Configs, выбери `all-best.toml` или другой, нажми
+   Enter. Меню проверит конфиг, скопирует его со списками и блобами и
+   перезапустит демон.
+3. Проверка: пункт Diagnostics — журнал systemd с прокруткой (`j`/`k`,
+   PgUp/PgDn, `g`/`G`, `R` для обновления).
+4. Настройка вида: пункт Settings — цветовая схема (`←`/`→`) и режим
+   графики. Настройки сохраняются между запусками.
+5. About: случайный спрайт kestrel, `r` — другой, `v` — арт на весь экран.
+
+Основные клавиши: `↑↓`/`j k` — движение, Enter — открыть или выполнить,
+Esc — назад, `q` — выход. В Status действия: `s` start, `x` stop,
+`r` restart, `e` enable, `d` disable, `i` install, `f` запуск в
+foreground с выводом лога.
+
+Меню не заменяет установку: оно делает те же шаги, что и команды из
+первого способа, и полезно тем, что не надо помнить флаги.
+
+## Стратегии: что и для чего работает
+
+Все рецепты проверены на Интерсвязи. Подробные объяснения и как писать
+свои — в [docs/configuration.md](docs/configuration.md).
+
+| Что обходим | Стратегия | Профиль |
+| --- | --- | --- |
+| YouTube, TLS | `split(at=midsld) -> disorder(at=midsld)` | `youtube-best.toml` |
+| SoundCloud, TLS | `ipfrag(abs:64)` | `soundcloud-best.toml` |
+| Discord, TLS | `multisplit(at=midsld, repeats=3) -> disorder` | `discord-best.toml` |
+| Discord, голос | `udp-fake(active_discord, repeats=6)` на 19294-19344, 50000-50100 | `discord-best.toml` |
+| Discord, STUN | `udp-fake(stun2, repeats=6)` на UDP/443 | `discord-best.toml` |
+| Всё сразу | все профили вместе | `examples/proven/all-best.toml` |
+
+QUIC специально не блокируется: YouTube по нему работает, и лишний блок
+только замедляет видео. Если провайдер отдельно режет QUIC, `quic-block`
+добавляется осознанно.
+
+Что делать, если не работает у твоего провайдера:
+
+1. `kestrel probe --config FILE --host HOST` — покажет, какая стратегия
+   выбралась.
+2. Запусти в foreground с `--log-level=debug` и посмотри, доходят ли
+   сегменты.
+3. Меняй по одному: позицию (`sni`, `midsld`, `endhost`), число
+   сегментов, `disorder`, потом `ipfrag` или `fake`.
+4. Проверяй на одном сайте, прежде чем включать всё.
+
+## Конфигурация
+
+Минимальный пример:
 
 ```toml
 schema_version = 2
-fake_ttl = 4
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
 
 [lists]
 youtube = ["youtube.com", "googlevideo.com", "ytimg.com"]
-blocked_nets = ["203.0.113.0/24"]
 
-[strategy.youtube]
+[strategy.youtube_tls]
 lists = ["youtube"]
 l7 = "tls"
 dports = [443]
-do = "split(at=sni) -> fake(ttl=4, fool=ttl+badsum+badseq)"
-
-[strategy.default]
-do = "split(at=sni+0) -> fake(fool=ttl+badsum)"
+do = "split(at=midsld) -> disorder(at=midsld)"
 ```
 
-`[lists]` умеет `general = { file = "/path/list.txt" }` (читается при загрузке,
-относительно файла конфига). Полный контракт — [docs/architecture.md](docs/architecture.md) §9,
-ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
+Готовые конфиги: `examples/proven/` (проверенные), `examples/ab/` (наборы
+для перебора), списки — `examples/lists/`, блобы fake — `examples/blobs/`.
 
-## Быстрый старт
+Что есть в конфиге:
+
+- `[lists]`: домены, CIDR и файлы со списками;
+- `[strategy.*]`: `lists`, `hosts`, `l7`, `dports`, `dpi`, `do`;
+- `do`: цепочка шагов `split`, `disorder`, `multisplit`, `ipfrag`,
+  `fake`, `udp-fake`, `seqovl`, `ttl`, `dup`, `tamper`, `quic-block`,
+  `quic-desync`, `wssize`, `mss`, `accept`, `drop`;
+- позиции: `abs:N`, `sni`, `host`, `sni_mid`, `host_mid`, `sld`,
+  `midsld`, `endhost` и смещения `±N`;
+- Fooling-слои: `ttl`, `badsum`, `badseq`, `md5sig`, `ipid`, `hopbyhop`,
+  `ts`, `datanoack`, `badack`.
+
+Проверка конфига:
 
 ```bash
-./scripts/build.sh                    # configure + build (build/debug/kestrel)
-./build/debug/kestrel --version
-./build/debug/kestrel config check --config ./kestrel.toml   # валидация файла: "ok"
-./build/debug/kestrel config print --config ./kestrel.toml   # канонический v2 TOML
-./build/debug/kestrel run --config ./kestrel.toml            # запуск с файлом
-./build/debug/kestrel run --do "split(sni) -> fake(fool=ttl+badsum)"  # без файла
-./build/debug/kestrel config print    # канонический вид конфига
-./build/debug/kestrel run --dry-run   # собрать конфиг и выйти
+kestrel config check --config FILE
+kestrel config print --config FILE
+kestrel config schema --json
 ```
 
-## Тестовая DPI-лаборатория
+## CLI
 
-`sudo ./tests/lab/lab.sh all` поднимает локальную сеть в netns (клиент + сервер +
-симулятор DPI), гоняет матрицу TLS/QUIC/сетевых сценариев и печатает PASS/FAIL.
-Хост-сеть не изменяется; всё удаляется на выходе. Подробности: `docs/testing.md`.
+Команды:
+
+| Команда | Что делает |
+| --- | --- |
+| `kestrel run [--dry-run]` | запуск демона; dry-run печатает конфиг и nftables-правила |
+| `kestrel config check [--config FILE]` | проверить конфиг |
+| `kestrel config print [--json]` | канонический или JSON-вид конфига |
+| `kestrel config default` | встроенный конфиг по умолчанию |
+| `kestrel config schema [--json]` | описание схемы |
+| `kestrel probe --host HOST [--port N] [--ip IP] [--json]` | офлайн: какая стратегия и план выбраны |
+| `kestrel explain (--hex BYTES \| --packet FILE) [--json]` | разобрать один пакет и объяснить решение |
+| `kestrel status [--json]` | состояние демона через control-сокет, без root |
+| `kestrel dump [--last N] [--json]` | последние решения демона |
+| `kestrel doctor [--json]` | проверка окружения: caps, nftables, nfqueue, буферы |
+| `kestrel selftest` | проверить конфиг и ruleset без изменений в ядре |
+| `kestrel version` | версия, git-хеш, тип сборки, schema_version |
+| `kestrel help [command]` | помощь |
+
+Глобальные флаги до команды: `-v`, `-vv`, `-q`, `--format=pretty|plain|json`,
+`--log-level=err|warn|info|debug|trace`, `--no-color`.
+
+Флаги `run`: `--dry-run`, `--config FILE`, `--table NAME`, `--queue-out N`,
+`--queue-in N`, `--fake-ttl N`, `--fail-closed`, `--capture FILE`,
+`--capture-ring N`, `--capture-only-decisions`, `--log-level`, `--log-format`.
+
+Exit codes: `0` — успех, `1` — ошибка использования или конфига,
+`2` — capabilities, `3` — nftables, `4` — nfqueue, `5` — selftest,
+`75` — ошибка времени выполнения.
+
+Примеры:
+
+```bash
+kestrel config check --config examples/proven/all-best.toml
+kestrel probe --config examples/proven/all-best.toml --host www.youtube.com
+kestrel explain --packet tests/golden/cases/ipv4_tcp_tls_clienthello.txt
+sudo kestrel run --config examples/proven/youtube-best.toml --log-level=debug
+kestrel status --json
+kestrel dump --last 20
+```
+
+## Демон и systemd
+
+- Юнит: `kestrel.service`, запускается от пользователя `kestrel` с
+  capabilities CAP_NET_ADMIN и CAP_NET_RAW.
+- Control-сокет: `/run/kestrel/kestrel.sock` (задаётся через
+  `KESTREL_SOCKET` в юните), поэтому `kestrel status` и `kestrel dump`
+  работают из-под обычного пользователя.
+- Конфиг для системной службы: `/etc/kestrel/kestrel.toml`, путь задаётся
+  через systemd drop-in с `Environment=KESTREL_CONFIG=...`.
+- Логи: `journalctl -u kestrel -f`.
+- Фоновый запуск: `sudo kestrel run --config FILE --log-level=info`.
+- Запись трафика: `sudo kestrel run --config FILE --capture /tmp/kestrel.pcapng`.
+- Перезагрузка конфига: SIGHUP перечитывает файл.
+
+Диагностика:
+
+```bash
+kestrel doctor
+kestrel selftest
+kestrel status
+journalctl -u kestrel -n 50 --no-pager
+```
+
+## Как это работает
+
+1. nftables отправляет исходящие пакеты в NFQUEUE после srcnat, а входящие
+   RST/ICMP — во вторую очередь.
+2. Демон собирает ClientHello, даже если он размазан по нескольким TCP-
+   сегментам.
+3. Для подходящей стратегии оригинальные пакеты дропаются, вместо них
+   отправляются новые сегменты с тем же потоком и seq.
+4. Fake-пакеты уходят с защитным слоем, из-за которого сервер их
+   отбрасывает; детектор ловит ACK, подтверждающий fake.
+5. Всё, что не совпало со стратегиями, проходит без изменений; при сбое
+   демона трафик не блокируется (fail-open).
+
+## Безопасность и ограничения
+
+- Fake не должен приниматься сервером: это главный инвариант, за ним
+  следит fake_guard и счётчики в `kestrel status`.
+- Демон не создаёт VPN, не расшифровывает трафик и не подменяет
+  сертификаты.
+- Работает только на локальной машине; роутером быть не умеет.
+- Стратегии зависят от провайдера: проверенные на Интерсвязи рецепты не
+  гарантированы в других сетях.
+- Обход блокировок по IP, замедления CDN и TLS-hijack не лечится.
+- Обновление и откат через kestrel-menu пока макеты; работает обычная
+  установка через packaging/install.sh.
+- tlsrec не применяется на пути: добавление TLS-записи ломает TCP seq.
+- Тесты и локальная DPI-лаборатория описаны в [docs/testing.md](docs/testing.md).
 
 ## Разработка
 
 ```bash
-./scripts/check.sh          # после каждого изменения: сборка, гейты, тесты (вкл. netns), формат
-./scripts/hooks-install.sh  # один раз: pre-commit с check.sh
-./scripts/fmt.sh            # отформатировать код
-./scripts/ci.sh             # полный прогон: check + ASan/UBSan сборка и тесты
-./scripts/run.sh            # собрать и запустить kestrel с аргументами
+./scripts/build.sh     # debug-сборка
+./scripts/check.sh     # сборка, гейты, тесты, формат
+./scripts/ci.sh        # check + ASan/UBSan
+./scripts/fmt.sh       # clang-format
 ```
 
-## CLI (фаза 0)
+Архитектура: [docs/architecture.md](docs/architecture.md).
+Решения: [docs/decisions/README.md](docs/decisions/README.md).
+История версий: [CHANGELOG.md](CHANGELOG.md).
+Лаборатория: [docs/testing.md](docs/testing.md).
+Systemd: [docs/systemd.md](docs/systemd.md).
 
-| Команда | Что делает |
-|---|---|
-| `kestrel run [--dry-run] [--config FILE] [--do DSL]` | запуск демона; `--dry-run` печатает конфиг и ruleset |
-| `kestrel config check [--config FILE] [--do DSL]` | провалидировать конфиг, вывести `ok` |
-| `kestrel config print [--json] [--config FILE]` | канонический (или JSON) вид разрешённого конфига |
-| `kestrel config default [--json]` | встроенный конфиг v2 по умолчанию |
-| `kestrel config schema [--json]` | описание схемы конфига |
-| `kestrel doctor [--json]` | проверка capabilities, netns, nftables, nfqueue, буферов |
-| `kestrel selftest` | проверить конфиг и распарсить ruleset без изменений в ядре |
-
-Дерево файлов и статусы (done/planned/merged) — [docs/tree.txt](docs/tree.txt);
-его сверяет `tools/treecheck.py` в `scripts/check.sh`.
-
-## Примеры и запуск
-
-```bash
-# 1) сборка release
-cmake --preset release && cmake --build --preset release
-
-# 2) проверка профиля без запуска
-./build/release/kestrel config check --config examples/kestrel.toml
-./build/release/kestrel probe --config examples/kestrel.toml --host youtubei.googleapis.com
-
-# 3) foreground с логами (нужны CAP_NET_ADMIN/CAP_NET_RAW)
-sudo ./build/release/kestrel run --config examples/kestrel.toml --log-level=debug
-
-# 4) отладка на живом демоне
-sudo ./build/release/kestrel status --json
-sudo ./build/release/kestrel dump --last 10
-sudo ./build/release/kestrel explain --packet tests/golden/cases/ipv4_tcp_tls_clienthello.txt
-```
-
-В `examples/kestrel.toml` профили для Discord (TLS + голосовой UDP), YouTube
-(TLS + QUIC через IP-фрагментацию, без `quic-block`), SoundCloud и broad-список
-(github/reddit/twitch/roblox/…). Списки — в `examples/lists/` (из твоих файлов).
-
-Systemd-установка:
-
-```bash
-sudo ./packaging/install.sh
-sudo systemctl start kestrel
-journalctl -u kestrel -f
-sudo ./packaging/uninstall.sh
-```
-
-## Флаги обхода
-
-Единственный источник правды — [docs/flags.txt](docs/flags.txt), его сверяет
-`tools/flagscheck.py` (enum'ы `StepKind`/`Fooling` не могут разойтись с документом).
-
-Сейчас работает (done, фаза 4):
-
-| Категория | Флаг | Что делает |
-|---|---|---|
-| шаг | `split` | режет payload на 2+ TCP-сегмента по `abs:N`/`sni`/`host` ± N |
-| шаг | `disorder` | шлёт хвост раньше головы |
-| шаг | `ipfrag` | IPv4-фрагментация (граница 8 байт); IPv6 — фаза 6 |
-| шаг | `fake` | decoy-пакет перед реальными байтами; `ttl` + набор fooling |
-| шаг | `drop` / `accept` | терминальные решения |
-| слой | `ttl` | hop-limit кламп (никогда не единственная защита) |
-| слой | `badsum` | битая L4-чексумма |
-| слой | `badseq` | out-of-window sequence |
-| слой | `md5sig` | TCP MD5 option (kind 19) |
-| fake | `source=real-ch` | fake из перехваченного ClientHello (JA3/JA4-совместимо) |
-| fake | `sni=...` | подмена SNI в real-ch fake с пересчётом длин |
-| fake | `dupsid` | сохранить реальный SessionID |
-| шаг | `tlsrec` | ClientHello → две валидные TLS-записи |
-| шаг | `quic-block` | дроп UDP/QUIC → клиент уходит на TCP |
-| шаг | `multisplit` | несколько `split` + `disorder` по всему ClientHello | крипто-валидный fake QUIC Initial (SNI) + IP-фрагментация; SNI-матчинг QUIC |
-| шаг | `tamper` | порча байта UDP/TCP payload (сервер дропает, DPI видит) |
-| шаг | `oob` | URG-байт вне окна (DPI видит, сервер отбрасывает) |
-| fake | `delay` / `padencap` / `set`/`unset` | пауза перед реальными сегментами / padding в CH / явные TCP-флаги |
-| класс DPI | `dpi="checksum-aware\|reassembling\|stateless\|ech"` | адаптация стратегии под поведение DPI |
-| слой | `ts` / `datanoack` / `badack` | timestamp назад / снять ACK / сдвинуть ack_seq |
-
-Запланировано: фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
-`datanoack`/`ts`/`badack`, опции fake (`delay`, `source=real-ch`, `dupsid`,
-`padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
-`stateless`, `ech`), `probe`; фаза 7 — `tamper`, `quic-block`.
-| `kestrel explain (--hex | --packet) [--json]` | прогнать один пакет и объяснить решение |
-| `kestrel probe --host H [--port N] [--json]` | офлайн: какая стратегия/план выбраны для хоста |
-| `kestrel status [--json]` | живое состояние демона через ctl-сокет |
-| `kestrel dump [--last N] [--json]` | последние решения живого демона |
-| `kestrel version` | версия, git-хеш, тип сборки, `schema_version` |
-| `kestrel help [command]` | помощь |
-
-Глобальные флаги до команды: `-v`/`-vv`, `-q`, `--format=pretty|plain|json`,
-`--log-level=…`, `--no-color`. Флаги конфига: `--table`, `--queue-out`,
-`--queue-in`, `--fake-ttl`, `--fail-closed`.
-
-Exit codes: `0` ok, `1` usage/config, `2` capabilities, `3` nftables, `4` nfqueue,
-`5` selftest, `75` runtime.
-
-## Устройство проекта
-
-```
-src/app/        жизненный цикл, CLI, команды, ctl, reload, netmon
-src/configs/    модель конфига (контракт), слои, валидация, дамп, CLI-адаптер
-src/log/        уровни, события, форматтеры, sink'и, ring buffer (позже)
-src/util/       базовые примитивы: result, bytes, str, time, checksum, rand, …
-src/nfqueue/    nftables-транзакции, nfq-очереди, raw_emit, shield  (фаза 1+)
-src/packets/    L3/L4: разбор, сборка, пересчёт, flow                (фаза 2, готово)
-src/l7/         TLS/HTTP парсеры, reassembly                        (фаза 3, готово)
-src/split/      геометрия разрезов                                  (фаза 4)
-src/desync/     fake, блобы, fake_guard                              (фаза 4, готово)
-src/engine/     потоки, матчинг, pipeline/HOLD (фаза 3), стратегии (фаза 5)
-src/nfqueue/    nfq, nftables, raw_emit, shield, stats              (фаза 1)
-src/capture/    black box, pcapng, аннотации                        (фаза 5)
-tests/          unit, golden, netns (без root), integration, fuzz, soak, bench
-packaging/      systemd unit, sysusers/tmpfiles, install/uninstall
-docs/           архитектура, ADR, systemd, troubleshooting
-tools/          sizecheck, layering, blobgen, pcapdiff
-```
-
-## Принципы, которые нельзя ломать
-
-- Тесты раньше фич. `scripts/check.sh` зелёный после каждого шага; netns-стенды
-  появятся на фазе 1, до любого перехвата трафика.
-- Конфиг заморожен. `cfg_model` меняется только аддитивно, со сменой
-  `schema_version` и новым ADR. Ошибка конфига — с точным путём поля.
-- Никаких «файлов на 3k строк». Жёсткий предел 1200 проверяется CI.
-- Инвариант фейка. Фейк не должен приниматься сервером; слои защиты и детектор
-  утечки описаны в архитектуре.
-- Fail-open по умолчанию. Упавший демон не должен оставлять сеть без трафика.
-
-## Дорожная карта
-
-Фазы 0–4a закрыты: скелет, pass-through, пакеты, L7 с HOLD/replay и split через
-DROP+RAW. Далее фаза 4b — fake + fake_guard (TTL/чексумма/seq/MD5/notrack) и shield,
-затем фаза 5 — стратегии/fallback; фазы 6–8 — см. [docs/architecture.md](docs/architecture.md) §15.
-
-## Установка под systemd
-
-Кратко: `sudo ./packaging/install.sh`, затем `systemctl enable --now kestrel`.
-Подробности (логи, `doctor`, capabilities, отладка, удаление) — в
-[docs/systemd.md](docs/systemd.md).
-
-## Чего пока нет
-
-Стратегии/fallback (фаза 5), QUIC (фаза 7), автоподбора стратегий
-(фаза 8), Windows и non-systemd init-систем (сознательно вне v1).
+Структура: `src/app` — жизненный цикл и CLI, `src/configs` — конфиг,
+`src/packets` — пакеты, `src/l7` — TLS/HTTP, `src/engine` — решения,
+`src/nfqueue` — перехват и raw, `src/split` и `src/desync` — техники,
+`tools/kestrel-menu.py` — интерактивное меню, `examples/` — конфиги.
