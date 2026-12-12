@@ -14,6 +14,7 @@ Run:  python3 tools/kestrel-menu.py            (interactive)
 
 from __future__ import annotations
 
+import base64
 import fcntl
 import math
 import os
@@ -28,11 +29,42 @@ import time
 import unicodedata
 
 # Optional generated art from tools/art/build_art.py (PIL only at build time).
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, SCRIPT_DIR)
 try:
     import kestrel_art as ART_MODULE
 except Exception:  # keep the procedural fallback when the generator was not run
     ART_MODULE = None
+
+KITTY_IMAGE = os.path.join(SCRIPT_DIR, "art", "kestrel-256.png")
+
+
+def kitty_supported():
+    """True when the terminal speaks the kitty graphics protocol."""
+    flag = os.environ.get("KESTREL_MENU_KITTY", "").lower()
+    if flag in ("0", "false", "no"):
+        return False
+    if flag in ("1", "true", "yes"):
+        return True
+    if os.environ.get("KITTY_WINDOW_ID"):
+        return True
+    term = os.environ.get("TERM", "").lower()
+    prog = os.environ.get("TERM_PROGRAM", "").lower()
+    return "kitty" in term or prog in ("wezterm", "ghostty", "kitty")
+
+
+def kitty_transmit(path, image_id, chunk=4096):
+    """Return the escape sequence that transmits a PNG (single or chunked)."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    payload = base64.b64encode(data).decode("ascii")
+    seqs = []
+    for start in range(0, len(payload), chunk):
+        part = payload[start:start + chunk]
+        more = 1 if start + chunk < len(payload) else 0
+        seqs.append(f"\x1b_Ga=t,f=100,i={image_id},q=2,m={more};{part}\x1b\\")
+    return "".join(seqs)
+
 
 # ---------------------------------------------------------------------------
 # Theme (adapted from the Serpantinum idea: RGB palette + depth detection)
@@ -381,56 +413,6 @@ def downsample(grid, target_w, target_h, threshold=0.42):
     return out
 
 
-BRAILLE_BITS = {(0, 0): 0x01, (0, 1): 0x02, (0, 2): 0x04, (1, 0): 0x08,
-                (1, 1): 0x10, (1, 2): 0x20, (0, 3): 0x40, (1, 3): 0x80}
-
-
-def render_braille(grid, theme):
-    """Render a pixel grid as braille cells (2x4 pixels per terminal cell).
-
-    Braille dots give 4x the pixels of half blocks in the same cell box, which
-    is what keeps the beak/branch readable on 30-42 row terminals. The outline
-    colour is lifted so it stays visible on the dark background.
-    """
-    palette = PALETTE_LETTERS
-    h, w = len(grid), len(grid[0])
-    lines = []
-    for cy in range(0, h, 4):
-        out = []
-        last = None
-        for cx in range(0, w, 2):
-            counts = {}
-            bits = 0
-            for dy in range(4):
-                for dx in range(2):
-                    y, x = cy + dy, cx + dx
-                    if y >= h or x >= w:
-                        continue
-                    ch = grid[y][x]
-                    if ch == ".":
-                        continue
-                    bits |= BRAILLE_BITS[(dx, dy)]
-                    counts[ch] = counts.get(ch, 0) + 1
-            if not counts:
-                if last is not None:
-                    out.append(theme.RESET)
-                    last = None
-                out.append(" ")
-                continue
-            ch = max(counts.items(), key=lambda kv: kv[1])[0]
-            rgb = palette[ch]
-            if sum(rgb) < 180:
-                rgb = (86, 82, 78)
-            if rgb != last:
-                out.append(theme.RESET)
-                out.append(theme.fg(rgb))
-                last = rgb
-            out.append(chr(0x2800 + bits))
-        out.append(theme.RESET)
-        lines.append("".join(out))
-    return lines
-
-
 def build_mark():
     """Compact header mark: the bird cropped out of the scene, downsampled."""
     crop = [row[14:53] for row in SPRITE[2:47]]
@@ -441,16 +423,19 @@ SPRITE_MARK = build_mark()
 
 if ART_MODULE is not None:
     PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
-    ART_GRID_192 = ART_MODULE.GRID_192
-    ART_GRID_128 = ART_MODULE.GRID_128
-    ART_GRID_96 = ART_MODULE.GRID_96
-    ART_GRID_64 = ART_MODULE.GRID_64
-    ART_GRID_48 = ART_MODULE.GRID_48
-    ART_GRID_32 = ART_MODULE.GRID_32
-    SPRITE = ART_GRID_64
-    SPRITE_MARK = ART_MODULE.MARK_36
+    SPRITE = ART_MODULE.LOGO_40
+    SPRITE_MARK = ART_MODULE.MARK_32
 else:
-    ART_GRID_192 = ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = ART_GRID_32 = None
+    pass
+
+
+def scale_grid(grid, scale):
+    """Integer upscale of a pixel grid (crisp blocks, no resampling blur)."""
+    out = []
+    for row in grid:
+        wide = "".join(ch * scale for ch in row)
+        out.extend([wide] * scale)
+    return out
 
 
 def render_halfblock(grid, theme, mono=False):
@@ -537,12 +522,12 @@ WORDMARK = {
     "L": ("█   ", "█   ", "█   ", "█   ", "████"),
 }
 WORDMARK_BIG = {
-    "K": ("█     █", "█    █ ", "█   █  ", "████   ", "█   █  ", "█    █ ", "█     █"),
-    "E": ("███████", "█      ", "█      ", "██████ ", "█      ", "█      ", "███████"),
-    "S": (" ██████", "█      ", "█      ", " █████ ", "      █", "      █", "██████ "),
-    "T": ("███████", "   ██  ", "   ██  ", "   ██  ", "   ██  ", "   ██  ", "   ██  "),
-    "R": ("██████ ", "█     █", "█     █", "██████ ", "█   █  ", "█    █ ", "█     █"),
-    "L": ("█      ", "█      ", "█      ", "█      ", "█      ", "█      ", "███████"),
+    "K": ("██╗  ██╗", "██║ ██╔╝", "█████╔╝ ", "██╔═██╗ ", "██║  ██╗", "╚═╝  ╚═╝"),
+    "E": ("███████╗", "██╔════╝", "█████╗  ", "██╔══╝  ", "███████╗", "╚══════╝"),
+    "S": ("███████╗", "██╔════╝", "███████╗", "╚════██║", "███████║", "╚══════╝"),
+    "T": ("████████╗", "╚══██╔══╝", "   ██║   ", "   ██║   ", "   ██║   ", "   ╚═╝   "),
+    "R": ("██████╗ ", "██╔══██╗", "██████╔╝", "██╔══██╗", "██║  ██║", "╚═╝  ╚═╝"),
+    "L": ("██╗     ", "██║     ", "██║     ", "██║     ", "███████╗", "╚══════╝"),
 }
 WORDMARK_COMPACT = {"K": "█ █", "E": "███", "S": "███", "T": " █ ", "R": "█ █", "L": "█  "}
 
@@ -550,7 +535,7 @@ WORDMARK_COMPACT = {"K": "█ █", "E": "███", "S": "███", "T": " �
 def wordmark(theme, text="KESTREL", size="big"):
     """size: big (7 rows, wide tracking), mid (5 rows), sm (1 row)."""
     if size == "big":
-        glyphs, rows, gap = WORDMARK_BIG, 7, "   "
+        glyphs, rows, gap = WORDMARK_BIG, 6, "  "
     elif size == "mid":
         glyphs, rows, gap = WORDMARK, 5, " "
     else:
@@ -626,6 +611,17 @@ class Terminal:
                 data = data[sent:]
             except BlockingIOError:
                 select.select([], [self.out_fd], [], 0.05)
+
+    def kitty_place(self, image_id, cols, rows, cell_x, cell_y):
+        self.write(
+            "\x1b[?2026h"
+            f"\x1b[{cell_y + 1};{cell_x + 1}H"
+            f"\x1b_Ga=p,i={image_id},c={cols},r={rows},q=2,C=1\x1b\\"
+            "\x1b[?2026l"
+        )
+
+    def kitty_clear(self):
+        self.write("\x1b_Ga=d,q=2\x1b\\")
 
     def render(self, lines):
         out = ["\x1b[?2026h\x1b[H"]
@@ -765,6 +761,9 @@ class App:
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
+        self.kitty = kitty_supported() and self.term.tty
+        self.kitty_geo = None
+        self.kitty_sent = False
 
     def notify(self, text, seconds=2.2):
         self.toast = text
@@ -972,60 +971,65 @@ class App:
                "", key_hints(th, [("Esc", "back")], bw)]
         return out
 
-    def _art(self, grid):
-        if os.environ.get("KESTREL_MENU_RENDER", "").lower() == "halfblock":
-            return render_halfblock(grid, self.theme)
-        return render_braille(grid, self.theme)
-
-    def _art_grids(self):
-        return (ART_GRID_192, ART_GRID_128, ART_GRID_96, ART_GRID_64,
-                ART_GRID_48, ART_GRID_32)
-
     def render_about(self, width):
         th = self.theme
         rows = self.term.rows
-        if self.art_full and ART_MODULE is not None:
-            for grid in self._art_grids():
-                if grid is None:
-                    continue
-                rendered = self._art(grid)
-                if max(dwidth(line) for line in rendered) > width - 2:
-                    continue
-                if len(rendered) + 2 > rows:
-                    continue
-                lines = [center(line, width) for line in rendered]
-                lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
-                return lines[:rows]
-        art = []
+        if self.art_full and self.kitty and os.path.isfile(KITTY_IMAGE):
+            max_rows = max(4, rows - 3)
+            cols = min(width - 2, 2 * max_rows)
+            cols -= cols % 2
+            place_rows = cols // 2
+            self.kitty_geo = (cols, place_rows, max(0, (width - cols) // 2), 0)
+            lines = [" " * width for _ in range(place_rows + 2)]
+            lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
+            return lines[:rows]
+        if self.art_full:
+            scale = 1
+            for cand in (4, 3, 2, 1):
+                if len(SPRITE[0]) * cand <= width - 2 and (len(SPRITE) // 2) * cand + 2 <= rows:
+                    scale = cand
+                    break
+            art = render_halfblock(scale_grid(SPRITE, scale), th)
+            lines = [center(line, width) for line in art]
+            lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
+            return lines[:rows]
+
+        art = render_halfblock(SPRITE, th)                # 40x22 cells
         wm = []
-        captions = True
-        if ART_MODULE is not None:
-            for grid in self._art_grids():
-                if grid is None:
-                    continue
-                rendered = self._art(grid)
-                if max(dwidth(line) for line in rendered) > width - 2:
-                    continue
-                if len(rendered) + 5 > rows:
-                    continue
-                art = rendered
-                room = rows - len(art) - 2
-                big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-                mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
-                if room >= 7 and big_w <= width - 2:
-                    wm = wordmark(th, "KESTREL", "big")
-                elif room >= 5 and mid_w <= width - 2:
-                    wm = wordmark(th, "KESTREL", "mid")
-                elif room >= 1 and dwidth(wordmark(th, "KESTREL", "sm")[0]) <= width - 2:
-                    wm = wordmark(th, "KESTREL", "sm")
-                captions = rows - len(art) - (len(wm) + 1 if wm else 0) >= 5
-                break
-            if not art and rows >= 6:
-                big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-                wm = wordmark(th, "KESTREL", "big" if big_w <= width - 2 else "mid")
-        # Art is centred in the whole terminal, never inside the 96-col card box.
-        art = [center(line, width) for line in art]
-        wm = [center(th.style(line, fg=th.c_accent_hi, bold=True), width) for line in wm]
+        room = rows - len(art) - 2
+        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+        mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
+        if room >= 7 and big_w <= width - 2:
+            wm = wordmark(th, "KESTREL", "big")
+        elif room >= 6 and mid_w <= width - 2:
+            wm = wordmark(th, "KESTREL", "mid")
+        lines = [center(line, width) for line in art]
+        if wm:
+            lines.append("")
+            lines += [center(th.style(line, fg=th.c_accent_hi, bold=True), width) for line in wm]
+        lines.append("")
+        lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
+        lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
+        if len(lines) + 2 <= rows:
+            lines += ["", center(th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted), width)]
+        return lines[:rows]
+
+        art = render_halfblock(SPRITE, th)                # 40x22 cells
+        wm = []
+        room = rows - len(art) - 2
+        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+        mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
+        if room >= 7 and big_w <= width - 2:
+            wm = wordmark(th, "KESTREL", "big")
+        elif room >= 6 and mid_w <= width - 2:
+            wm = wordmark(th, "KESTREL", "mid")
+        lines = [center(line, width) for line in art]
+        if wm:
+            lines.append("")
+            lines += [center(th.style(line, fg=th.c_accent_hi, bold=True), width) for line in wm]
+        lines.append("")
+        lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
+        lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
         lines = art + ([""] + wm if wm else [])
         if captions:
             lines += [""]
@@ -1035,9 +1039,20 @@ class App:
             lines += ["", center(th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted), width)]
         return lines[:rows]
 
+    def draw_kitty(self):
+        """Show the real 256px PNG through the kitty protocol when supported."""
+        if not self.kitty or not self.kitty_geo or not os.path.isfile(KITTY_IMAGE):
+            return
+        cols, rows, x, y = self.kitty_geo
+        if not self.kitty_sent:
+            self.term.write(kitty_transmit(KITTY_IMAGE, 1))
+            self.kitty_sent = True
+        self.term.kitty_place(1, cols, rows, x, y)
+
     # -- dispatch -------------------------------------------------------------
     def render(self):
         width, height = self.term.cols, self.term.rows
+        self.kitty_geo = None
         if self.screen == "main":
             return self.render_main(width, height)
         if self.screen == "configs":
@@ -1125,6 +1140,7 @@ class App:
             self.term.write("kestrel-menu is an interactive TUI; use --dump/--art here\n")
             return 0
         self.term.enter()
+        last = None
         try:
             running = True
             while running:
@@ -1132,7 +1148,12 @@ class App:
                 if self.toast and time.monotonic() < self.toast_until:
                     toast = self.theme.style("◆ " + self.toast, fg=self.theme.c_warn, bold=True)
                     lines = lines[: self.term.rows - 2] + [center(toast, self.term.cols)]
-                self.term.render(lines)
+                sig = (tuple(lines), self.kitty_geo)
+                if sig != last:
+                    self.term.kitty_clear()
+                    self.term.render(lines)
+                    self.draw_kitty()
+                    last = sig
                 key = self.term.read_key(0.08)
                 if key == "QUIT":
                     break
@@ -1140,6 +1161,7 @@ class App:
                     running = self.handle_key(key)
                 self.tick()
         finally:
+            self.term.kitty_clear()
             self.term.leave()
         return 0
 

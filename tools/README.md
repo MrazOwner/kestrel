@@ -40,12 +40,15 @@ Art: the scene is a 64x58 pixel grid rendered to terminal cells with half
 blocks; the header uses a cropped 24x24 mark and a 7-row block wordmark that is
 picked by terminal width. `kestrel-menu-art.png` is the sprite preview.
 
-The art source is `tools/art/kestrel-256.png` (256x256 pixel-art kestrel on an
-oak branch). `tools/art/build_art.py` (Pillow, dev-time only) takes the **exact
-source palette** (no k-means blending) and produces `tools/kestrel_art.py` with
-128 / 96 / 64 / 48 pixel grids plus a 32x32 header mark. Grids are built with a
-majority vote (nearest palette colour per cell), so edges stay crisp instead of
-being averaged into a blur. The About screen picks the largest grid that fits
-the terminal. `kestrel-menu-art.png` is rendered from the 96 grid exactly like
-the terminal (half blocks), so it matches the interactive UI; the runtime needs
-no Pillow.
+The art source is `tools/art/kestrel-256.png` (256x256). Like Serpantinum's
+`logo_pixel.py`, the TUI keeps **one clean pixel grid** instead of noisy
+downscales: `tools/art/build_art.py` (Pillow, dev-time only) writes
+`tools/kestrel_art.py` with `LOGO_40` (40x44, exact source palette), plus
+`MARK_24`/`MARK_32` for the header. `kestrel-menu-art.png` is rendered with the
+same half-block cells as the TUI, so it matches the interactive About screen.
+
+The wordmark uses the ANSI-shadow style (╗ ╔ ═ ║) in three sizes. On About, `v`
+toggles full-art mode: on kitty/WezTerm/ghostty the **real 256px PNG** is shown
+through the kitty graphics protocol (as Serpantinum does in `logo_pixel.py`);
+everywhere else the logo is scaled by whole numbers (crisp, no blur). Set
+`KESTREL_MENU_KITTY=0` to force the text renderer.
