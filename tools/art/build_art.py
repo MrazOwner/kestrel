@@ -22,7 +22,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 OUT_MODULE = HERE.parent / "kestrel_art.py"
 OUT_PREVIEW = HERE.parent / "kestrel-menu-art.png"
 BG = (16, 18, 24)
-LETTERS = "0123456789abcdef"
+LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
 
 
 def premultiplied(img):
@@ -67,53 +67,73 @@ def area_resize(img, w, h):
     return out
 
 
-def extract_palette(img, k=12):
-    px = [(r, g, b) for r, g, b, a in img.convert("RGBA").getdata() if a > 160]
-    px = px[:: max(1, len(px) // 16000)]
-    px.sort(key=lambda c: c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1)
-    centers = [px[min(len(px) - 1, int((i + 0.5) * len(px) / k))] for i in range(k)]
-    for _ in range(14):
-        groups = [[] for _ in range(k)]
-        for r, g, b in px:
-            best, best_d = 0, 1 << 30
-            for i, (cr, cg, cb) in enumerate(centers):
-                d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
-                if d < best_d:
-                    best, best_d = i, d
-            groups[best].append((r, g, b))
-        for i, grp in enumerate(groups):
-            if grp:
-                n = len(grp)
-                centers[i] = (sum(c[0] for c in grp) / n, sum(c[1] for c in grp) / n,
-                              sum(c[2] for c in grp) / n)
-    palette = [(round(r), round(g), round(b)) for r, g, b in centers]
-    # Merge near-duplicate colours (k-means often splits the outline into
-    # several near-blacks), keeping the result inside the 16-letter alphabet.
-    merged: list[tuple[int, int, int]] = []
-    for color in palette:
-        for i, other in enumerate(merged):
-            if sum((a - b) ** 2 for a, b in zip(color, other)) < 26 ** 2:
-                merged[i] = tuple(round((a + b) / 2) for a, b in zip(color, other))
-                break
-        else:
-            merged.append(color)
-    while len(merged) > 16:
-        best = min(((sum((a - b) ** 2 for a, b in zip(merged[i], merged[j])), i, j)
-                    for i in range(len(merged)) for j in range(i + 1, len(merged))))
-        _, i, j = best
-        merged[i] = tuple(round((a + b) / 2) for a, b in zip(merged[i], merged[j]))
-        del merged[j]
-    return sorted(merged, key=lambda c: c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1)
+def extract_palette(img, max_colors=12):
+    """Exact dominant colours of the source art (no k-means / no averaging).
+
+    Pixel art already uses a fixed palette. Keeping the exact source colours
+    and mapping rare shades to the nearest dominant one keeps edges crisp and
+    avoids the speckled "blurred" look from averaging.
+    """
+    from collections import Counter
+
+    counts = Counter(p for p in img.convert("RGBA").getdata() if p[3] > 128)
+    colors = [c[:3] for c, _ in counts.most_common(max_colors)]
+    return sorted(set(colors), key=lambda c: c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1)
 
 
-def nearest(palette, rgb):
-    r, g, b = rgb
+def nearest_palette_index(palette, r, g, b):
     best, best_d = 0, 1 << 30
     for i, (pr, pg, pb) in enumerate(palette):
         d = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2
         if d < best_d:
             best, best_d = i, d
     return best
+
+
+def majority_resize(img, palette, w, h, alpha_threshold=96):
+    """Crisp pixel-art downscale: nearest palette colour + majority vote.
+
+    Area averaging blurs the sprite; for pixel art we map every source pixel to
+    the limited palette first, then each target cell takes the most frequent
+    colour. Edges stay blocky and the outline survives.
+    """
+    src = img.convert("RGBA")
+    sw, sh = src.size
+    data = list(src.getdata())
+    classes = []
+    for r, g, b, a in data:
+        classes.append(-1 if a < alpha_threshold else nearest_palette_index(palette, r, g, b))
+    rows = []
+    for ty in range(h):
+        y0, y1 = ty * sh / h, (ty + 1) * sh / h
+        row = []
+        for tx in range(w):
+            x0, x1 = tx * sw / w, (tx + 1) * sw / w
+            counts = {}
+            total = 0
+            for sy in range(int(y0), min(sh, int(y1) + 1)):
+                for sx in range(int(x0), min(sw, int(x1) + 1)):
+                    idx = classes[sy * sw + sx]
+                    total += 1
+                    if idx >= 0:
+                        counts[idx] = counts.get(idx, 0) + 1
+            if total == 0 or not counts:
+                row.append(-1)
+                continue
+            covered = sum(counts.values()) / total
+            if covered < 0.3:
+                row.append(-1)
+            else:
+                row.append(max(counts.items(), key=lambda kv: kv[1])[0])
+        rows.append(row)
+    return rows
+
+
+def grid_from_classes(classes, palette):
+    rows = []
+    for row in classes:
+        rows.append("".join("." if idx < 0 else LETTERS[idx] for idx in row))
+    return tuple(rows)
 
 
 def grid_from_cells(cells, palette, threshold=0.34):
@@ -137,6 +157,24 @@ def rgba(cell):
     return (int(r), int(g), int(b), int(a * 255))
 
 
+def render_preview_classes(classes, palette, path, cell_w=8, cell_h=16):
+    h, w = len(classes), len(classes[0])
+    img = Image.new("RGBA", (w * cell_w, h * cell_h // 2), BG + (255,))
+    pix = img.load()
+    for cy in range(0, h, 2):
+        for cx in range(w):
+            top = classes[cy][cx]
+            bot = classes[cy + 1][cx] if cy + 1 < h else -1
+            for dx in range(cell_w):
+                for dy in range(cell_h // 2):
+                    x, y = cx * cell_w + dx, (cy // 2) * cell_h + dy
+                    if top >= 0:
+                        pix[x, y] = palette[top] + (255,)
+                    if bot >= 0:
+                        pix[x, y + cell_h // 2] = palette[bot] + (255,)
+    img.save(path)
+
+
 def render_preview(cells, palette, path, cell_w=8, cell_h=16):
     h, w = len(cells), len(cells[0])
     img = Image.new("RGBA", (w * cell_w, h * cell_h // 2), BG + (255,))
@@ -158,23 +196,25 @@ def render_preview(cells, palette, path, cell_w=8, cell_h=16):
 def main():
     src = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "kestrel-256.png"
     img = Image.open(src).convert("RGBA")
-    palette = extract_palette(img, 20)
+    palette = extract_palette(img)
     print("palette:", palette)
 
-    big = area_resize(img, 96, 96)
-    med = area_resize(img, 64, 64)
-    small = area_resize(img, 48, 48)
+    huge = majority_resize(img, palette, 128, 128)
+    big = majority_resize(img, palette, 96, 96)
+    med = majority_resize(img, palette, 64, 64)
+    small = majority_resize(img, palette, 48, 48)
     # header mark: the bird itself (no branch) so it stays readable when small
-    mark_src = img.crop((84, 6, 224, 170)).resize((96, 96), Image.BOX)
-    mark_cells = area_resize(mark_src, 24, 24)
-    mark32_cells = area_resize(mark_src, 32, 32)
+    mark_src = img.crop((84, 6, 224, 170))
+    mark24 = majority_resize(mark_src, palette, 24, 24)
+    mark32 = majority_resize(mark_src, palette, 32, 32)
 
     grids = {
-        "GRID_96": grid_from_cells(big, palette),
-        "GRID_64": grid_from_cells(med, palette),
-        "GRID_48": grid_from_cells(small, palette),
-        "MARK_24": grid_from_cells(mark_cells, palette),
-        "MARK_32": grid_from_cells(mark32_cells, palette),
+        "GRID_128": grid_from_classes(huge, palette),
+        "GRID_96": grid_from_classes(big, palette),
+        "GRID_64": grid_from_classes(med, palette),
+        "GRID_48": grid_from_classes(small, palette),
+        "MARK_24": grid_from_classes(mark24, palette),
+        "MARK_32": grid_from_classes(mark32, palette),
     }
     lines = [
         '"""Generated by tools/art/build_art.py from tools/art/kestrel-256.png.',
@@ -195,7 +235,7 @@ def main():
         lines.append(")")
         lines.append("")
     OUT_MODULE.write_text("\n".join(lines))
-    render_preview(med, palette, OUT_PREVIEW)
+    render_preview_classes(big, palette, OUT_PREVIEW)
     print("wrote", OUT_MODULE, "and", OUT_PREVIEW)
 
 

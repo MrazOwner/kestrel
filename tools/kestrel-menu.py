@@ -391,18 +391,37 @@ SPRITE_MARK = build_mark()
 
 if ART_MODULE is not None:
     PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
+    ART_GRID_128 = ART_MODULE.GRID_128
     ART_GRID_96 = ART_MODULE.GRID_96
     ART_GRID_64 = ART_MODULE.GRID_64
     ART_GRID_48 = ART_MODULE.GRID_48
     SPRITE = ART_GRID_64
     SPRITE_MARK = ART_MODULE.MARK_32
 else:
-    ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = None
+    ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = None
 
 
 def render_halfblock(grid, theme, mono=False):
     palette = PALETTE_LETTERS
     lines = []
+    if not mono and theme.depth in (0, 4):
+        # No truecolor/256 background support: emit one coloured pixel per cell
+        # (upper half block with a foreground colour); monochrome uses the ramp.
+        if theme.depth == 0:
+            mono = True
+        else:
+            for y in range(0, len(grid), 2):
+                top = grid[y]
+                bottom = grid[y + 1] if y + 1 < len(grid) else "." * len(grid[0])
+                out = []
+                for tch, bch in zip(top, bottom):
+                    ch = tch if tch != "." else bch
+                    if ch == ".":
+                        out.append(" ")
+                        continue
+                    out.append(theme.style("▀", fg=palette[ch], bold=True))
+                lines.append("".join(out))
+            return lines
     if mono:
         shades = theme.mono_shades
         letters = sorted((c for c in PALETTE_LETTERS), key=lambda c: sum(PALETTE_LETTERS[c]))
@@ -892,23 +911,27 @@ class App:
         th = self.theme
         bw = self.box_width(width)
         art = []
+        wm = []
         if ART_MODULE is not None:
-            if self.term.rows >= 62 and width >= 104:
-                art = render_halfblock(ART_GRID_96, th)
-            elif self.term.rows >= 46 and width >= 80:
-                art = render_halfblock(ART_GRID_64, th)
-            elif self.term.rows >= 38 and width >= 56:
-                art = render_halfblock(ART_GRID_48, th)
+            for grid, min_cols in ((ART_GRID_128, 136), (ART_GRID_96, 100),
+                                   (ART_GRID_64, 76), (ART_GRID_48, 56)):
+                cells = len(grid) // 2
+                if width >= min_cols and cells + 3 <= self.term.rows:
+                    art = render_halfblock(grid, th)
+                    break
+            if art and self.term.rows - len(art) >= 10:
+                big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+                wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
         else:
             if self.term.rows >= 46 and width >= 90:
                 art = render_halfblock(SPRITE, th)
             else:
                 art = render_halfblock(downsample(SPRITE, 48, 48), th)
-        big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-        wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
+            big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+            wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
         wm = [center(th.style(line, fg=th.c_accent_hi, bold=True), bw) for line in wm]
         art = [center(line, bw) for line in art]
-        lines = art + [""] + wm + [""]
+        lines = art + ([""] + wm if wm else []) + [""]
         lines += [center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), bw),
                   center(th.style("no logic · no network · no telemetry", fg=th.c_muted), bw),
                   "", center(th.style("↑↓ move · Enter open · Esc back · q quit", fg=th.c_muted), bw)]

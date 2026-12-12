@@ -36,8 +36,11 @@ blocks; the header uses a cropped 24x24 mark and a 7-row block wordmark that is
 picked by terminal width. `kestrel-menu-art.png` is the sprite preview.
 
 The art source is `tools/art/kestrel-256.png` (256x256 pixel-art kestrel on an
-oak branch). `tools/art/build_art.py` (Pillow, dev-time only) extracts a limited
-palette and generates `tools/kestrel_art.py` with 96x96 / 64x64 / 48x48 terminal
-grids plus a 32x32 header mark. `kestrel-menu-art.png` is rendered exactly like
-the terminal (half blocks), so it matches the interactive UI. The runtime needs
+oak branch). `tools/art/build_art.py` (Pillow, dev-time only) takes the **exact
+source palette** (no k-means blending) and produces `tools/kestrel_art.py` with
+128 / 96 / 64 / 48 pixel grids plus a 32x32 header mark. Grids are built with a
+majority vote (nearest palette colour per cell), so edges stay crisp instead of
+being averaged into a blur. The About screen picks the largest grid that fits
+the terminal. `kestrel-menu-art.png` is rendered from the 96 grid exactly like
+the terminal (half blocks), so it matches the interactive UI; the runtime needs
 no Pillow.
