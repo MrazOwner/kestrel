@@ -381,6 +381,56 @@ def downsample(grid, target_w, target_h, threshold=0.42):
     return out
 
 
+BRAILLE_BITS = {(0, 0): 0x01, (0, 1): 0x02, (0, 2): 0x04, (1, 0): 0x08,
+                (1, 1): 0x10, (1, 2): 0x20, (0, 3): 0x40, (1, 3): 0x80}
+
+
+def render_braille(grid, theme):
+    """Render a pixel grid as braille cells (2x4 pixels per terminal cell).
+
+    Braille dots give 4x the pixels of half blocks in the same cell box, which
+    is what keeps the beak/branch readable on 30-42 row terminals. The outline
+    colour is lifted so it stays visible on the dark background.
+    """
+    palette = PALETTE_LETTERS
+    h, w = len(grid), len(grid[0])
+    lines = []
+    for cy in range(0, h, 4):
+        out = []
+        last = None
+        for cx in range(0, w, 2):
+            counts = {}
+            bits = 0
+            for dy in range(4):
+                for dx in range(2):
+                    y, x = cy + dy, cx + dx
+                    if y >= h or x >= w:
+                        continue
+                    ch = grid[y][x]
+                    if ch == ".":
+                        continue
+                    bits |= BRAILLE_BITS[(dx, dy)]
+                    counts[ch] = counts.get(ch, 0) + 1
+            if not counts:
+                if last is not None:
+                    out.append(theme.RESET)
+                    last = None
+                out.append(" ")
+                continue
+            ch = max(counts.items(), key=lambda kv: kv[1])[0]
+            rgb = palette[ch]
+            if sum(rgb) < 180:
+                rgb = (86, 82, 78)
+            if rgb != last:
+                out.append(theme.RESET)
+                out.append(theme.fg(rgb))
+                last = rgb
+            out.append(chr(0x2800 + bits))
+        out.append(theme.RESET)
+        lines.append("".join(out))
+    return lines
+
+
 def build_mark():
     """Compact header mark: the bird cropped out of the scene, downsampled."""
     crop = [row[14:53] for row in SPRITE[2:47]]
@@ -391,6 +441,7 @@ SPRITE_MARK = build_mark()
 
 if ART_MODULE is not None:
     PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
+    ART_GRID_192 = ART_MODULE.GRID_192
     ART_GRID_128 = ART_MODULE.GRID_128
     ART_GRID_96 = ART_MODULE.GRID_96
     ART_GRID_64 = ART_MODULE.GRID_64
@@ -399,7 +450,7 @@ if ART_MODULE is not None:
     SPRITE = ART_GRID_64
     SPRITE_MARK = ART_MODULE.MARK_36
 else:
-    ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = ART_GRID_32 = None
+    ART_GRID_192 = ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = ART_GRID_32 = None
 
 
 def render_halfblock(grid, theme, mono=False):
@@ -921,33 +972,40 @@ class App:
                "", key_hints(th, [("Esc", "back")], bw)]
         return out
 
+    def _art(self, grid):
+        if os.environ.get("KESTREL_MENU_RENDER", "").lower() == "halfblock":
+            return render_halfblock(grid, self.theme)
+        return render_braille(grid, self.theme)
+
+    def _art_grids(self):
+        return (ART_GRID_192, ART_GRID_128, ART_GRID_96, ART_GRID_64,
+                ART_GRID_48, ART_GRID_32)
+
     def render_about(self, width):
         th = self.theme
         rows = self.term.rows
         if self.art_full and ART_MODULE is not None:
-            for grid in (ART_GRID_128, ART_GRID_96, ART_GRID_64, ART_GRID_48, ART_GRID_32):
-                if grid is None or len(grid[0]) + 2 > width:
+            for grid in self._art_grids():
+                if grid is None:
                     continue
-                rendered = render_halfblock(grid, th)
+                rendered = self._art(grid)
+                if max(dwidth(line) for line in rendered) > width - 2:
+                    continue
                 if len(rendered) + 2 > rows:
                     continue
                 lines = [center(line, width) for line in rendered]
                 lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
-                if len(lines) > rows:
-                    lines = [center(line, width) for line in rendered][: rows - 1] + [
-                        center(th.style("v back to info", fg=th.c_muted), width)]
-                return lines
+                return lines[:rows]
         art = []
         wm = []
         captions = True
         if ART_MODULE is not None:
-            for grid in (ART_GRID_128, ART_GRID_96, ART_GRID_64, ART_GRID_48, ART_GRID_32):
+            for grid in self._art_grids():
                 if grid is None:
                     continue
-                gw = len(grid[0])
-                if gw + 2 > width:
+                rendered = self._art(grid)
+                if max(dwidth(line) for line in rendered) > width - 2:
                     continue
-                rendered = render_halfblock(grid, th)
                 if len(rendered) + 5 > rows:
                     continue
                 art = rendered

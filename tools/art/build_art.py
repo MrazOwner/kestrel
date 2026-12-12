@@ -175,6 +175,44 @@ def render_preview_classes(classes, palette, path, cell_w=8, cell_h=16):
     img.save(path)
 
 
+DOT_BITS = {(0, 0): 0x01, (0, 1): 0x02, (0, 2): 0x04, (1, 0): 0x08,
+            (1, 1): 0x10, (1, 2): 0x20, (0, 3): 0x40, (1, 3): 0x80}
+
+
+def render_preview_braille(grid, palette, path, cell_w=8, cell_h=16):
+    h, w = len(grid), len(grid[0])
+    rows, cols = (h + 3) // 4, (w + 1) // 2
+    img = Image.new("RGBA", (cols * cell_w, rows * cell_h), BG + (255,))
+    pix = img.load()
+    for ry in range(rows):
+        for rx in range(cols):
+            counts = {}
+            bits = 0
+            for dy in range(4):
+                for dx in range(2):
+                    y, x = ry * 4 + dy, rx * 2 + dx
+                    if y >= h or x >= w:
+                        continue
+                    ch = grid[y][x]
+                    if ch == ".":
+                        continue
+                    bits |= DOT_BITS[(dx, dy)]
+                    counts[ch] = counts.get(ch, 0) + 1
+            if not counts:
+                continue
+            ch = max(counts.items(), key=lambda kv: kv[1])[0]
+            color = palette[LETTERS.index(ch)]
+            if sum(color) < 180:                 # keep the outline visible
+                color = (86, 82, 78)
+            for (dx, dy), bit in DOT_BITS.items():
+                if bits & bit:
+                    x, y = rx * cell_w + dx * 4, ry * cell_h + dy * 4
+                    for px in range(4):
+                        for py in range(4):
+                            pix[x + px, y + py] = color + (255,)
+    img.save(path)
+
+
 def render_preview(cells, palette, path, cell_w=8, cell_h=16):
     h, w = len(cells), len(cells[0])
     img = Image.new("RGBA", (w * cell_w, h * cell_h // 2), BG + (255,))
@@ -199,6 +237,7 @@ def main():
     palette = extract_palette(img)
     print("palette:", palette)
 
+    giant = majority_resize(img, palette, 192, 192)
     huge = majority_resize(img, palette, 128, 128)
     big = majority_resize(img, palette, 96, 96)
     med = majority_resize(img, palette, 64, 64)
@@ -221,6 +260,7 @@ def main():
     mark36 = pad(mark32, 2)
 
     grids = {
+        "GRID_192": grid_from_classes(giant, palette),
         "GRID_128": grid_from_classes(huge, palette),
         "GRID_96": grid_from_classes(big, palette),
         "GRID_64": grid_from_classes(med, palette),
@@ -249,7 +289,9 @@ def main():
         lines.append(")")
         lines.append("")
     OUT_MODULE.write_text("\n".join(lines))
-    render_preview_classes(big, palette, OUT_PREVIEW)
+    # The TUI renders art with braille dots (2x4 pixels per terminal cell), so
+    # the preview must use the same dots or it does not match the interactive UI.
+    render_preview_braille(grid_from_classes(huge, palette), palette, OUT_PREVIEW)
     print("wrote", OUT_MODULE, "and", OUT_PREVIEW)
 
 

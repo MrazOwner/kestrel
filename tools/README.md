@@ -24,7 +24,11 @@ Screens:
 - **Update** — mocked version check + changelog card;
 - **Service / Privacy / Diagnostics / About** — static cards;
 - **About** — pixel-art scene + wordmark; `v` toggles a full-wallpaper art mode
-  (largest grid that fits the terminal, no clipping).
+  (largest grid that fits the terminal, no clipping). Art is drawn with
+  **braille cells (2x4 dots per terminal cell)** so a 30-42 row terminal still
+  shows the beak, talons and oak branch; on huge terminals it uses up to the
+  192 grid. `KESTREL_MENU_RENDER=halfblock` forces the old half-block renderer
+  if the terminal font has no braille glyphs.
 
 `kestrel-menu-art.png` is a rendered preview of the pixel-art sprite.
 
