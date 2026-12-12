@@ -215,7 +215,19 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
     if (flow.stream.empty()) {
       flow.base_seq = seq;
     }
-    const auto relative = static_cast<std::int32_t>(seq - flow.base_seq);
+    auto relative = static_cast<std::int32_t>(seq - flow.base_seq);
+    if (relative < 0) {
+      // A segment that starts before the current base: shift the buffer right so
+      // the earlier bytes become the front (the lab client may release held
+      // packets out of order).
+      const auto shift = static_cast<std::size_t>(-relative);
+      if (flow.stream.size() + shift > 65536) {
+        return false;
+      }
+      flow.stream.insert(flow.stream.begin(), shift, 0);
+      flow.base_seq = seq;
+      relative = 0;
+    }
     if (relative >= 0 && static_cast<std::size_t>(relative) + payload.size() <= 65536) {
       if (flow.stream.size() < static_cast<std::size_t>(relative) + payload.size()) {
         flow.stream.resize(static_cast<std::size_t>(relative) + payload.size());

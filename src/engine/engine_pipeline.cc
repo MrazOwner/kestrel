@@ -472,8 +472,52 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         record(Reason::plan_not_built, &flow.key, &flow, stream_plan.reason);
       }
     }
-    if (strategy != nullptr && first_view.has_value() &&
-        build_plan(steps, *first_view, flow.sni_offset, config_->fake_ttl, plan)) {
+    const bool legacy_plan =
+        strategy != nullptr && first_view.has_value() &&
+        build_plan(steps, *first_view, flow.sni_offset, config_->fake_ttl, plan);
+    std::size_t fallback_splits = 0;
+    bool fallback_compatible = true;
+    for (const cfg::Step& fallback_step : steps) {
+      if (fallback_step.kind == cfg::StepKind::split) {
+        ++fallback_splits;
+      } else if (fallback_step.kind != cfg::StepKind::fake) {
+        fallback_compatible = false;
+      }
+    }
+    if (!legacy_plan && strategy != nullptr && first_view.has_value() && fallback_splits >= 1 &&
+        fallback_compatible) {
+      PendingPlan stream_fallback;
+      if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,
+                            flow.host.size(), config_->fake_ttl, stream_fallback)) {
+        const auto first_tcp =
+            pkt::tcp_parse(first_view->l4_bytes(), first_view->l3_len - first_view->l4_offset);
+        stream_fallback.drop_ids = flow.held_ids;
+        if (std::find(stream_fallback.drop_ids.begin(), stream_fallback.drop_ids.end(), id) ==
+            stream_fallback.drop_ids.end()) {
+          stream_fallback.drop_ids.push_back(id);
+        }
+        stream_fallback.reason += " (stream fallback)";
+        flow.held_ids.clear();
+        flow.stage = FlowStage::done;
+        flow.has_hold_deadline = false;
+        flow.desync_active = true;
+        flow.desync_seq = first_tcp.has_value() ? first_tcp->seq : tcp->seq;
+        flow.desync_base_seq = flow.desync_seq;
+        flow.desync_len = flow.reasm.size();
+        flow.desync_emissions.clear();
+        for (const Emission& emission : stream_fallback.emissions) {
+          flow.desync_emissions.push_back(emission.bytes);
+        }
+        ++stats_.split_plans;
+        log_debug(log::Sub::eng, log::Event::packet_trace, "stream fallback plan ready",
+                  {{"reason", stream_fallback.reason}});
+        record(Reason::strategy_applied, &flow.key, &flow, stream_fallback.reason,
+               stream_fallback.emissions.size());
+        plans_.push_back(std::move(stream_fallback));
+        return Verdict::hold;
+      }
+    }
+    if (legacy_plan) {
       const cfg::Step* fake_step = nullptr;
       for (const cfg::Step& step : steps) {
         if (step.kind == cfg::StepKind::fake) {
