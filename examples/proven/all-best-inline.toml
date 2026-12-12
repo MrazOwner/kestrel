@@ -28,7 +28,7 @@ do = "split(at=midsld) -> disorder(at=midsld)"
 lists = ["soundcloud"]
 l7 = "tls"
 dports = [443]
-do = "ipfrag(abs:64)"
+do = "fake(ttl=8, fool=badsum+badseq+badack+ts+ipid, repeats=8) -> multisplit(at=sld, repeats=3) -> disorder(at=sld)"
 
 # Discord TLS: 3 segments, reversed
 [strategy.discord_tls]
