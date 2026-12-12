@@ -34,6 +34,11 @@ sudo ./tests/lab/lab.sh clean-results  # delete tests/lab/results
 Results: `tests/lab/results/<timestamp>/summary.txt` + `summary.json`.
 Logs and pcaps: `tests/lab/tmp/` while running (wiped on exit unless `--keep`).
 
+VPN note: the lab is fully netns-isolated, so a host VPN (WireGuard/OpenVPN/
+tailscale interfaces) does not affect lab results. For real-provider checks with
+`examples/` the VPN must be disabled: otherwise the VPN itself bypasses the DPI
+and the measurements no longer describe the provider.
+
 Safety properties:
 
 - only netns-local interfaces/addrs/nft/tc are modified; host nft/iptables/routes

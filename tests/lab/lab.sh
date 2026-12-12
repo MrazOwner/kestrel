@@ -65,6 +65,12 @@ preflight() {
       exit 1
     fi
   done
+  local vpn_ifaces
+  vpn_ifaces=$(ip -o link show 2>/dev/null | grep -oE '(tun[0-9]+|wg[0-9]+|tailscale[0-9]*|vpn[0-9]+|ppp[0-9]+)' | sort -u | tr '\n' ' ')
+  if [ -n "$vpn_ifaces" ]; then
+    say "lab: note: VPN-like interfaces detected (${vpn_ifaces% }); the lab runs in its own netns"
+    say "lab: and is NOT affected. Disable the VPN for real-provider tests (examples/)."
+  fi
   if pgrep -x kestrel >/dev/null 2>&1; then
     say "lab: a kestrel daemon is running on the host; stop it first" >&2
     exit 1
