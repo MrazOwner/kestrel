@@ -38,6 +38,7 @@ struct Config {
   std::vector<std::string> block;
   bool drop_badsum = false;
   bool require_ts = false;
+  int drop_low_ttl = -1;  // drop packets whose TTL is <= this (path emulation)
   std::string log;
 };
 
@@ -225,8 +226,9 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
     if (flow.decided) {
       return flow.blocked;
     }
-    // Hold (drop) until the first TLS record is complete: a reassembling DPI
-    // buffers the handshake instead of forwarding it.
+    // Passive reassembly: packets flow through while the stream is buffered;
+    // the packet that completes a blocked ClientHello is dropped and the flow
+    // is pinned blocked (retransmissions keep getting dropped).
     const auto& stream = flow.stream;
     if (stream.size() < 5 || stream[0] != 0x16) {
       return true;
@@ -316,6 +318,12 @@ int callback(struct nfq_q_handle* qh, struct nfgenmsg* /*nfmsg*/, struct nfq_dat
   }
   const std::uint8_t proto = ip[9];
   const std::size_t l4_len = total - ihl;
+  const std::uint8_t ttl = ip[8];
+  if (state->cfg.drop_low_ttl >= 0 && ttl <= state->cfg.drop_low_ttl) {
+    ++g_dropped;
+    log_event("drop low-ttl ttl=" + std::to_string(ttl) + " proto=" + std::to_string(proto));
+    return nfq_set_verdict(qh, id, NF_DROP, 0, nullptr);
+  }
 
   if (state->cfg.mode == "quic_block") {
     if (proto == 17 && l4_len >= 8) {
@@ -397,6 +405,8 @@ int main(int argc, char** argv) {
       cfg.drop_badsum = true;
     } else if (arg == "--require-ts") {
       cfg.require_ts = true;
+    } else if (arg == "--drop-low-ttl") {
+      cfg.drop_low_ttl = std::stoi(next());
     } else if (arg == "--log") {
       cfg.log = next();
     }

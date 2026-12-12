@@ -47,9 +47,12 @@ DPI simulator modes (`tests/lab/dpi_sim.cc`):
 - `none` - pass-through baseline;
 - `stateless` - per-packet TLS ClientHello parse (no buffering, no raw match);
 - `string` - cheap string-matching DPI: blocked host found anywhere in a packet;
-- `reassembling` - buffers the TCP stream (holds packets until the first record
-  is complete), parses the first TLS record only, so `tlsrec` record splits are
-  not followed;
+- `reassembling` - passively buffers the TCP stream and drops the packet that
+  completes a blocked ClientHello (retransmissions stay blocked); parses the first
+  TLS record only, so `tlsrec` record splits are not followed;
+- the lab also emulates the network path: packets with TTL <= 16 never reach the
+  server (`--drop-low-ttl`), so fake packets with low TTL die on the way exactly
+  like on a real provider path (in a local veth there are no hops otherwise);
 - `checksum` - `--drop-badsum` drops packets with invalid TCP checksum,
   `--require-ts` drops data segments without TCP timestamps;
 - `quic_sni` - decrypts QUIC Initial (RFC 9001 keys are public) and blocks

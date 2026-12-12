@@ -100,6 +100,12 @@ cleanup() {
   ip netns del "$CLIENT_NS" 2>/dev/null || true
   ip netns del "$SERVER_NS" 2>/dev/null || true
   rm -f /tmp/kestrel-0.sock
+  if [ -n "$RUN_DIR" ]; then
+    mkdir -p "$RUN_DIR/logs" 2>/dev/null
+    for f in kestrel.log sim.log sink.log server.log; do
+      [ -f "$TMP_ROOT/$f" ] && cp "$TMP_ROOT/$f" "$RUN_DIR/logs/$f" 2>/dev/null
+    done
+  fi
   if [ "$KEEP" -eq 1 ] && [ -n "$RUN_DIR" ]; then
     say "lab: kept logs in $RUN_DIR (namespaces removed; use --keep with a single scenario for a live netns)"
   elif [ -n "$RUN_DIR" ]; then
@@ -174,7 +180,8 @@ start_sim() {  # $1=mode, extra flags from env DROP_BADSUM/REQUIRE_TS
   [ "${DROP_BADSUM:-0}" -eq 1 ] && extra+=(--drop-badsum)
   [ "${REQUIRE_TS:-0}" -eq 1 ] && extra+=(--require-ts)
   ip netns exec "$SERVER_NS" "$DPI_SIM" --mode "$mode" --queue "$QUEUE" \
-    --block "$BLOCK" --log "$TMP_ROOT/sim.log" "${extra[@]}" >"$TMP_ROOT/sim.stderr" 2>&1 &
+    --block "$BLOCK" --drop-low-ttl 16 --log "$TMP_ROOT/sim.log" "${extra[@]}" \
+    >"$TMP_ROOT/sim.stderr" 2>&1 &
   SIM_PID=$!
   sleep 0.2
   if ! kill -0 "$SIM_PID" 2>/dev/null; then
@@ -275,11 +282,12 @@ record() {  # name domain expect got seconds
   else
     FAIL=$((FAIL + 1))
   fi
-  local drops fakes
+  local drops fakes detail
   drops=$(grep -c '^drop ' "$TMP_ROOT/sim.log" 2>/dev/null || true)
   fakes=$(grep -c '^fake ' "$TMP_ROOT/sim.log" 2>/dev/null || true)
-  printf '%-28s %-32s expect=%-6s got=%-6s %s %ss drops=%s fakes=%s\n' \
-    "$name" "$domain" "$expect" "$got" "$result" "$seconds" "$drops" "$fakes" | tee -a "$SUMMARY"
+  detail=$(grep -m1 -E '^(drop|pass|fake) ' "$TMP_ROOT/sim.log" 2>/dev/null | cut -c1-72 || true)
+  printf '%-28s %-32s expect=%-6s got=%-6s %s %ss drops=%s fakes=%s %s\n' \
+    "$name" "$domain" "$expect" "$got" "$result" "$seconds" "$drops" "$fakes" "$detail" | tee -a "$SUMMARY"
   local json="{\"scenario\":\"$name\",\"domain\":\"$domain\",\"expect\":\"$expect\",\"got\":\"$got\",\"result\":\"$result\",\"seconds\":\"$seconds\"}"
   JSON_ROWS="$JSON_ROWS${JSON_ROWS:+,}$json"
 }
