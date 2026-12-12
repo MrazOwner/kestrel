@@ -27,6 +27,13 @@ import termios
 import time
 import unicodedata
 
+# Optional generated art from tools/art/build_art.py (PIL only at build time).
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+try:
+    import kestrel_art as ART_MODULE
+except Exception:  # keep the procedural fallback when the generator was not run
+    ART_MODULE = None
+
 # ---------------------------------------------------------------------------
 # Theme (adapted from the Serpantinum idea: RGB palette + depth detection)
 # ---------------------------------------------------------------------------
@@ -336,8 +343,13 @@ def downsample(grid, target_w, target_h, threshold=0.42):
     src_h, src_w = len(grid), len(grid[0])
     if target_w == src_w and target_h == src_h:
         return grid
-    rank = {TRANSPARENT: 0, "O": 6, "s": 1, "g": 2, "G": 3, "d": 4, "b": 5, "l": 7, "w": 8}
-    inv = {0: ".", 1: "s", 2: "g", 3: "G", 4: "d", 5: "b", 6: "O", 7: "l", 8: "w"}
+    letters = sorted((c for c in PALETTE_LETTERS), key=lambda c: sum(PALETTE_LETTERS[c]))
+    rank = {TRANSPARENT: 0}
+    inv = {0: "."}
+    for i, letter in enumerate(letters, 1):
+        rank[letter] = i
+        inv[i] = letter
+    max_rank = len(letters)
     out = []
     for ty in range(target_h):
         y0, y1 = ty * src_h / target_h, (ty + 1) * src_h / target_h
@@ -362,7 +374,7 @@ def downsample(grid, target_w, target_h, threshold=0.42):
                         vals.append((wt, r))
             if area and covered / area >= threshold and vals:
                 avg = sum(w * r for w, r in vals) / covered
-                row.append(inv[max(1, min(8, round(avg)))])
+                row.append(inv[max(1, min(max_rank, round(avg)))])
             else:
                 row.append(".")
         out.append("".join(row))
@@ -377,22 +389,33 @@ def build_mark():
 
 SPRITE_MARK = build_mark()
 
+if ART_MODULE is not None:
+    PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
+    ART_GRID_96 = ART_MODULE.GRID_96
+    ART_GRID_64 = ART_MODULE.GRID_64
+    ART_GRID_48 = ART_MODULE.GRID_48
+    SPRITE = ART_GRID_64
+    SPRITE_MARK = ART_MODULE.MARK_32
+else:
+    ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = None
+
 
 def render_halfblock(grid, theme, mono=False):
     palette = PALETTE_LETTERS
     lines = []
     if mono:
         shades = theme.mono_shades
-        ranks = {".": 0.0, "s": 0.12, "O": 0.18, "g": 0.34, "G": 0.48, "d": 0.56,
-                 "b": 0.66, "l": 0.82, "w": 0.96}
+        letters = sorted((c for c in PALETTE_LETTERS), key=lambda c: sum(PALETTE_LETTERS[c]))
+        rank = {c: i for i, c in enumerate(letters)}
+        total = max(1, len(letters) - 1)
         for row in grid:
             chars = []
             for ch in row:
                 if ch == ".":
                     chars.append(" ")
                 else:
-                    level = ranks.get(ch, 0.5)
-                    idx = max(1, min(len(shades) - 1, int(level * (len(shades) - 1))))
+                    level = rank.get(ch, total // 2) / total
+                    idx = max(1, min(len(shades) - 1, 1 + int(level * (len(shades) - 2))))
                     chars.append(shades[idx])
             lines.append("".join(chars))
         return lines
@@ -678,8 +701,9 @@ class App:
         mid_w = dwidth(wordmark(th, "KESTREL", "mid")[0])
         sm_w = dwidth(wordmark(th, "KESTREL", "sm")[0])
         art_w = 0
-        for candidate in (24, 20, 16):
-            if width >= candidate + 3 + big_w + 2:
+        mark_w = len(SPRITE_MARK[0]) if SPRITE_MARK else 0
+        for candidate in (32, 24, 20, 16):
+            if candidate <= mark_w and width >= candidate + 3 + big_w + 2:
                 art_w = candidate
                 break
         art = render_halfblock(downsample(SPRITE_MARK, art_w, art_w), th) if art_w else []
@@ -867,10 +891,19 @@ class App:
     def render_about(self, width):
         th = self.theme
         bw = self.box_width(width)
-        if self.term.rows >= 46 and width >= 90:
-            art = render_halfblock(SPRITE, th)
+        art = []
+        if ART_MODULE is not None:
+            if self.term.rows >= 62 and width >= 104:
+                art = render_halfblock(ART_GRID_96, th)
+            elif self.term.rows >= 46 and width >= 80:
+                art = render_halfblock(ART_GRID_64, th)
+            elif self.term.rows >= 38 and width >= 56:
+                art = render_halfblock(ART_GRID_48, th)
         else:
-            art = render_halfblock(downsample(SPRITE, 48, 48), th)
+            if self.term.rows >= 46 and width >= 90:
+                art = render_halfblock(SPRITE, th)
+            else:
+                art = render_halfblock(downsample(SPRITE, 48, 48), th)
         big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
         wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
         wm = [center(th.style(line, fg=th.c_accent_hi, bold=True), bw) for line in wm]
