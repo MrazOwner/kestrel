@@ -44,94 +44,88 @@ fake-пакеты с защитой и UDP-fake для голоса. Никак�
 - `python3` для меню и служебных скриптов, `clang-format` для проверок.
 - root для запуска демона (нужны CAP_NET_ADMIN и CAP_NET_RAW).
 
-## Установка и запуск
+## Установка
 
-Есть два равнозначных способа. Первый — терминал, он самый стабильный и
-подходит для скриптов. Второй — kestrel-menu, он понятнее для обычного
-использования и делает те же действия.
-
-### Способ 1: терминал
+Одна команда из GitHub: скачивает репозиторий, ставит зависимости, собирает
+release, устанавливает бинарник, systemd-юнит и пользователя, кладёт конфиг
+со списками и блобами в /etc/kestrel/files, ставит kestrel-menu, включает
+демон и ждёт, пока он ответит.
 
 ```bash
-git clone <repo> kestrel
-cd kestrel
-
-cmake --preset release
-cmake --build --preset release
-
-# проверить выбранный профиль до запуска
-./build/release/kestrel config check --config examples/proven/all-best.toml
-./build/release/kestrel probe --config examples/proven/all-best.toml --host www.youtube.com
-
-# установить бинарник, systemd-юнит и пользователя kestrel
-sudo ./packaging/install.sh
-
-# поставить профиль и включить автозапуск
-# профиль all-best ссылается на ../lists и ../blobs, поэтому копируем их рядом
-sudo install -Dm644 examples/proven/all-best.toml /etc/kestrel/kestrel.toml
-sudo cp -r examples/lists /etc/lists
-sudo cp -r examples/blobs /etc/blobs
-sudo mkdir -p /etc/systemd/system/kestrel.service.d
-sudo tee /etc/systemd/system/kestrel.service.d/config.conf >/dev/null <<'EOF'
-[Service]
-Environment=KESTREL_CONFIG=/etc/kestrel/kestrel.toml
-EOF
-sudo systemctl daemon-reload
-sudo systemctl enable --now kestrel
-
-# проверить, что демон отвечает
-kestrel status
-journalctl -u kestrel -n 20 --no-pager
+curl -fsSL https://raw.githubusercontent.com/MrazOwner/kestrel/main/install.sh | sudo bash
 ```
 
-Если профиль ссылается на списки и блобы, их надо положить в доступное
-демону место: systemd-юнит работает с `ProtectHome=yes`, поэтому пути в
-`/home` недоступны. kestrel-menu делает это автоматически: копирует
-списки и блобы в `/etc/kestrel/files` и переписывает конфиг.
-
-Запуск без установки, в терминале:
+Из клонированного репозитория то же самое:
 
 ```bash
+git clone https://github.com/MrazOwner/kestrel
+cd kestrel
+sudo ./install.sh
+```
+
+Полезные варианты:
+
+```bash
+# другой профиль
+sudo ./install.sh --config examples/proven/youtube-best.toml
+
+# установка в /usr/local
+sudo ./install.sh --prefix /usr/local
+
+# без установки зависимостей через pacman
+sudo ./install.sh --skip-deps
+
+# посмотреть, что будет сделано, ничего не меняя
+./install.sh --dry-run
+
+# то же одной командой с параметрами
+curl -fsSL https://raw.githubusercontent.com/MrazOwner/kestrel/main/install.sh \
+  | sudo bash -s -- --config examples/proven/youtube-best.toml
+```
+
+После установки:
+
+```bash
+kestrel status
+journalctl -u kestrel -f
+kestrel-menu
+```
+
+Удаление:
+
+```bash
+sudo /usr/lib/kestrel/uninstall.sh
+sudo rm -rf /etc/kestrel
+```
+
+### Запуск без установки
+
+Для разработки или проверки профиля можно собрать release и запустить
+демон прямо из репозитория:
+
+```bash
+cmake --preset release
+cmake --build --preset release
+./build/release/kestrel config check --config examples/proven/all-best.toml
 sudo ./build/release/kestrel run --config examples/proven/all-best.toml --log-level=info
 ```
 
-Остановка и удаление:
+### kestrel-menu
+
+Ставится вместе с проектом, запускается командой:
 
 ```bash
-sudo systemctl disable --now kestrel
-sudo ./packaging/uninstall.sh
+kestrel-menu
 ```
 
-### Способ 2: kestrel-menu
-
-```bash
-python3 tools/kestrel-menu.py
-```
-
-Меню само находит бинарник kestrel в PATH или в `build/release` и работает
-как обычный пользователь: для действий нужен root, пароль вводится в
-собственном окне меню, а не в системном sudo.
-
-Что нажимать:
-
-1. Статус: пункт Status. Если юнита нет, нажми `i` — меню установит
-   пакет, поставит профиль по умолчанию и запустит демон.
-2. Профиль: пункт Configs, выбери `all-best.toml` или другой, нажми
-   Enter. Меню проверит конфиг, скопирует его со списками и блобами и
-   перезапустит демон.
-3. Проверка: пункт Diagnostics — журнал systemd с прокруткой (`j`/`k`,
-   PgUp/PgDn, `g`/`G`, `R` для обновления).
-4. Настройка вида: пункт Settings — цветовая схема (`←`/`→`) и режим
-   графики. Настройки сохраняются между запусками.
-5. About: случайный спрайт kestrel, `r` — другой, `v` — арт на весь экран.
+Он делает те же действия, что и терминал, но по пунктам меню: Status
+(установка, запуск, рестарт), Configs (выбор и применение профиля),
+Diagnostics (журнал с прокруткой), Settings (цветовая схема, графика).
+Пароль sudo спрашивается в собственном окне меню.
 
 Основные клавиши: `↑↓`/`j k` — движение, Enter — открыть или выполнить,
-Esc — назад, `q` — выход. В Status действия: `s` start, `x` stop,
-`r` restart, `e` enable, `d` disable, `i` install, `f` запуск в
-foreground с выводом лога.
-
-Меню не заменяет установку: оно делает те же шаги, что и команды из
-первого способа, и полезно тем, что не надо помнить флаги.
+Esc — назад, `q` — выход. В Status: `s` start, `x` stop, `r` restart,
+`e` enable, `d` disable, `i` install, `f` запуск в foreground.
 
 ## Стратегии: что и для чего работает
 
