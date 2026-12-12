@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Gate: CHANGELOG.md stays well-formed and in sync with the project version.
 
-Checks:
-  * the file starts with "# Changelog";
-  * there is a "## [Unreleased]" section;
-  * released headings are "## [X.Y.Z] - YYYY-MM-DD", strictly descending;
-  * every released section has at least one "### " subsection and one bullet;
-  * the newest released version equals project(kestrel VERSION ...) in CMakeLists.
+Format (Serpantinum style):
+  * "# Changelog" first line;
+  * "### Unreleased" section for accumulated small fixes;
+  * released headings "### X.Y.Z", strictly descending;
+  * each release has at least one "- type(scope): text" bullet with an allowed
+    type prefix (feat, fix, perf, docs, chore, refactor, style, test, ci, build,
+    revert);
+  * plain readable text: no bold markers and no inline-code backticks;
+  * newest released version equals project(kestrel VERSION ...) in CMakeLists.
 """
 
 from __future__ import annotations
@@ -19,8 +22,13 @@ ROOT = Path(__file__).resolve().parent.parent
 CHANGELOG = ROOT / "CHANGELOG.md"
 CMAKE = ROOT / "CMakeLists.txt"
 
-HEADING = re.compile(r"^## \[(?P<ver>\d+\.\d+\.\d+)\] - (?P<date>\d{4}-\d{2}-\d{2})$")
+HEADING = re.compile(r"^### (?P<ver>\d+\.\d+\.\d+)$")
 VERSION = re.compile(r"project\(\s*kestrel\s+VERSION\s+(\d+\.\d+\.\d+)", re.S)
+BULLET = re.compile(
+    r"^- (feat|fix|perf|docs|chore|refactor|style|test|ci|build|revert)"
+    r"(\([a-z0-9_/-]+\))?: \S"
+)
+TYPES = "feat, fix, perf, docs, chore, refactor, style, test, ci, build, revert"
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -34,21 +42,16 @@ def main() -> int:
 
     if not lines or lines[0].strip() != "# Changelog":
         errors.append("CHANGELOG.md must start with '# Changelog'")
-    if "## [Unreleased]" not in text:
-        errors.append("missing '## [Unreleased]' section (small fixes accumulate there)")
-    # Plain readable text: no markdown decoration around words.
-    if "**" in text:
-        errors.append("CHANGELOG.md must not contain bold markers (**)")
-    if "`" in text:
-        errors.append("CHANGELOG.md must not contain inline-code backticks")
+    if "### Unreleased" not in text:
+        errors.append("missing '### Unreleased' section (small fixes accumulate there)")
 
     released: list[tuple[tuple[int, ...], str, int]] = []
     for idx, line in enumerate(lines):
         m = HEADING.match(line)
         if m:
             released.append((version_key(m.group("ver")), m.group("ver"), idx))
-        elif line.startswith("## [") and line.strip() != "## [Unreleased]":
-            errors.append(f"line {idx + 1}: malformed version heading {line!r}")
+        elif line.startswith("## [") or line.startswith("### ["):
+            errors.append(f"line {idx + 1}: old heading style {line!r} (use '### X.Y.Z')")
 
     if not released:
         errors.append("no released version headings found")
@@ -58,11 +61,21 @@ def main() -> int:
 
     for pos, (_, ver, start) in enumerate(released):
         end = released[pos + 1][2] if pos + 1 < len(released) else len(lines)
-        body = lines[start + 1 : end]
-        if not any(line.startswith("### ") for line in body):
-            errors.append(f"{ver}: no '### ' subsection")
-        if not any(line.startswith("- ") for line in body):
-            errors.append(f"{ver}: no bullet entries")
+        body = [ln for ln in lines[start + 1 : end] if ln.strip()]
+        if not body:
+            errors.append(f"{ver}: no entries")
+            continue
+        for ln in body:
+            if not ln.startswith("- "):
+                errors.append(f"{ver}: entry is not a bullet: {ln!r}")
+            elif not BULLET.match(ln):
+                errors.append(f"{ver}: entry needs a type prefix ({TYPES}): {ln!r}")
+
+    # Plain readable text: no markdown decoration around words.
+    if "**" in text:
+        errors.append("CHANGELOG.md must not contain bold markers (**)")
+    if "`" in text:
+        errors.append("CHANGELOG.md must not contain inline-code backticks")
 
     cmake_text = CMAKE.read_text(encoding="utf-8")
     m = VERSION.search(cmake_text)
