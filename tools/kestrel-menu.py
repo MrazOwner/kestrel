@@ -396,7 +396,7 @@ if ART_MODULE is not None:
     ART_GRID_64 = ART_MODULE.GRID_64
     ART_GRID_48 = ART_MODULE.GRID_48
     SPRITE = ART_GRID_64
-    SPRITE_MARK = ART_MODULE.MARK_32
+    SPRITE_MARK = ART_MODULE.MARK_36
 else:
     ART_GRID_128 = ART_GRID_96 = ART_GRID_64 = ART_GRID_48 = None
 
@@ -446,8 +446,13 @@ def render_halfblock(grid, theme, mono=False):
         for tch, bch in zip(top, bottom):
             trgb, brgb = palette.get(tch), palette.get(bch)
             if trgb is None and brgb is None:
+                # A transparent cell must not inherit the previous cell's
+                # background, otherwise the colour streaks across gaps and
+                # into the wordmark on the same line.
+                if last is not None:
+                    out.append(theme.RESET)
+                    last = None
                 out.append(" ")
-                last = None
                 continue
             if trgb is not None and brgb is None:
                 ch, style = "▀", ("fg", trgb)
@@ -465,8 +470,7 @@ def render_halfblock(grid, theme, mono=False):
                     out.append(theme.fg(style[1]) + theme.bg(style[2]))
                 last = style
             out.append(ch)
-        if last is not None:
-            out.append(theme.RESET)
+        out.append(theme.RESET)
         lines.append("".join(out))
     return lines
 
@@ -721,7 +725,7 @@ class App:
         sm_w = dwidth(wordmark(th, "KESTREL", "sm")[0])
         art_w = 0
         mark_w = len(SPRITE_MARK[0]) if SPRITE_MARK else 0
-        for candidate in (32, 24, 20, 16):
+        for candidate in (36, 32, 24, 20, 16):
             if candidate <= mark_w and width >= candidate + 3 + big_w + 2:
                 art_w = candidate
                 break
@@ -913,15 +917,20 @@ class App:
         art = []
         wm = []
         if ART_MODULE is not None:
+            # captions: 1 blank + 2 descriptive lines; wordmark: 1 blank + 7 rows
             for grid, min_cols in ((ART_GRID_128, 136), (ART_GRID_96, 100),
                                    (ART_GRID_64, 76), (ART_GRID_48, 56)):
                 cells = len(grid) // 2
-                if width >= min_cols and cells + 3 <= self.term.rows:
+                if width < min_cols:
+                    continue
+                if cells + 12 <= self.term.rows:
+                    art = render_halfblock(grid, th)
+                    big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
+                    wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
+                    break
+                if cells + 3 <= self.term.rows:
                     art = render_halfblock(grid, th)
                     break
-            if art and self.term.rows - len(art) >= 10:
-                big_w = dwidth(wordmark(th, "KESTREL", "big")[0])
-                wm = wordmark(th, "KESTREL", "big" if big_w <= bw else "mid")
         else:
             if self.term.rows >= 46 and width >= 90:
                 art = render_halfblock(SPRITE, th)
