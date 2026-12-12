@@ -84,6 +84,8 @@ SOCKS-style proxy that rewrites the whole stream). Use split/seqovl instead.
 | string_sld | string | markers_sld.toml | fail (hostname starts at sld) |
 | string_endhost | string | markers_endhost.toml | TLS ok (last hostname byte split off) |
 | reassembling_midsld | reassembling | markers_midsld.toml | fail |
+| string_seqovl | string | seqovl_midsld.toml | TLS ok |
+| reassembling_seqovl | reassembling | seqovl_midsld.toml | TLS ok (decoy overlaps the CH start; DPI keeps conflicting bytes) |
 | checksum_drops_badsum_fake | checksum | split_fake_badsum.toml | TLS ok, sim logs `fake badsum` |
 | checksum_md5sig | checksum | md5sig.toml | TLS ok |
 | quic_baseline_blocked | quic_sni | - | UDP sink receives nothing |

@@ -235,12 +235,13 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
         flow.stream.resize(static_cast<std::size_t>(relative) + payload.size());
         flow.present.resize(flow.stream.size(), false);
       }
-      std::copy(payload.begin(), payload.end(),
-                flow.stream.begin() + static_cast<std::ptrdiff_t>(relative));
-      std::fill(flow.present.begin() + static_cast<std::ptrdiff_t>(relative),
-                flow.present.begin() + static_cast<std::ptrdiff_t>(relative) +
-                    static_cast<std::ptrdiff_t>(payload.size()),
-                true);
+      for (std::size_t i = 0; i < payload.size(); ++i) {
+        const auto index = static_cast<std::size_t>(relative) + i;
+        if (!flow.present[index]) {
+          flow.stream[index] = payload[i];
+          flow.present[index] = true;
+        }
+      }
     }
     if (flow.decided) {
       return flow.blocked;
@@ -345,6 +346,11 @@ int callback(struct nfq_q_handle* qh, struct nfgenmsg* /*nfmsg*/, struct nfq_dat
   const std::size_t l4_len = total - ihl;
   const std::uint8_t ttl = ip[8];
   if (state->cfg.drop_low_ttl >= 0 && ttl <= state->cfg.drop_low_ttl) {
+    // The DPI sits before the packet dies on the path: it still inspects the
+    // payload (and may be confused by it), then the packet is dropped.
+    if (proto == 6 && l4_len >= 20) {
+      (void)parse_blocked_tls(*state, ip.data(), ip.size(), ihl, l4_len);
+    }
     ++g_dropped;
     log_event("drop low-ttl ttl=" + std::to_string(ttl) + " proto=" + std::to_string(proto));
     return nfq_set_verdict(qh, id, NF_DROP, 0, nullptr);

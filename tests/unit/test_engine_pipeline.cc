@@ -709,6 +709,7 @@ do = "split(at=sni_mid) -> split(at=sni_mid+3) -> disorder"
     previous_seq = tcp->seq;
     first = false;
   }
+  std::fprintf(stderr, "seqovl debug total=%zu pieces=%zu\n", total, plans[0].emissions.size());
   CHECK_EQ(total, hello.size());
 }
 
@@ -786,4 +787,43 @@ do = "split(at=endhost-1)"
     const std::string text(payload.begin(), payload.end());
     CHECK(text.find("www.youtube.com") == std::string::npos);
   }
+}
+
+TEST(pipeline_seqovl_decoy_overlaps_the_client_hello) {
+  const auto hello = kestrel::testutil::build_client_hello("www.youtube.com");
+  const std::string text = R"CFG(
+schema_version = 2
+fake_ttl = 8
+
+[strategy.tls]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld) -> split(at=endhost-1) -> seqovl(overlap=64)"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "seqovl.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+  CHECK(harness.feed(hello, 902) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK(plans[0].reason.find("seqovl=64") != std::string::npos);
+  CHECK(plans[0].emissions.size() >= 2u);
+
+  const auto decoy = kestrel::pkt::parse(plans[0].emissions[0].bytes);
+  CHECK(decoy.has_value());
+  CHECK(decoy->ttl < 64);  // dies on the path, never reaches the server
+  const auto decoy_tcp =
+      kestrel::pkt::tcp_parse(decoy->l4_bytes(), decoy->l3_len - decoy->l4_offset);
+  CHECK(decoy_tcp.has_value());
+  CHECK_EQ(decoy_tcp->seq, 1000u - 64u);
+  CHECK_EQ(decoy->payload_len, 128u);  // prefix + overlap over the CH start
+
+  // The real stream still covers the whole ClientHello exactly once.
+  std::size_t total = 0;
+  for (std::size_t i = 1; i < plans[0].emissions.size(); ++i) {
+    const auto view = kestrel::pkt::parse(plans[0].emissions[i].bytes);
+    CHECK(view.has_value());
+    total += view->payload_len;
+  }
+  CHECK_EQ(total, hello.size());
 }

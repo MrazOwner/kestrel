@@ -386,6 +386,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   std::optional<std::size_t> disorder_from;
   bool disorder = false;
   const cfg::Step* fake_step = nullptr;
+  const cfg::Step* seqovl_step = nullptr;
 
   for (const cfg::Step& step : steps) {
     switch (step.kind) {
@@ -415,6 +416,9 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
       case cfg::StepKind::fake:
         fake_step = &step;
         break;
+      case cfg::StepKind::seqovl:
+        seqovl_step = &step;
+        break;
       case cfg::StepKind::tlsrec:
         plan.reason = "tlsrec is not usable on-path; use split/seqovl";
         return false;
@@ -438,7 +442,62 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
     return false;
   }
   plan.emissions.clear();
-  plan.emissions.reserve(stream_plan->emissions.size() + 2);
+  plan.emissions.reserve(stream_plan->emissions.size() + 3);
+  if (seqovl_step != nullptr) {
+    // Decoy overlapping the first bytes of the ClientHello: DPI sees conflicting
+    // bytes at the real sequence numbers, while the server rejects the decoy
+    // (low TTL and broken checksum), so the real stream stays intact.
+    const auto tcp =
+        pkt::tcp_parse(first_packet.l4_bytes(), first_packet.l3_len - first_packet.l4_offset);
+    if (!tcp) {
+      plan.reason = tcp.error().message;
+      return false;
+    }
+    std::vector<std::uint8_t> pattern;
+    if (!seqovl_step->pattern.empty()) {
+      const auto parsed = str::parse_hex(seqovl_step->pattern);
+      if (!parsed.has_value()) {
+        plan.reason = "seqovl: invalid pattern hex";
+        return false;
+      }
+      pattern = *parsed;
+    }
+    const std::size_t overlap = seqovl_step->overlap;
+    std::vector<std::uint8_t> decoy(overlap * 2u, 0);
+    for (std::size_t i = 0; i < decoy.size(); ++i) {
+      if (!pattern.empty()) {
+        decoy[i] = pattern[i % pattern.size()];
+      }
+    }
+    pkt::BuildSpec spec;
+    spec.version = first_packet.version;
+    if (first_packet.version == pkt::IpVersion::v4) {
+      const auto src = pkt::ipv4_src(first_packet.bytes);
+      const auto dst = pkt::ipv4_dst(first_packet.bytes);
+      std::copy(src.begin(), src.end(), spec.src.begin());
+      std::copy(dst.begin(), dst.end(), spec.dst.begin());
+    } else {
+      const auto src = pkt::ipv6_src(first_packet.bytes);
+      const auto dst = pkt::ipv6_dst(first_packet.bytes);
+      std::copy(src.begin(), src.end(), spec.src.begin());
+      std::copy(dst.begin(), dst.end(), spec.dst.begin());
+    }
+    spec.ttl = default_ttl == 0 ? 8 : default_ttl;
+    spec.ip_id = rand::u16();
+    spec.sport = tcp->src_port;
+    spec.dport = tcp->dst_port;
+    spec.seq = tcp->seq - static_cast<std::uint32_t>(overlap);
+    spec.ack = tcp->ack;
+    spec.flags = static_cast<std::uint16_t>((tcp->flags & ~0x0007u) | 0x0018u);
+    spec.window = tcp->window;
+    spec.payload = decoy;
+    auto decoy_packet = pkt::build_tcp(spec);
+    if (!decoy_packet) {
+      plan.reason = "seqovl: cannot build the decoy";
+      return false;
+    }
+    plan.emissions.push_back(Emission{*decoy_packet});
+  }
   if (fake_step != nullptr) {
     desync::FakeParams params;
     params.ttl = fake_step->fake_ttl;
@@ -468,8 +527,14 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   for (const split::Emission& emission : stream_plan->emissions) {
     plan.emissions.push_back(Emission{emission.bytes});
   }
-  plan.reason = "multi-split cuts=" + str::from_u64(cuts.size()) + (disorder ? ",disorder" : "") +
-                " parts=" + str::from_u64(stream_plan->emissions.size());
+  std::string reason = "multi-split cuts=" + str::from_u64(cuts.size());
+  if (disorder) {
+    reason += ",disorder";
+  }
+  if (seqovl_step != nullptr) {
+    reason += ",seqovl=" + str::from_u64(seqovl_step->overlap);
+  }
+  plan.reason = reason + " parts=" + str::from_u64(stream_plan->emissions.size());
   return true;
 }
 
