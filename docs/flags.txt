@@ -50,7 +50,7 @@ fakeopt:tcp-flags|done|6|set=..., unset=...|явные TCP-флаги на fake|
 fakeopt:fakedsplit-pattern|done|6|pattern=hex|кастомный payload fake (pattern-байты)|src/engine/engine_pipeline.cc
 
 split:multi|done|5|split x N, disorder|несколько разрезов по всему ClientHello (не только первый сегмент) + reverse/tail-first|src/engine/engine_steps.cc
-split:positions|done|5|sni, sni_mid, host_mid, abs:N, +N, -N|позиции разрезов, включая середину SNI (midsld)|src/split/split_offsets.cc
+split:positions|done|5|sni, sni_mid, host_mid, sld, midsld, endhost, abs:N, ±N|позиции разрезов (sld/midsld/endhost из best.conf)|src/split/split_offsets.cc
 disorder:reverse|done|5|—|disorder без позиции = отправить сегменты в обратном порядке|src/split/split_tcp.cc
 
 # --- QUIC crypto-слой --------------------------------------------------------

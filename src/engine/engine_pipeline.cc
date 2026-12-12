@@ -324,7 +324,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       return Verdict::hold;
     }
     const std::vector<cfg::Step> steps = effective_steps(*strategy);
-    if (build_plan(steps, view, flow.sni_offset, config_->fake_ttl, plan)) {
+    if (build_plan(steps, view, flow.sni_offset, config_->fake_ttl, plan, flow.host)) {
       plan.drop_ids.push_back(id);
       plan.reason = "retransmit " + plan.reason;
       ++stats_.split_plans;
@@ -439,7 +439,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       if (multi) {
         PendingPlan stream_plan;
         if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,
-                              flow.host.size(), config_->fake_ttl, stream_plan)) {
+                              flow.host.size(), config_->fake_ttl, stream_plan, flow.host)) {
           const auto first_tcp =
               pkt::tcp_parse(first_view->l4_bytes(), first_view->l3_len - first_view->l4_offset);
           stream_plan.drop_ids = flow.held_ids;
@@ -474,7 +474,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     }
     const bool legacy_plan =
         strategy != nullptr && first_view.has_value() &&
-        build_plan(steps, *first_view, flow.sni_offset, config_->fake_ttl, plan);
+        build_plan(steps, *first_view, flow.sni_offset, config_->fake_ttl, plan, flow.host);
     std::size_t fallback_splits = 0;
     bool fallback_compatible = true;
     for (const cfg::Step& fallback_step : steps) {
@@ -488,7 +488,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         fallback_compatible) {
       PendingPlan stream_fallback;
       if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,
-                            flow.host.size(), config_->fake_ttl, stream_fallback)) {
+                            flow.host.size(), config_->fake_ttl, stream_fallback, flow.host)) {
         const auto first_tcp =
             pkt::tcp_parse(first_view->l4_bytes(), first_view->l3_len - first_view->l4_offset);
         stream_fallback.drop_ids = flow.held_ids;

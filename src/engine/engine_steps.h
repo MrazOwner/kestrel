@@ -17,13 +17,14 @@ namespace kestrel::engine {
 // fake/ttl steps are recorded in `plan.reason` as not yet implemented.
 [[nodiscard]] bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
                               std::optional<std::size_t> sni_offset, std::uint8_t default_ttl,
-                              PendingPlan& plan);
+                              PendingPlan& plan, std::string_view host = {});
 
 // Multi-split: one plan over the whole reassembled ClientHello.
 [[nodiscard]] bool build_stream_plan(const std::vector<cfg::Step>& steps,
                                      const pkt::PktView& first_packet,
                                      std::span<const std::uint8_t> stream,
                                      std::optional<std::size_t> sni_offset, std::size_t sni_len,
-                                     std::uint8_t default_ttl, PendingPlan& plan);
+                                     std::uint8_t default_ttl, PendingPlan& plan,
+                                     std::string_view host = {});
 
 }  // namespace kestrel::engine

@@ -45,10 +45,14 @@ struct Chunk {
 //   abs:N | sni | host | sni+N | sni-N | host+N | host-N
 // `sni_offset` is the SNI offset inside the payload (nullopt when the ClientHello
 // has no SNI). Returns nullopt for malformed specs or offsets outside (0, len).
+// Position markers: abs:N, sni|host[+-N], sni_mid, host_mid, sld[+-N],
+// midsld[+-N], endhost[+-N]. sld/midsld need the hostname itself; endhost is
+// the position right after the hostname.
 [[nodiscard]] std::optional<std::size_t> resolve_position(std::string_view spec,
                                                           std::optional<std::size_t> sni_offset,
                                                           std::size_t payload_len,
-                                                          std::size_t sni_len = 0);
+                                                          std::size_t sni_len = 0,
+                                                          std::string_view host = {});
 
 // Concatenates chunk lists in the requested wire order (disorder sends the
 // second part first).

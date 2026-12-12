@@ -109,8 +109,8 @@ bool from_split_plan(const split::Plan& source, PendingPlan& plan) {
 }  // namespace
 
 bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
-                std::optional<std::size_t> sni_offset, std::uint8_t default_ttl,
-                PendingPlan& plan) {
+                std::optional<std::size_t> sni_offset, std::uint8_t default_ttl, PendingPlan& plan,
+                std::string_view host) {
   if (!first_packet.has_l4()) {
     plan.reason = "first packet has no L4 header";
     return false;
@@ -138,7 +138,8 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         } else if (step.kind == cfg::StepKind::ipfrag) {
           technique = split::Technique::ip_fragments;
         }
-        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
+        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len,
+                                                    host.size(), host);
         if (!offset.has_value()) {
           plan.reason = "split position '" + step.at + "' does not resolve";
           return false;
@@ -316,7 +317,8 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
           plan.reason = "tamper requires a payload";
           return false;
         }
-        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len);
+        const auto offset = split::resolve_position(step.at, sni_offset, first_packet.payload_len,
+                                                    host.size(), host);
         if (!offset.has_value()) {
           plan.reason = "tamper position '" + step.at + "' does not resolve";
           return false;
@@ -378,7 +380,8 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
 
 bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_packet,
                        std::span<const std::uint8_t> stream, std::optional<std::size_t> sni_offset,
-                       std::size_t sni_len, std::uint8_t default_ttl, PendingPlan& plan) {
+                       std::size_t sni_len, std::uint8_t default_ttl, PendingPlan& plan,
+                       std::string_view host) {
   std::vector<std::size_t> cuts;
   std::optional<std::size_t> disorder_from;
   bool disorder = false;
@@ -387,7 +390,8 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   for (const cfg::Step& step : steps) {
     switch (step.kind) {
       case cfg::StepKind::split: {
-        const auto offset = split::resolve_position(step.at, sni_offset, stream.size(), sni_len);
+        const auto offset =
+            split::resolve_position(step.at, sni_offset, stream.size(), sni_len, host);
         if (!offset.has_value()) {
           plan.reason = "split position '" + step.at + "' does not resolve";
           return false;
@@ -398,7 +402,8 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
       case cfg::StepKind::disorder: {
         disorder = true;
         if (!step.at.empty()) {
-          const auto offset = split::resolve_position(step.at, sni_offset, stream.size(), sni_len);
+          const auto offset =
+              split::resolve_position(step.at, sni_offset, stream.size(), sni_len, host);
           if (!offset.has_value()) {
             plan.reason = "disorder position '" + step.at + "' does not resolve";
             return false;

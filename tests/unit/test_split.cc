@@ -384,3 +384,27 @@ TEST(split_segments_preserve_tcp_options) {
     CHECK_EQ(tcp->tsval, 2u);
   }
 }
+
+TEST(split_resolves_sld_endhost_markers) {
+  using kestrel::split::resolve_position;
+  constexpr std::size_t sni = 100;
+  const std::string_view www = "www.youtube.com";
+  CHECK_EQ(resolve_position("sld", sni, 800, www.size(), www).value_or(0), 104u);
+  CHECK_EQ(resolve_position("sld+3", sni, 800, www.size(), www).value_or(0), 107u);
+  CHECK_EQ(resolve_position("midsld", sni, 800, www.size(), www).value_or(0), 107u);
+  CHECK_EQ(resolve_position("midsld-1", sni, 800, www.size(), www).value_or(0), 106u);
+  CHECK_EQ(resolve_position("endhost", sni, 800, www.size(), www).value_or(0), 115u);
+  CHECK_EQ(resolve_position("endhost-1", sni, 800, www.size(), www).value_or(0), 114u);
+
+  // Multi-part public suffix: the SLD is "example", not "co".
+  const std::string_view uk = "a.example.co.uk";
+  CHECK_EQ(resolve_position("sld", sni, 800, uk.size(), uk).value_or(0), 102u);
+  CHECK_EQ(resolve_position("midsld", sni, 800, uk.size(), uk).value_or(0), 105u);
+
+  // Single-label host: the label itself is the SLD.
+  CHECK_EQ(resolve_position("sld", sni, 800, 9, "localhost").value_or(0), 100u);
+
+  // Host-dependent markers cannot resolve without a hostname.
+  CHECK(!resolve_position("sld", sni, 800, 0, {}).has_value());
+  CHECK(!resolve_position("midsld", sni, 800, 0, {}).has_value());
+}

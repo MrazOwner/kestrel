@@ -4,6 +4,21 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.22.0] - 2026-12-12
+
+### Добавлено (P0, шаг 1: маркеры позиций)
+
+- Новые позиции разрезов: `sld`, `sld±N`, `midsld`, `midsld±N`, `endhost`,
+  `endhost±N` (рецепт best.conf: `split_sni=midsld`, `sld+3`, `endhost-1`).
+- SLD определяется с учётом составных публичных суффиксов (`co.uk`, `com.au`,
+  `co.jp` и т.п.); односоставный хост считается SLD целиком.
+- Имя хоста прокинуто через plan builder'ы, поэтому маркеры работают и в
+  stream-плане (ML-KEM CH), и в legacy-пути.
+- Lab: +4 сценария (`string_midsld`, `string_sld`, `string_endhost`,
+  `reassembling_midsld`).
+- Тестов 219 (+3: резолв маркеров, midsld split не оставляет целого hostname,
+  endhost-1 split).
+
 ## [0.21.2] - 2026-12-12
 
 ### Исправлено (ML-KEM ClientHello, второй слой)

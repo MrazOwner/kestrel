@@ -736,3 +736,54 @@ do = "tlsrec(at=sni)"
   CHECK(explanation.has_value());
   CHECK(explanation->detail.find("not usable on-path") != std::string::npos);
 }
+
+TEST(pipeline_midsld_split_breaks_the_hostname) {
+  const auto hello = kestrel::testutil::build_client_hello("www.youtube.com");
+  const std::string text = R"CFG(
+schema_version = 2
+
+[strategy.tls]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld)"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "midsld.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+  CHECK(harness.feed(hello, 900) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  for (const auto& emission : plans[0].emissions) {
+    const auto view = kestrel::pkt::parse(emission.bytes);
+    CHECK(view.has_value());
+    const auto payload = view->payload();
+    const std::string text(payload.begin(), payload.end());
+    CHECK(text.find("www.youtube.com") == std::string::npos);
+    CHECK(text.find("youtube.com") == std::string::npos);
+  }
+}
+
+TEST(pipeline_endhost_split_breaks_the_last_hostname_byte) {
+  const auto hello = kestrel::testutil::build_client_hello("www.youtube.com");
+  const std::string text = R"CFG(
+schema_version = 2
+
+[strategy.tls]
+l7 = "tls"
+dports = [443]
+do = "split(at=endhost-1)"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "endhost.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+  CHECK(harness.feed(hello, 901) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  for (const auto& emission : plans[0].emissions) {
+    const auto view = kestrel::pkt::parse(emission.bytes);
+    CHECK(view.has_value());
+    const auto payload = view->payload();
+    const std::string text(payload.begin(), payload.end());
+    CHECK(text.find("www.youtube.com") == std::string::npos);
+  }
+}

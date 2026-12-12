@@ -1,8 +1,12 @@
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "split/split.h"
 #include "util/str.h"
@@ -49,11 +53,61 @@ std::optional<std::size_t> resolve_marker(std::string_view spec, std::string_vie
   return offset;
 }
 
+// Finds the start/length of the second-level domain label inside a hostname,
+// e.g. "www.youtube.com" -> "youtube", "a.example.co.uk" -> "example".
+struct SldLabel {
+  std::size_t offset{0};
+  std::size_t length{0};
+};
+
+std::optional<SldLabel> find_sld(std::string_view host) {
+  if (!host.empty() && host.back() == '.') {
+    host.remove_suffix(1);
+  }
+  if (host.empty()) {
+    return std::nullopt;
+  }
+  std::vector<std::pair<std::size_t, std::size_t>> labels;  // offset, length
+  std::size_t start = 0;
+  while (start <= host.size()) {
+    const std::size_t dot = host.find('.', start);
+    const std::size_t end = dot == std::string_view::npos ? host.size() : dot;
+    if (end > start) {
+      labels.emplace_back(start, end - start);
+    }
+    if (dot == std::string_view::npos) {
+      break;
+    }
+    start = dot + 1;
+  }
+  if (labels.size() < 2) {
+    // A single-label host: treat it as the SLD itself.
+    if (labels.size() == 1) {
+      return SldLabel{labels[0].first, labels[0].second};
+    }
+    return std::nullopt;
+  }
+  // Multi-part public suffixes like co.uk / com.au / co.jp.
+  static constexpr std::array<std::string_view, 9> k_second_level = {
+      "co", "com", "net", "org", "gov", "ac", "edu", "or", "ne"};
+  std::size_t index = labels.size() - 2;
+  if (labels.size() >= 3) {
+    const std::string_view second_last(host.data() + labels[labels.size() - 2].first,
+                                       labels[labels.size() - 2].second);
+    if (std::find(k_second_level.begin(), k_second_level.end(), second_last) !=
+        k_second_level.end()) {
+      index = labels.size() - 3;
+    }
+  }
+  return SldLabel{labels[index].first, labels[index].second};
+}
+
 }  // namespace
 
 std::optional<std::size_t> resolve_position(std::string_view spec,
                                             std::optional<std::size_t> sni_offset,
-                                            std::size_t payload_len, std::size_t sni_len) {
+                                            std::size_t payload_len, std::size_t sni_len,
+                                            std::string_view host) {
   const std::string_view text = str::trim(spec);
   if (text.empty()) {
     return std::nullopt;
@@ -80,6 +134,19 @@ std::optional<std::size_t> resolve_position(std::string_view spec,
   }
   if (text.rfind("host", 0) == 0) {
     return resolve_marker(text, "host", sni_offset, payload_len, 0, sni_len);
+  }
+  if (text.rfind("midsld", 0) == 0 || text.rfind("sld", 0) == 0) {
+    const auto label = find_sld(host);
+    if (!label.has_value() || !sni_offset.has_value()) {
+      return std::nullopt;
+    }
+    const bool mid = text.rfind("midsld", 0) == 0;
+    const std::string_view marker = mid ? "midsld" : "sld";
+    const std::size_t base = label->offset + (mid ? label->length / 2u : 0u);
+    return resolve_marker(text, marker, sni_offset, payload_len, base, sni_len);
+  }
+  if (text.rfind("endhost", 0) == 0) {
+    return resolve_marker(text, "endhost", sni_offset, payload_len, sni_len, sni_len);
   }
   return std::nullopt;
 }
