@@ -49,12 +49,23 @@ else
   git remote add origin "${remote_url}"
 fi
 
+push() {
+  if git "$@"; then
+    return 0
+  fi
+  # Some hosts (and rootless containers) ship ssh_config files with a bad
+  # owner, which makes ssh exit before authentication. Retry with a clean
+  # ssh config: the key and known_hosts are still used as usual.
+  echo "==> retrying with ssh -F /dev/null" >&2
+  GIT_SSH_COMMAND="ssh -F /dev/null" git "$@"
+}
+
 echo "==> pushing main to ${remote_url}"
-git push -u origin main
+push push -u origin main
 
 if [[ -n $(git tag) ]]; then
   echo "==> pushing tags"
-  git push origin --tags
+  push push origin --tags
 fi
 
 echo "==> published: ${remote_url}"
