@@ -1,0 +1,14 @@
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+soundcloud = { file = "../lists/soundcloud.txt" }
+
+[strategy.soundcloud_tls]
+lists = ["soundcloud"]
+l7 = "tls"
+dports = [443]
+do = "fake(ttl=8, fool=badsum+badseq+badack+ts+ipid, repeats=8) -> multisplit(at=sld, repeats=3) -> disorder(at=sld)"

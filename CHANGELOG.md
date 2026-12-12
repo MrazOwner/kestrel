@@ -34,6 +34,8 @@
 - windows: сборка находит любую версию Visual Studio/Build Tools через NMake
 - windows: WinDivert 2.2.2-A и лицензия добавлены в third_party
 - windows: исправлены MSVC-совместимость (includes, API WinDivert) и добавлена сборка через GitHub Actions
+- engine: несколько fake-шагов в одной стратегии и payload pattern у fake
+- ab: SoundCloud-кандидаты, включая перевод быстрого zapret-рецепта
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

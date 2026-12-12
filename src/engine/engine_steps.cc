@@ -431,7 +431,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   std::vector<std::size_t> cuts;
   std::optional<std::size_t> disorder_from;
   bool disorder = false;
-  const cfg::Step* fake_step = nullptr;
+  std::vector<const cfg::Step*> fake_steps;
   const cfg::Step* seqovl_step = nullptr;
 
   for (const cfg::Step& step : steps) {
@@ -460,7 +460,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
         break;
       }
       case cfg::StepKind::fake:
-        fake_step = &step;
+        fake_steps.push_back(&step);
         break;
       case cfg::StepKind::seqovl:
         seqovl_step = &step;
@@ -562,7 +562,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
     }
     plan.emissions.push_back(Emission{*decoy_packet});
   }
-  if (fake_step != nullptr) {
+  for (const cfg::Step* fake_step : fake_steps) {
     desync::FakeParams params;
     params.ttl = fake_step->fake_ttl;
     for (const cfg::Fooling fooling : fake_step->fool) {
@@ -579,6 +579,14 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
     params.real_ch = fake_step->source == "real-ch";
     params.sni = fake_step->sni;
     params.dupsid = fake_step->dupsid;
+    if (!fake_step->pattern.empty()) {
+      const auto parsed = str::parse_hex(fake_step->pattern);
+      if (!parsed.has_value()) {
+        plan.reason = "fake: invalid pattern hex";
+        return false;
+      }
+      params.pattern = *parsed;
+    }
     const auto fake = desync::make_fake(first_packet, params, "", default_ttl, stream);
     if (fake.has_value()) {
       const std::size_t copies =

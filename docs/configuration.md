@@ -120,7 +120,7 @@ udp-fake(blob=../blobs/stun2.bin, repeats=6)
 | `split` | `at=POSITION` | режет ClientHello на два TCP-сегмента |
 | `disorder` | `at=POSITION` | отправляет хвост раньше головы |
 | `multisplit` | `at=POSITION`, `repeats=N` | первый разрез по позиции, остаток на N частей (2..8) |
-| `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern` | decoy-пакет перед реальными сегментами |
+| `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern=HEX` | decoy-пакет перед реальными сегментами; несколько `fake` в цепочке отправляются подряд, `pattern` задаёт произвольный TLS-подобный payload |
 | `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX` | UDP: N fake-датаграмм с низким TTL, затем настоящая |
 | `ipfrag` | `abs:N` | IP-фрагментация пакета (TCP и UDP) |
 | `seqovl` | `overlap=N`, `pattern=HEX` | decoy-сегмент с seq ниже реального |

@@ -7,6 +7,7 @@ on:
     paths:
       - "src/**"
       - "third_party/windivert/**"
+      - "examples/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
       - ".github/workflows/windows-build.yml"
