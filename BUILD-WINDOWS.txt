@@ -5,6 +5,20 @@ Windows-версия использует WinDivert вместо nftables/NFQUEU
 что Linux, поэтому подходит examples\proven\all-best.toml.
 Сборка запускается одним bat-файлом. WinDivert скачивается отдельно.
 
+0. КОРОТКО
+----------
+Папка third_party уже есть в репозитории: third_party\windivert\README.txt.
+Скачайте WinDivert 2.2.2-A x64 и распакуйте его в third_party\windivert
+(структура ниже), затем запустите build-windows.bat.
+
+WinDivert можно положить и в src\windows\windivert — скрипт проверяет и этот
+путь. Но канонический вариант — third_party\windivert.
+
+Собрать всё самому можно, только на Windows с установленным Visual Studio
+2022 (или Build Tools 2022) с C++ и Windows SDK. Если на вашей машине VS нет,
+сборку можно сделать на компьютере друга с VS; готовый kestrel.exe потом
+запускается на вашей Windows. Linux-сборка Windows-бинарник не создаёт.
+
 1. СКАЧАТЬ WINDIVERT
 --------------------
 Нужна версия 2.2.2-A, архив x64:
@@ -21,8 +35,8 @@ Windows-версия использует WinDivert вместо nftables/NFQUEU
 
 2. КУДА ПОЛОЖИТЬ
 ----------------
-Скопируйте содержимое в папку third_party\windivert внутри репозитория,
-чтобы получилось ровно так:
+Папка third_party\windivert уже существует (там лежит README.txt).
+Скопируйте в неё содержимое архива, чтобы получилось ровно так:
 
   kestrel\
     third_party\
@@ -37,7 +51,8 @@ Windows-версия использует WinDivert вместо nftables/NFQUEU
 подпапке x64. Папка third_party\windivert не попадает в git.
 
 Если не хотите класть в репозиторий, можно распаковать в любое место и
-передать путь первым аргументом:
+передать путь первым аргументом (или положить в src\windows\windivert —
+скрипт найдёт автоматически):
   build-windows.bat C:\tools\WinDivert-2.2.2-A
 
 3. ЧТО ЕЩЁ НУЖНО

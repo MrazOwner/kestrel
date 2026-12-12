@@ -26,14 +26,18 @@ same CLI and the same config files. There is nothing to enable at runtime.
 1. Download WinDivert 2.2.2-A (x64) from
    https://github.com/basil00/WinDivert/releases
    direct: https://github.com/basil00/WinDivert/releases/download/v2.2.2-A/WinDivert-2.2.2-A.zip
-2. Extract it into `third_party\windivert` so that the layout is:
+2. Extract it into `third_party\windivert` (the folder already exists with a
+   README) so that the layout is:
    `windivert.h`, `x64\WinDivert.lib`, `x64\WinDivert.dll`, `x64\WinDivert.sys`.
 3. Run `build-windows.bat` from the repository root.
 
 The script finds Visual Studio 2022, configures the Visual Studio generator,
 builds Release and copies `WinDivert.dll`/`WinDivert.sys` next to `kestrel.exe`.
 Ninja is not required. A custom SDK path can be passed as the first argument:
-`build-windows.bat C:\tools\WinDivert-2.2.2-A`.
+`build-windows.bat C:\tools\WinDivert-2.2.2-A`. The script also detects an SDK
+in `src\windows\windivert`, but `third_party\windivert` is the canonical path.
+Building requires Visual Studio 2022 C++ tools and the Windows SDK on the build
+machine; it can be another Windows PC with Visual Studio.
 
 The full step-by-step Russian instructions are in `BUILD-WINDOWS.txt`.
 
