@@ -25,3 +25,6 @@ compile_commands.json
 tests/lab/tmp/
 tests/lab/results/
 tests/lab/certs/
+
+__pycache__/
+*.pyc
