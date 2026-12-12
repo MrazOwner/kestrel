@@ -1,6 +1,6 @@
 # Kestrel — архитектура
 
-**Статус:** фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика,
+Статус: фазы 0–4 завершены, фаза 5a — движок решений, фаза 5b — диагностика,
 фаза 6a — IPv6-специфика и ответный фильтр, фаза 6b — техники ttl/dup/seqovl, фаза 6c — конфиг v2 (ADR-7), фаза 6d — fake из реального ClientHello,
 фаза 6e — оставшиеся техники (tlsrec/oob/ts/datanoack/badack/pattern),
 фаза 6f — diagnostics/finalization (probe, DPI-классы, delay/padencap/tcp-flags),
@@ -24,7 +24,7 @@ ClientHello с рандомизацией ClientRandom/SessionID и подмен
 md5sig, reassembling предпочитает tlsrec, stateless отключает fake, ech матчит
 только ECH), `delay`/`padencap`/`tcp-flags` у fake. Инвариант «фейк не принимается сервером» проверяется
 трёхнэймспейсным стендом. Документ — единственный источник правды по архитектуре.
-Решения помечены **ADR-1…ADR-8**; менять их можно только через новую запись с причиной,
+Решения помечены ADR-1…ADR-8; менять их можно только через новую запись с причиной,
 а не «потому что не обходится».
 
 ---
@@ -35,10 +35,10 @@ Kestrel — Linux-демон обхода DPI на уровне пакетов: 
 nftables/NFQUEUE, пересобирает первые пакеты потока (split/disorder/fake/…) так, чтобы
 DPI не распознал соединение, а сервер получил валидный TCP-поток.
 
-**Цели v1:** Linux, локальная машина, TCP (TLS/HTTP), systemd, профили стратегий,
+Цели v1: Linux, локальная машина, TCP (TLS/HTTP), systemd, профили стратегий,
 гарантия непринятия фейка + детектор утечки, диагностика (explain/capture), тесты на `.sh`.
 
-**Non-goals, которые нельзя решить локально** (заявляем честно, чтобы не обещать):
+Non-goals, которые нельзя решить локально (заявляем честно, чтобы не обещать):
 блокировка по IP, «16 КБ»/белые списки хостингов, MITM-TLS, активное зондирование на
 стороне сервера. Первый коннект к заблокированному хосту мы можем проиграть: пакетный
 демон не может переподключиться за приложение (в отличие от SOCKS-прокси), поэтому
@@ -48,28 +48,28 @@ DPI не распознал соединение, а сервер получил
 
 ## 2. Инварианты
 
-1. **Фейк не принимается сервером.** Многослойно: hop-limit + битая L4-сумма + out-of-window
+1. Фейк не принимается сервером. Многослойно: hop-limit + битая L4-сумма + out-of-window
    seq + опционально TCP MD5 + `ct notrack` + shield. TTL-only не считается защитой.
-2. **Демон не ломает сеть.** `FAIL_OPEN` + `queue ... bypass` + `maxlen` + контроль `/proc`
+2. Демон не ломает сеть. `FAIL_OPEN` + `queue ... bypass` + `maxlen` + контроль `/proc`
    счётчиков; `--fail-closed` только явно. Порядок старта/остановки строго определён.
-3. **Порядок TCP-потока не нарушается.** Одна очередь на хук → один поток; никакого fanout.
-4. **Горячий путь без побочных эффектов:** ни аллокаций, ни блокировок, ни файлов, ни DNS,
+3. Порядок TCP-потока не нарушается. Одна очередь на хук → один поток; никакого fanout.
+4. Горячий путь без побочных эффектов: ни аллокаций, ни блокировок, ни файлов, ни DNS,
    ни логов. Только счётчики и lock-free кольцо.
-5. **Самодостаточный бинарник:** блобы вшиты, конфиг опционален, никаких `etc`-папок.
-6. **Файл ≤ 900 строк (мягко), ≤ 1200 (жёстко), CI-гейт.** `.h` рядом с `.cc`.
-7. **Любая мутация TCP-прозрачна для ядра:** тот же диапазон seq покрыт, длины валидны.
+5. Самодостаточный бинарник: блобы вшиты, конфиг опционален, никаких `etc`-папок.
+6. Файл ≤ 900 строк (мягко), ≤ 1200 (жёстко), CI-гейт. `.h` рядом с `.cc`.
+7. Любая мутация TCP-прозрачна для ядра: тот же диапазон seq покрыт, длины валидны.
    Нарушение плана — не assert, а runtime-guard с откатом в ACCEPT.
-8. **Ошибка не бывает молчаливой:** reason code + `hint`, exit code, откат.
-9. **Парсеры ограничены итеративно:** лимиты на цепочки IPv6 ext, TLS extensions, QUIC-фреймы.
-10. **Память ограничена:** flow table, reasm-буферы, emissions, shield, кольца логов/капчура.
-11. **Все ограничения ядра — в коде, а не в голове:** см. §6 (список запрещённых мутаций).
-12. **Никаких «Done» после первого пакета:** состояние по диапазонам seq (см. §7).
+8. Ошибка не бывает молчаливой: reason code + `hint`, exit code, откат.
+9. Парсеры ограничены итеративно: лимиты на цепочки IPv6 ext, TLS extensions, QUIC-фреймы.
+10. Память ограничена: flow table, reasm-буферы, emissions, shield, кольца логов/капчура.
+11. Все ограничения ядра — в коде, а не в голове: см. §6 (список запрещённых мутаций).
+12. Никаких «Done» после первого пакета: состояние по диапазонам seq (см. §7).
 
 ---
 
 ## 3. Язык и правила
 
-**C++23 restricted** (ADR-1). Разрешено: RAII, `span`, `vector`, `string_view`, `expected`,
+C++23 restricted (ADR-1). Разрешено: RAII, `span`, `vector`, `string_view`, `expected`,
 `enum class`, `constexpr`. Запрещено: exceptions, RTTI, `iostream`, `new`/`malloc` в
 горячем пути, `std::function`/`shared_ptr` в per-packet, глобальное изменяемое состояние.
 Флаги: `-std=c++23 -Wall -Wextra -Wpedantic -Werror -fno-exceptions -fno-rtti`,
@@ -101,7 +101,7 @@ nfqueue / capture / log (Linux-реализация исполнения и вы
 ### 5.1. Engine — дирижёр
 
 `desync`/`split`/`l7`/`quic` — чистые функции без I/O. Engine решает и возвращает
-**`Decision`**, а не «план на пакет»:
+`Decision`, а не «план на пакет»:
 
 - `ACCEPT` — пропустить как есть (быстрый путь, 99% пакетов);
 - `DROP_AND_EMIT` — дропнуть оригинал и отправить `emissions[]` (замены, фейки, dup) —
@@ -122,7 +122,7 @@ seq-диапазона (TLP/fast retransmit после DROP) пересобир�
 
 Почему не «вердикт с изменённым буфером»:
 
-- вердикт **не может** менять `ihl`, IP-опции, MF/frag_off, IPv6 ext-headers, `payload_len` —
+- вердикт не может менять `ihl`, IP-опции, MF/frag_off, IPv6 ext-headers, `payload_len` —
   значит целый класс техник (ipfrag, hopbyhop, ip-опции) невозможен;
 - libnetfilter_queue 1.0.5 не отдаёт `NFQA_CT`, поэтому изменение длины ломает conntrack
   (нет `seq_adjust`) → INVALID;
@@ -130,7 +130,7 @@ seq-диапазона (TLP/fast retransmit после DROP) пересобир�
 - порядок «raw-инъекция → вердикт» держится только в пределах одной tx-очереди и ломается
   на `mq`/Wi-Fi.
 
-Поэтому для всех модификаций: **оригинал дропается, нужные пакеты шлются raw-ом**. Это
+Поэтому для всех модификаций: оригинал дропается, нужные пакеты шлются raw-ом. Это
 делает порядок неважным (оригинала больше нет), снимает ограничения вердикта и не трогает
 conntrack-окно. Вердикт-мутация остаётся только как оптимизация «дешёвых» случаев позже.
 
@@ -160,10 +160,10 @@ source и умрёт. В postrouting мы видим уже NAT-нутый 5-tup
 
 ### 6.2. Две очереди
 
-- **queue 0 (out, postrouting):** десинк исходящих. Правило с `connbytes`/`ct original packets`
+- queue 0 (out, postrouting): десинк исходящих. Правило с `connbytes`/`ct original packets`
   и повышенным окном только для первых пакетов; для HTTP/1.1 keep-alive может понадобиться
   весь порт 80.
-- **queue 1 (in, input raw):** без неё не работает половина логики: autottl (нужен TTL
+- queue 1 (in, input raw): без неё не работает половина логики: autottl (нужен TTL
   входящего), детектор утечки (ACK, покрывающий fake seq), shield (RST/SYN-ACK/ICMP на наши
   фейки и TTL-exceeded с цитатой фейка), фильтр инжектированных DPI RST.
 
@@ -171,20 +171,20 @@ source и умрёт. В postrouting мы видим уже NAT-нутый 5-tup
 
 ### 6.3. Что ядро делает само, а что обязан я
 
-- **ipfrag (фаза 4c):** IPv4-фрагментация реализована (`split_ip`), граница кратна
+- ipfrag (фаза 4c): IPv4-фрагментация реализована (`split_ip`), граница кратна
   8 байтам; IPv6-фрагментация — фаза 6.
-- **GSO (проверено стендом, фаза 2):** без `NFQA_CFG_F_GSO` ядро на этом тракте отдаёт
-  **агрегированные супер-пакеты** (наблюдались 32 КБ и 47 КБ с одним skb/id), а не
+- GSO (проверено стендом, фаза 2): без `NFQA_CFG_F_GSO` ядро на этом тракте отдаёт
+  агрегированные супер-пакеты (наблюдались 32 КБ и 47 КБ с одним skb/id), а не
   MSS-сегменты. Значит «1 пакет = 1 план» неверно, дедуп фейков и state — по flow.
   Верхний случай ~64 КБ не влезает в netlink-сообщение целиком: payload приходит на 4 байта
-  короче → парсер отвергает такой пакет как **truncated** (отдельный счётчик), а не malformed,
+  короче → парсер отвергает такой пакет как truncated (отдельный счётчик), а не malformed,
   и пропускает без мутаций. Для десинка это не важно: первые пакеты (SYN, ClientHello) малы;
   сплит больших агрегатов делается своим построением сегментов из payload.
   Буфер чтения nfqueue — 256 КБ, чтобы сообщение не обрезалось на recv.
 - Захваченный исходящий skb может быть `CHECKSUM_PARTIAL` (CSUMNOTREADY) → инкрементальный
-  пересчёт невозможен. **Любой изменённый пакет пересчитываем полностью** (IPv4 + TCP/UDP v4/v6).
+  пересчёт невозможен. Любой изменённый пакет пересчитываем полностью (IPv4 + TCP/UDP v4/v6).
   Это же снимает вопрос, досчитывает ли ядро что-то за нас: проверяем тестом в фазе 1.
-- Вердикт **ничего не пересчитывает**.
+- Вердикт ничего не пересчитывает.
 - raw IPv4: ядро перезапишет `tot_len`, `check`, `saddr` (если 0), `id` (если 0); L4 не трогает →
   битая L4-сумма уходит как есть, битая IP-сумма невозможна. Длина > MTU egress → `EMSGSIZE`
   (PMTU не учитывается) → клампим сами; фрагментация для ipfrag — вручную.
@@ -199,7 +199,7 @@ source и умрёт. В postrouting мы видим уже NAT-нутый 5-tup
   под `rmem_max`, и мониторинг `queue_dropped`/`user_dropped` из `/proc`.
 - Batch-вердикты — только ACCEPT/DROP (payload не поддерживается), id сравниваем wrap-safe;
   неизвестный id → `-ENOENT`, игнорируем.
-- Правило-исключение для своих пакетов — **первым в цепочке**, иначе бесконечный requeue.
+- Правило-исключение для своих пакетов — первым в цепочке, иначе бесконечный requeue.
 - Своя таблица `inet kestrel` + qnum конфигурируем (коллизия с Suricata → `EBUSY`).
 - Установка одной транзакцией libnftables + read-back + rollback; детект дрейфа (кто-то
   сделал `nft flush ruleset` → защита выключена молча) → `doctor`/периодическая проверка.
@@ -215,12 +215,12 @@ source и умрёт. В postrouting мы видим уже NAT-нутый 5-tup
 
 - 5-tuple + направление, MSS из SYN/SYN-ACK, TTL/hop-limit первого входящего,
   seq/ack, счётчики пакетов/байт, время;
-- **диапазоны применения**: `max_seq_sent`, `applied_ranges`, cutoff по seq/пакетам —
+- диапазоны применения: `max_seq_sent`, `applied_ranges`, cutoff по seq/пакетам —
   иначе ретрансмит уйдёт непрерывным и DPI снова увидит поток;
 - ожидающие фейки (для leak-детектора), щит-ожидания, кэш стратегии;
 - лимиты: LRU + TTL + глобальный cap; дедуп фейков по seq; rate-limit фейков на flow.
 
-**HOLD/replay (реализовано в фазе 3):** ClientHello с PQ-kyber занимает 2–3 сегмента,
+HOLD/replay (реализовано в фазе 3): ClientHello с PQ-kyber занимает 2–3 сегмента,
 SNI может быть в любом. Engine держит пакеты (HOLD в nfqueue), собирает CH
 (`l7_reasm`, cap 16 КБ), выбирает стратегию по SNI/Host и отпускает задержанные id
 (REPLAY = ACCEPT в исходном порядке). Таймаут ожидания — 200 мс; при таймауте, gap,
@@ -228,12 +228,12 @@ malformed или переполнении буфера — немедленно 
 пропустить, чем порвать). Паттерны хостов в стратегии: точное совпадение или
 поддомен ("example.com" матчит "cdn.example.com"), пустой список = любой хост.
 
-**L7Info v2:** `proto, alpn, sni?, sni_kind: plain|ech_outer|none, ech, ch_off, ch_len,
-ch_complete, quic_version, dcid`. Матчинг: SNI **или** ipset/IP **или** «SNI недоступен»
+L7Info v2: `proto, alpn, sni?, sni_kind: plain|ech_outer|none, ech, ch_off, ch_len,
+ch_complete, quic_version, dcid`. Матчинг: SNI или ipset/IP или «SNI недоступен»
 (ECH/GREASE) — с v1, иначе ECH = полный отказ обхода. Для ECH фейк с подменённым SNI
 бесполезен: только split/disorder/seqovl.
 
-**Fake мимикрирует под реальный CH** (иначе статичный блоб = новый фингерпринт):
+Fake мимикрирует под реальный CH (иначе статичный блоб = новый фингерпринт):
 `l7_tls_build` умеет строить фейк из настоящего CH (подмена SNI, padding, порядок опций,
 TS первой опцией как у Linux). Статичные блобы — дефолт, шаблон из реального CH — флаг.
 
@@ -271,8 +271,8 @@ ACK/TTL) и HTTP-редирект на чужой SLD. Не глобально: 
 ### 8.5. Fallback и «наказание»
 
 Сигналы провала: RST, ретрансмиты одного seq, таймаут, TLS alert, отсутствие ServerHello,
-редирект. Кэш по host (host+ip+port+l7, TTL 28ч), **cooldown/backoff и лимит попыток на
-IP/host**: агрессивные повторы провоцируют бан IP у DPI. Первый коннект может проигрываться —
+редирект. Кэш по host (host+ip+port+l7, TTL 28ч), cooldown/backoff и лимит попыток на
+IP/host: агрессивные повторы провоцируют бан IP у DPI. Первый коннект может проигрываться —
 это заявлено в UX.
 
 ---
@@ -280,7 +280,7 @@ IP/host**: агрессивные повторы провоцируют бан I
 ## 9. Конфиг (ADR-5, ADR-7)
 
 - `cfg_model` — контракт: только аддитивно, `schema_version` обязателен,
-  изменение схемы = ADR. Текущая версия — **2** (ADR-7): `[lists]`,
+  изменение схемы = ADR. Текущая версия — 2 (ADR-7): `[lists]`,
   `[strategy.<name>]`, pipeline-DSL `do`; v1 отклоняется с миграционной ошибкой.
 - Цепочка: layers (defaults ← file ← env ← CLI, у каждого значения `source`) →
   `cfg_compile` → immutable `CompiledConfig` (+ `cfg_hash`). Engine видит только compiled.
@@ -296,7 +296,7 @@ IP/host**: агрессивные повторы провоцируют бан I
   только при пустом host (ECH/нет SNI).
 - Стратегия — данные, закрытый словарь `do={split,disorder,ipfrag,fake,ttl,dup,seqovl,drop,accept}`;
   полный список техник, защитных слоёв fake и классов DPI со статусами и фазами —
-  **[docs/flags.txt](../docs/flags.txt)** (проверяется `tools/flagscheck.py`: enum'ы
+  [docs/flags.txt](../docs/flags.txt) (проверяется `tools/flagscheck.py`: enum'ы
   `StepKind`/`Fooling` обязаны совпадать с ним);
   новая техника = новое значение, не новый формат. `fake_ttl = 0` у шага означает
   «наследовать глобальный `fake_ttl`» (диапазон 1..32).
@@ -305,28 +305,28 @@ IP/host**: агрессивные повторы провоцируют бан I
 
 ## 10. Диагностика, логи, вывод
 
-- **Reason codes** (`engine/reason.h`): `no_match, l7_unsupported, fake_rejected:{ttl,badsum,md5,seq},
+- Reason codes (`engine/reason.h`): `no_match, l7_unsupported, fake_rejected:{ttl,badsum,md5,seq},
   plan_invalid, fallback_exhausted, queue_overflow, shield_hit, ech_no_sni, hold_timeout`.
-- **`kestrel explain (--hex DATA | --packet FILE) [--json]`** — прогоняет один
+- `kestrel explain (--hex DATA | --packet FILE) [--json]` — прогоняет один
   IP-пакет через движок без root и печатает решение: reason code, flow, host,
   стратегию, число emissions, hint.
-- **`kestrel status [--json]` / `kestrel dump [--last N] [--json]`** — живое
+- `kestrel status [--json]` / `kestrel dump [--last N] [--json]` — живое
   состояние и последние решения через ctl-сокет (`KESTREL_SOCKET`, затем
   `$XDG_RUNTIME_DIR/kestrel.sock`); без root.
-- **`run --capture FILE`** — аннотированный pcapng (LINKTYPE_RAW, комментарий на
+- `run --capture FILE` — аннотированный pcapng (LINKTYPE_RAW, комментарий на
   пакет: dir/reason/flow/host/strategy/emissions) + blackbox-кольцо в памяти;
   SIGUSR2 пишет `<FILE>.blackbox.jsonl`, файл pcapng пишется буферами между
   батчами nfqueue.
-- **Black box:** кольцо последних ~4096 решений в памяти + crash-safe дамп `last.pcapng`/`last.jsonl`
+- Black box: кольцо последних ~4096 решений в памяти + crash-safe дамп `last.pcapng`/`last.jsonl`
   при фатальной ошибке/SIGUSR2. `kestrel dump --last 60s [--flow]`.
-- **`kestrel capture --pcapng out [--tuple] --annotate`** — аннотации на пакет: strategy, verdict,
+- `kestrel capture --pcapng out [--tuple] --annotate` — аннотации на пакет: strategy, verdict,
   emissions, reason (pcapng EPB comment), иначе Wireshark бесполезен.
-- **`kestrel replay f.pcap`** — детерминированный прогон engine и diff решений (тот же путь, что golden).
-- **`kestrel doctor`** — nft, nfnetlink_queue, capabilities, host netns, чужие очереди, rmem,
+- `kestrel replay f.pcap` — детерминированный прогон engine и diff решений (тот же путь, что golden).
+- `kestrel doctor` — nft, nfnetlink_queue, capabilities, host netns, чужие очереди, rmem,
   `be_liberal`, дрейф правил.
-- **CLI — субкоманды** (`app/cmd_*.cc` + таблица в `cli_dispatch`): `run, status, trace, capture,
+- CLI — субкоманды (`app/cmd_*.cc` + таблица в `cli_dispatch`): `run, status, trace, capture,
   dump, explain, replay, selftest, doctor, config, version, cleanup`. `main.cc` ≤80 строк.
-- **Логи:** уровни ERR/WRN/INF/DBG/TRC, теги, стабильные `event`-id (`log_event.h`), форматы
+- Логи: уровни ERR/WRN/INF/DBG/TRC, теги, стабильные `event`-id (`log_event.h`), форматы
   pretty/plain/jsonl (schema:1), sinks stderr/файл/syslog, цвет только на tty, rate-limit,
   bootstrap-логгер до парсинга конфига. Приватность: `host_hash` по умолчанию, payload только
   `--log-payload`. `--version` печатает git hash, hash блобов, schema_version.
@@ -345,7 +345,7 @@ IP/host**: агрессивные повторы провоцируют бан I
 7. Права: `CAP_NET_ADMIN`+`CAP_NET_RAW`, затем drop до `kestrel`; systemd unit
    `Type=notify`, `WatchdogSec`, `AmbientCapabilities`, `Restart=on-failure`, hardening
    (`ProtectSystem=strict`, `PrivateTmp`, `RestrictAddressFamilies`, без `PrivateNetwork`).
-8. `--daemon` **не делаем**: только systemd + foreground (ADR-6).
+8. `--daemon` не делаем: только systemd + foreground (ADR-6).
 9. `netmon`: link/route события → сброс autottl-кэша, перерезолв, WRN; старт без сети — ок.
 
 ---
@@ -360,15 +360,15 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 
 ## 13. Структура файлов
 
-Каноническое дерево со статусами — **[docs/tree.txt](../docs/tree.txt)** (единственный
+Каноническое дерево со статусами — [docs/tree.txt](../docs/tree.txt) (единственный
 источник правды). `tools/treecheck.py` в `scripts/check.sh` падает, если:
 
 - в `src/` появился файл, которого нет в дереве;
 - файл со статусом `done` отсутствует;
 - файл со статусом `planned`/`merged` уже существует (значит статус устарел).
 
-**Правило:** изменение дерева (добавили/убрали/слили файл) = правка `docs/tree.txt` +
-обновление этого раздела + запись в CHANGELOG **в том же коммите**. Тихий дрейф запрещён.
+Правило: изменение дерева (добавили/убрали/слили файл) = правка `docs/tree.txt` +
+обновление этого раздела + запись в CHANGELOG в том же коммите. Тихий дрейф запрещён.
 
 | Каталог | Статус |
 |---|---|
@@ -377,7 +377,7 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 | `src/crypto`, `src/quic` | planned, фаза 7 |
 | `tests/`, `tools/`, `docs/`, `packaging/` | актуально |
 
-Второй источник правды — **[docs/flags.txt](../docs/flags.txt)**: какие техники обхода
+Второй источник правды — [docs/flags.txt](../docs/flags.txt): какие техники обхода
 реализованы (`done`), какие запланированы и в какой фазе, что каждая делает на уровне
 пакета, и какие защитные слои есть у fake. `tools/flagscheck.py` не даёт enum'ам
 `StepKind`/`Fooling` и документу разойтись.
@@ -400,10 +400,10 @@ shield-ожидания (cap+таймеры), кольцо капчура (cap),
 
 ## 14. Тесты
 
-- **netns с фазы 1**, не позже: passthrough, «убили -9 — сеть жива», дрейф правил,
+- netns с фазы 1, не позже: passthrough, «убили -9 — сеть жива», дрейф правил,
   exit codes, реордер/TSO, queue overflow при `maxlen=8`, NAT-роутер, два NIC и `ip rule fwmark`,
   `link down/up`, shield против SYN-ACK/RST.
-- **Главный:** `fake-not-delivered.sh`: A(client) — B(DPI-симулятор: nft/raw log) — C(server):
+- Главный: `fake-not-delivered.sh`: A(client) — B(DPI-симулятор: nft/raw log) — C(server):
   фейк виден B, не виден C; проверяются TTL, битая сумма, порядок.
 - golden decisions + `pcapdiff`; unit на чексуммы (v4/v6, TCP/UDP), CH, reasm, plan-guard;
   fuzz на все парсеры; soak (RSS/FD стабильны, drops=0); bench (регрессия >10% = fail).

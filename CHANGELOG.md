@@ -1,16 +1,16 @@
 # Changelog
 
 Формат: [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/).
-Версии: `MAJOR.MINOR.PATCH`; контракт конфига версионируется отдельно
-(`schema_version`).
+Версии: MAJOR.MINOR.PATCH; контракт конфига версионируется отдельно
+(schema_version).
 
 ## Как обновляем версии
 
-- **MINOR** (`0.26.0`) — новая функциональность или заметное изменение поведения.
+- MINOR (0.26.0) — новая функциональность или заметное изменение поведения.
   Это и есть «нормальное обновление».
-- **PATCH** (`0.25.1`) — только исправления и мелкие правки; новых возможностей нет.
-- **MAJOR** — несовместимое изменение CLI/контракта конфига.
-- Не выпускаем версию из-за одного мелкого фикса: правки копятся в `[Unreleased]`,
+- PATCH (0.25.1) — только исправления и мелкие правки; новых возможностей нет.
+- MAJOR — несовместимое изменение CLI/контракта конфига.
+- Не выпускаем версию из-за одного мелкого фикса: правки копятся в [Unreleased],
   релиз делается, когда набирается что-то значимое.
 - В записи — одна строка на изменение: что добавлено/исправлено, без внутренностей,
   имён тестов и цифр. Подробности — в git-истории.
@@ -19,19 +19,19 @@
 
 ### Добавлено
 
-- `kestrel-menu` — интерактивный TUI-прототип (Python): меню, профили конфигов,
+- kestrel-menu — интерактивный TUI-прототип (Python): меню, профили конфигов,
   экран версий/отката (макет), update (макет), About с пиксель-артом.
-- Арт: спрайт-шит 4×4 (16 вариантов), случайный спрайт при запуске, `r` — реролл,
+- Арт: спрайт-шит 4×4 (16 вариантов), случайный спрайт при запуске, r — реролл,
   PNG через kitty graphics, fallback на half-block.
-- Превью и документация прототипа в `tools/`.
+- Превью и документация прототипа в tools/.
 
 ## [0.25.0] - 2026-12-12
 
 ### Добавлено
 
-- Шаг `udp-fake`: N fake-датаграмм с захваченным payload (низкий TTL) перед реальной —
+- Шаг udp-fake: N fake-датаграмм с захваченным payload (низкий TTL) перед реальной —
   обход блокировки голосового трафика.
-- Детект `stun`/`rtp` для UDP, чтобы STUN на UDP/443 не путался с QUIC.
+- Детект stun/rtp для UDP, чтобы STUN на UDP/443 не путался с QUIC.
 - Конфиг Discord: TLS как в best.conf + fake для голоса/STUN.
 
 ### Исправлено
@@ -42,7 +42,7 @@
 
 ### Добавлено
 
-- Шаг `multisplit(at=..., repeats=N)`: несколько сегментов ClientHello, комбинируется
+- Шаг multisplit(at=..., repeats=N): несколько сегментов ClientHello, комбинируется
   с disorder и seqovl.
 - Рабочий профиль Discord из best.conf (multisplit ×3 + disorder).
 
@@ -60,15 +60,15 @@
 
 ### Добавлено
 
-- `seqovl` в stream-плане: decoy-сегмент с перекрытием, реальный поток не ломается.
+- seqovl в stream-плане: decoy-сегмент с перекрытием, реальный поток не ломается.
 - Лабораторные сценарии для seqovl в string/reassembling-режимах.
 
 ## [0.22.0] - 2026-12-12
 
 ### Добавлено
 
-- Позиции разрезов `sld`, `midsld`, `endhost` и их смещения (`±N`) — как в best.conf.
-- Корректная работа SLD с составными зонами (`co.uk`, `com.au` и т.п.).
+- Позиции разрезов sld, midsld, endhost и их смещения (±N) — как в best.conf.
+- Корректная работа SLD с составными зонами (co.uk, com.au и т.п.).
 
 ## [0.21.2] - 2026-12-12
 
@@ -82,14 +82,14 @@
 
 ### Исправлено
 
-- `tlsrec` на пути портит TCP-seq (добавляет 5 байт) — теперь на пути не применяется,
+- tlsrec на пути портит TCP-seq (добавляет 5 байт) — теперь на пути не применяется,
   примеры переведены на length-preserving рецепты.
 
 ## [0.21.0] - 2026-12-12
 
 ### Изменено
 
-- `tlsrec` работает по всему пересобранному ClientHello, а не по первому сегменту.
+- tlsrec работает по всему пересобранному ClientHello, а не по первому сегменту.
 - Заложена основа stream-режима: план покрывает поток, ретрансмиты повторяют его.
 
 ## [0.20.0] - 2026-12-12
@@ -104,8 +104,8 @@
 
 ### Добавлено
 
-- Мультиразрез ClientHello (`split` + `disorder`) по всему потоку, reverse-порядок.
-- Позиции `sni_mid`, `host_mid`; примеры YouTube/SoundCloud на рабочем рецепте.
+- Мультиразрез ClientHello (split + disorder) по всему потоку, reverse-порядок.
+- Позиции sni_mid, host_mid; примеры YouTube/SoundCloud на рабочем рецепте.
 
 ## [0.18.0] - 2026-12-11
 
@@ -118,15 +118,15 @@
 
 ### Добавлено
 
-- `quic-desync`: fake QUIC Initial + IP-фрагментация настоящего Initial.
+- quic-desync: fake QUIC Initial + IP-фрагментация настоящего Initial.
 - QUIC-датаграммы в конфиге и pipeline.
 
 ## [0.16.0] - 2026-12-10
 
 ### Добавлено
 
-- Шаги `wssize` (TCP window) и `mss` (MSS-опция в SYN).
-- Wildcard-домены в списках (`*.youtube.com`, `rr*.googlevideo.com`).
+- Шаги wssize (TCP window) и mss (MSS-опция в SYN).
+- Wildcard-домены в списках (*.youtube.com, rr*.googlevideo.com).
 - Примеры на реальных списках: YouTube, SoundCloud, Discord, голос, MSS-профиль.
 
 ### Изменено
@@ -137,51 +137,51 @@
 
 ### Добавлено
 
-- QUIC/UDP-стратегии: `l7 = "quic" | "udp"`, диапазоны портов, `quic-block`.
-- IP-фрагментация для UDP, `tamper` (порча байта).
+- QUIC/UDP-стратегии: l7 = "quic" | "udp", диапазоны портов, quic-block.
+- IP-фрагментация для UDP, tamper (порча байта).
 - Netns-стенд для QUIC (block/ipfrag/tamper).
 
 ## [0.14.0] - 2026-12-10
 
 ### Добавлено
 
-- `kestrel probe --host` — офлайн-проверка профиля без сети и root.
-- Классы DPI (`stateless`, `reassembling`, `checksum-aware`, `ech`).
-- Опции fake: `delay`, `padencap`, явные TCP-флаги.
+- kestrel probe --host — офлайн-проверка профиля без сети и root.
+- Классы DPI (stateless, reassembling, checksum-aware, ech).
+- Опции fake: delay, padencap, явные TCP-флаги.
 
 ## [0.13.0] - 2026-12-10
 
 ### Добавлено
 
-- `tlsrec` (разбиение ClientHello на две TLS-записи) и `oob` (вне-оконный байт).
-- Слои fake `ts`, `datanoack`, `badack`, кастомный pattern.
+- tlsrec (разбиение ClientHello на две TLS-записи) и oob (вне-оконный байт).
+- Слои fake ts, datanoack, badack, кастомный pattern.
 - Netns-стенд для новых техник.
 
 ## [0.12.0] - 2026-12-10
 
 ### Добавлено
 
-- Fake ClientHello из перехваченного: подмена SNI, рандомизация ClientRandom, `dupsid`.
+- Fake ClientHello из перехваченного: подмена SNI, рандомизация ClientRandom, dupsid.
 - Netns-стенд, подтверждающий, что fake не доходит до сервера.
 
 ## [0.11.0] - 2026-12-10
 
 ### Добавлено
 
-- Контракт конфига v2: TOML, `[lists]`, `[strategy.*]`, pipeline-DSL `do`.
-- `config check|print|schema`, стратегия из строки (`--do`), матчинг по домену и сети.
+- Контракт конфига v2: TOML, [lists], [strategy.*], pipeline-DSL do.
+- config check|print|schema, стратегия из строки (--do), матчинг по домену и сети.
 
 ## [0.10.0] - 2026-12-10
 
 ### Добавлено
 
-- Шаги `ttl`, `dup`, `seqovl`, повтор fake-пакетов (`repeats`).
+- Шаги ttl, dup, seqovl, повтор fake-пакетов (repeats).
 
 ## [0.9.0] - 2026-12-10
 
 ### Добавлено
 
-- IPv6-фрагментация, слои `ipid`, `hopbyhop`, `hopbyhop2`.
+- IPv6-фрагментация, слои ipid, hopbyhop, hopbyhop2.
 - Фильтр инжектированных RST и ICMP redirect на ingress.
 - Fallback для ECH/no-SNI.
 
@@ -190,44 +190,44 @@
 ### Добавлено
 
 - Аннотированный pcapng-захват и blackbox без libpcap.
-- ctl-сокет и команды `status`/`dump` (текст и JSON).
+- ctl-сокет и команды status/dump (текст и JSON).
 
 ## [0.7.0] - 2026-12-10
 
 ### Добавлено
 
 - Движок решений: профиль, fallback по хосту, reason codes, счётчики.
-- `kestrel explain` — разбор одного пакета без root.
+- kestrel explain — разбор одного пакета без root.
 
 ## [0.6.1] - 2026-12-10
 
 ### Добавлено
 
-- `docs/flags.txt` и гейт, сверяющий флаги с кодом.
+- docs/flags.txt и гейт, сверяющий флаги с кодом.
 
 ## [0.6.0] - 2026-12-10
 
 ### Изменено
 
-- Дерево `src/` приведено к архитектуре (split/desync/l7/packets/nfqueue).
-- `ipfrag` для IPv4.
+- Дерево src/ приведено к архитектуре (split/desync/l7/packets/nfqueue).
+- ipfrag для IPv4.
 
 ### Добавлено
 
-- `docs/tree.txt` и гейт соответствия дерева.
+- docs/tree.txt и гейт соответствия дерева.
 
 ## [0.5.0] - 2026-12-10
 
 ### Добавлено
 
-- `fake_guard`: обязательный слой, из-за которого сервер отбрасывает fake.
+- fake_guard: обязательный слой, из-за которого сервер отбрасывает fake.
 - Shield: дроп ответных RST/ICMP, детектор утечки fake.
-- nftables `notrack` для fake-пакетов.
+- nftables notrack для fake-пакетов.
 
 ### Исправлено
 
 - ASan: use-after-scope в сборке MD5-опции.
-- `fake_ttl = 0` теперь наследует глобальный TTL.
+- fake_ttl = 0 теперь наследует глобальный TTL.
 
 ## [0.4.0] - 2026-12-10
 
@@ -260,14 +260,14 @@
 
 ### Исправлено
 
-- IPv4 `total_length` без заголовка; обрезанные GSO-агрегаты роняли демон.
+- IPv4 total_length без заголовка; обрезанные GSO-агрегаты роняли демон.
 
 ## [0.1.0] - 2026-12-10
 
 ### Добавлено
 
 - nftables-менеджер и генератор ruleset, NFQUEUE, raw-эмиттер.
-- Демон с signalfd и graceful shutdown, `doctor`, `selftest`.
+- Демон с signalfd и graceful shutdown, doctor, selftest.
 - Netns-тесты pass-through и crash-cleanup, systemd-пакетинг.
 
 ### Исправлено

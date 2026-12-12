@@ -1,6 +1,6 @@
 # Proven profiles (confirmed on the real provider)
 
-These files are captured **as-is** after a successful real-world test. Do not
+These files are captured as-is after a successful real-world test. Do not
 "clean them up" or merge them with experimental profiles: they are the reference
 set every future change is compared against.
 

@@ -36,6 +36,11 @@ def main() -> int:
         errors.append("CHANGELOG.md must start with '# Changelog'")
     if "## [Unreleased]" not in text:
         errors.append("missing '## [Unreleased]' section (small fixes accumulate there)")
+    # Plain readable text: no markdown decoration around words.
+    if "**" in text:
+        errors.append("CHANGELOG.md must not contain bold markers (**)")
+    if "`" in text:
+        errors.append("CHANGELOG.md must not contain inline-code backticks")
 
     released: list[tuple[tuple[int, ...], str, int]] = []
     for idx, line in enumerate(lines):

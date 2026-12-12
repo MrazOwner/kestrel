@@ -1,6 +1,6 @@
 # kestrel-menu (TRIAL UI prototype)
 
-`kestrel-menu.py` is a **visual prototype only**. It never touches the network,
+`kestrel-menu.py` is a visual prototype only. It never touches the network,
 systemd, files or the kestrel daemon: every action is a mocked toast. It exists
 to lock the look & feel and navigation before any real logic is written.
 
@@ -17,16 +17,16 @@ python3 tools/kestrel-menu.py --dump main|configs|versions|update|about
 
 Screens:
 
-- **Overview** — mocked status, active config, counters, recent events;
-- **Configs** — proven / ab profiles with badges (`apply` mocked);
-- **Versions & rollback** — list of versions from `v0.15.0` to `v0.25.0` with a
+- Overview — mocked status, active config, counters, recent events;
+- Configs — proven / ab profiles with badges (`apply` mocked);
+- Versions & rollback — list of versions from `v0.15.0` to `v0.25.0` with a
   mocked staged-download progress bar (`Enter` starts the fake download);
-- **Update** — mocked version check + changelog card;
-- **Service / Privacy / Diagnostics / About** — static cards;
-- **About** — a random kestrel sprite out of 16 (from the 4x4 sheet) + wordmark;
+- Update — mocked version check + changelog card;
+- Service / Privacy / Diagnostics / About — static cards;
+- About — a random kestrel sprite out of 16 (from the 4x4 sheet) + wordmark;
   `r` re-rolls the sprite, `v` toggles a full-wallpaper art mode
   (largest grid that fits the terminal, no clipping). Art is drawn with
-  **braille cells (2x4 dots per terminal cell)** so a 30-42 row terminal still
+  braille cells (2x4 dots per terminal cell) so a 30-42 row terminal still
   shows the beak, talons and oak branch; on huge terminals it uses up to the
   192 grid. `KESTREL_MENU_RENDER=halfblock` forces the old half-block renderer
   if the terminal font has no braille glyphs.
@@ -44,7 +44,7 @@ picked by terminal width. `kestrel-menu-art.png` is the sprite preview.
 The art source is `tools/art/kestrel-256.png` (256x256). The generator
 auto-trims transparent margins (`tools/art/kestrel-tight.png`, used by the kitty
 path) and builds a 64x64 grid by exact 4:1 majority (no blur). Like Serpantinum's
-`logo_pixel.py`, the TUI keeps **one clean pixel grid** instead of noisy
+`logo_pixel.py`, the TUI keeps one clean pixel grid instead of noisy
 downscales: `tools/art/build_art.py` (Pillow, dev-time only) writes
 `tools/kestrel_art.py` with `LOGO_40` (40x44, exact source palette), plus
 `MARK_24`/`MARK_32` for the header. `kestrel-menu-art.png` is rendered with the
@@ -59,7 +59,7 @@ whenever the terminal supports it (kitty/WezTerm/ghostty) - that is the
 pixel-exact artwork, not a terminal approximation. Without graphics support it
 falls back to the clean half-block logo. Override with
 `KESTREL_MENU_KITTY=0` (force text) or `=1` (force graphics). On About, `v`
-toggles full-art mode: on kitty/WezTerm/ghostty the **real 256px PNG** is shown
+toggles full-art mode: on kitty/WezTerm/ghostty the real 256px PNG is shown
 through the kitty graphics protocol (as Serpantinum does in `logo_pixel.py`);
 everywhere else the logo is scaled by whole numbers (crisp, no blur). Set
 `KESTREL_MENU_KITTY=0` to force the text renderer.

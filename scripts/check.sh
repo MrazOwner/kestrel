@@ -34,6 +34,13 @@ python3 tools/flagscheck.py .
 step "changelog check (CHANGELOG.md vs project version)"
 python3 tools/changelogcheck.py
 
+step "plain text check (no bold markers in markdown)"
+if grep -rq --include='*.md' --exclude-dir=build --exclude-dir=.git '\*\*' .; then
+  echo "plain text: bold markers (**) are not allowed in markdown" >&2
+  grep -rn --include='*.md' --exclude-dir=build --exclude-dir=.git '\*\*' . >&2
+  exit 1
+fi
+
 step "tests (ctest, preset: debug)"
 ctest --test-dir build/debug --output-on-failure --no-tests=error
 

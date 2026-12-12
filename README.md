@@ -10,14 +10,14 @@ nftables/NFQUEUE, пересобирает первые пакеты поток�
 MINOR — заметное обновление, PATCH — только исправления (один мелкий фикс версию
 не поднимает; такие правки копятся в `[Unreleased]`).
 
-**Статус:** фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
+Статус: фазы 0–4 завершены, дерево приведено к плану; фаза 5a — движок решений
 (профиль, fallback по host, reason codes, `kestrel explain`); фаза 5b — диагностика
 (ctl-сокет `status`/`dump`, аннотированный pcapng, blackbox); фаза 6a — IPv6-фрагментация,
 слои `ipid`/`hopbyhop` и фильтр инжектированных RST/ICMP redirect; фаза 6b — техники
 `ttl`, `dup`, `seqovl` и `fakeopt:repeats`; фаза 6d — fake из реального ClientHello
 (`source=real-ch`, `sni`, `dupsid`); фаза 6e — `tlsrec`, `oob`, `ts`/`datanoack`/`badack`,
 `fakedsplit-pattern`. Работают: перехват, слой пакетов, L7 (ClientHello/HTTP,
-реассемблинг, HOLD/replay), **split через DROP + RAW** и **fake с guard'ом**:
+реассемблинг, HOLD/replay), split через DROP + RAW и fake с guard'ом:
 фейк уходит в провод с обязательным слоем, который сервер обязан отбросить
 (TTL + битая сумма / badseq / TCP MD5), shield дропает ответные RST/ICMP,
 детектор утечки ловит ACK, подтверждающий фейк.
@@ -51,16 +51,16 @@ MINOR — заметное обновление, PATCH — только испр
   провод не уходит.
 - Netns-тест split: AF_PACKET-захват подтверждает, что на проводе 2+ сегмента,
   ни один не несёт весь hello, сервер получает поток целиком.
-- **Fake + fake_guard**: TLS-блоб генерируется шаблоном; guard применяет слои
+- Fake + fake_guard: TLS-блоб генерируется шаблоном; guard применяет слои
   (hop-limit, битая L4-сумма, out-of-window seq, TCP MD5 option) и никогда не
   выпускает фейк без сильного слоя — TTL-only автоматически получает badsum.
-- **Shield**: входящие RST и ICMP (включая ICMP с цитатой нашего фейка) дропаются
-  на время ожидания; **детектор утечки** по ACK, покрывающему fake-seq.
+- Shield: входящие RST и ICMP (включая ICMP с цитатой нашего фейка) дропаются
+  на время ожидания; детектор утечки по ACK, покрывающему fake-seq.
 - nftables: raw-output цепочка с `notrack` для своих пакетов — коннетрак не
   загрязняется фейками с тем же 5-tuple.
-- `split_ip`: IPv4 **и IPv6** фрагментация (`ipfrag`) как шаг стратегии
+- `split_ip`: IPv4 и IPv6 фрагментация (`ipfrag`) как шаг стратегии
   (`StepKind::ipfrag`, IPv6 — Fragment header, 8-байтовая граница).
-- **Главный netns-стенд `fake-not-delivered`**: три namespace (client — router — server),
+- Главный netns-стенд `fake-not-delivered`: три namespace (client — router — server),
   захват на обеих сторонах. Фейк с TTL=1 виден до роутера и не виден серверу;
   split-сегменты доходят, сервер получает ClientHello целиком.
 - Диагностика: `run --capture FILE` пишет аннотированный pcapng (комментарий на
@@ -174,7 +174,7 @@ sudo ./build/release/kestrel explain --packet tests/golden/cases/ipv4_tcp_tls_cl
 ```
 
 В `examples/kestrel.toml` профили для Discord (TLS + голосовой UDP), YouTube
-(TLS + QUIC через IP-фрагментацию, **без** `quic-block`), SoundCloud и broad-список
+(TLS + QUIC через IP-фрагментацию, без `quic-block`), SoundCloud и broad-список
 (github/reddit/twitch/roblox/…). Списки — в `examples/lists/` (из твоих файлов).
 
 Systemd-установка:
@@ -191,7 +191,7 @@ sudo ./packaging/uninstall.sh
 Единственный источник правды — [docs/flags.txt](docs/flags.txt), его сверяет
 `tools/flagscheck.py` (enum'ы `StepKind`/`Fooling` не могут разойтись с документом).
 
-**Сейчас работает (done, фаза 4):**
+Сейчас работает (done, фаза 4):
 
 | Категория | Флаг | Что делает |
 |---|---|---|
@@ -216,7 +216,7 @@ sudo ./packaging/uninstall.sh
 | класс DPI | `dpi="checksum-aware\|reassembling\|stateless\|ech"` | адаптация стратегии под поведение DPI |
 | слой | `ts` / `datanoack` / `badack` | timestamp назад / снять ACK / сдвинуть ack_seq |
 
-**Запланировано:** фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
+Запланировано: фаза 6 — `oob`, `tlsrec`, `wssize`, `mss`, fooling
 `datanoack`/`ts`/`badack`, опции fake (`delay`, `source=real-ch`, `dupsid`,
 `padencap`, `tcp-flags`), классы DPI (`checksum-aware`, `reassembling`,
 `stateless`, `ech`), `probe`; фаза 7 — `tamper`, `quic-block`.
@@ -257,14 +257,14 @@ tools/          sizecheck, layering, blobgen, pcapdiff
 
 ## Принципы, которые нельзя ломать
 
-- **Тесты раньше фич.** `scripts/check.sh` зелёный после каждого шага; netns-стенды
+- Тесты раньше фич. `scripts/check.sh` зелёный после каждого шага; netns-стенды
   появятся на фазе 1, до любого перехвата трафика.
-- **Конфиг заморожен.** `cfg_model` меняется только аддитивно, со сменой
+- Конфиг заморожен. `cfg_model` меняется только аддитивно, со сменой
   `schema_version` и новым ADR. Ошибка конфига — с точным путём поля.
-- **Никаких «файлов на 3k строк».** Жёсткий предел 1200 проверяется CI.
-- **Инвариант фейка.** Фейк не должен приниматься сервером; слои защиты и детектор
+- Никаких «файлов на 3k строк». Жёсткий предел 1200 проверяется CI.
+- Инвариант фейка. Фейк не должен приниматься сервером; слои защиты и детектор
   утечки описаны в архитектуре.
-- **Fail-open по умолчанию.** Упавший демон не должен оставлять сеть без трафика.
+- Fail-open по умолчанию. Упавший демон не должен оставлять сеть без трафика.
 
 ## Дорожная карта
 
