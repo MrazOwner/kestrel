@@ -1,0 +1,16 @@
+# Discord isolation ladder, step 0: intercept Discord TLS/443 but never desync.
+# If Discord fails even here, the problem is not our desync recipe.
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+discord = { file = "../lists/discord.txt" }
+
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "accept"

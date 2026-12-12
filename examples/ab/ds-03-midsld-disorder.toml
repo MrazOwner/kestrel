@@ -1,0 +1,16 @@
+# Step 3: the exact all-best Discord TLS recipe (proven for YouTube).
+# This is the variant that currently breaks Discord, kept for A/B confirmation.
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+discord = { file = "../lists/discord.txt" }
+
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld) -> disorder(at=midsld)"
