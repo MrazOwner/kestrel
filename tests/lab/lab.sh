@@ -387,6 +387,10 @@ run_tls_matrix() {
   scenario_tls "string_multisplit"       ok   string       "$LAB_DIR/scenarios/multisplit.toml"  "www.youtube.com"
   scenario_tls "reassembling_split"      fail reassembling "$LAB_DIR/scenarios/split.toml"       "www.youtube.com"
   scenario_tls "reassembling_multisplit" fail reassembling "$LAB_DIR/scenarios/multisplit.toml"  "www.youtube.com"
+  scenario_tls "string_midsld"           ok   string       "$LAB_DIR/scenarios/markers_midsld.toml" "www.youtube.com"
+  scenario_tls "string_sld"              fail string       "$LAB_DIR/scenarios/markers_sld.toml"    "www.youtube.com"
+  scenario_tls "string_endhost"          ok   string       "$LAB_DIR/scenarios/markers_endhost.toml" "www.youtube.com"
+  scenario_tls "reassembling_midsld"     fail reassembling "$LAB_DIR/scenarios/markers_midsld.toml" "www.youtube.com"
   DROP_BADSUM=1 scenario_tls "checksum_drops_badsum_fake" ok checksum "$LAB_DIR/scenarios/split_fake_badsum.toml" "soundcloud.com"
   scenario_tls "checksum_md5sig"         ok   checksum     "$LAB_DIR/scenarios/md5sig.toml"      "discord.com"
 }
