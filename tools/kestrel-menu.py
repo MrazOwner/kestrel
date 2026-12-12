@@ -930,6 +930,16 @@ class App:
                 return True
         return False
 
+    # -- terminal suspend/resume for long external steps ----------------------
+    def _suspend(self):
+        self.term.kitty_clear()
+        self.term.leave()
+
+    def _resume(self):
+        self.term.enter()
+        self.kitty_sent = False
+        self._dirty = True
+
     # -- sudo -----------------------------------------------------------------
     def sudo_ready(self):
         if os.geteuid() == 0:

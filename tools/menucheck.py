@@ -102,6 +102,15 @@ def action_checks(module):
     if not any(c[:3] == ["systemctl", "enable", "kestrel.service"] for c in calls):
         errors.append("service_action enable did not run systemctl enable")
 
+    # install action: stubbed installer, enable and restart must be issued
+    app.has_unit = lambda: True
+    app.sudo_ready = lambda: True
+    app.run_install_script = lambda: 0
+    calls.clear()
+    app.service_action("install")
+    if not any(c[:3] == ["systemctl", "enable", "kestrel.service"] for c in calls):
+        errors.append("install action did not enable the unit")
+
     # start without a unit: the menu asks for sudo to install first
     app.has_unit = lambda: False
     app.sudo_ready = lambda: False
