@@ -1,0 +1,108 @@
+
+=== configure.log ===
+-- Building for: Visual Studio 18 2026
+-- The CXX compiler identification is MSVC 19.52.37029.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: C:/Program Files/Microsoft Visual Studio/18/Enterprise/VC/Tools/MSVC/14.52.37025/bin/Hostx64/x64/cl.exe - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- WinDivert: D:/a/kestrel/kestrel/third_party/windivert/x64/WinDivert.lib
+-- Configuring done (11.7s)
+-- Generating done (0.1s)
+-- Build files have been written to: D:/a/kestrel/kestrel/build/windows
+
+=== build.log ===
+MSBuild version 18.12.3-1.26559.12+8df097b6f for .NET Framework
+
+  1>Checking Build System
+  Building Custom Rule D:/a/kestrel/kestrel/src/CMakeLists.txt
+  str.cc
+  time.cc
+  checksum.cc
+  rand.cc
+  sha256.cc
+  hkdf.cc
+  aes_gcm.cc
+  quic.cc
+  quic_client_hello.cc
+  quic_crypto.cc
+  log_level.cc
+  log_event.cc
+  log_fmt.cc
+  log_sink.cc
+  log.cc
+  cfg_model.cc
+  cfg_defaults.cc
+  cfg_layers.cc
+  cfg_cli.cc
+  cfg_do.cc
+  Generating Code...
+  Compiling...
+  cfg_toml.cc
+  cfg_match.cc
+  cfg_dump.cc
+  cfg_compile.cc
+  pkt_parse.cc
+D:\a\kestrel\kestrel\src\configs\cfg_compile.cc(3,10): error C1083: Cannot open include file: 'arpa/inet.h': No such file or directory [D:\a\kestrel\kestrel\build\windows\src\kestrel_core.vcxproj]
+  pkt_ipv4.cc
+  pkt_ipv6.cc
+  pkt_tcp.cc
+  pkt_udp.cc
+  pkt_flow.cc
+  pkt_build.cc
+  pkt_rewrite.cc
+  l7.cc
+  l7_udp.cc
+  l7_tls.cc
+  l7_tls_ch.cc
+  l7_tls_build.cc
+  l7_tls_rec.cc
+  l7_http.cc
+  l7_reasm.cc
+  Generating Code...
+  Compiling...
+  split.cc
+  split_offsets.cc
+  split_tcp.cc
+  split_disorder.cc
+  split_ip.cc
+  desync_blob.cc
+  desync_ttl.cc
+  desync_seq.cc
+  desync_checksum.cc
+  desync_md5.cc
+  desync_ipopt.cc
+  desync_dup.cc
+  desync_seqovl.cc
+  desync_fake.cc
+  fake_guard.cc
+  engine_flow.cc
+  engine_match.cc
+  engine_pipeline.cc
+  engine_steps.cc
+D:\a\kestrel\kestrel\src\engine\engine_steps.cc(295,18): warning C4456: declaration of 'built' hides previous local declaration [D:\a\kestrel\kestrel\build\windows\src\kestrel_core.vcxproj]
+      D:\a\kestrel\kestrel\src\engine\engine_steps.cc(128,17):
+      see declaration of 'built'
+  
+  engine_shield.cc
+  Generating Code...
+  Compiling...
+  reason.cc
+  engine_stats.cc
+  engine_strategy.cc
+  engine_fallback.cc
+  engine_watch.cc
+  engine_explain.cc
+  cli_global.cc
+  cli_dispatch.cc
+  cmd_run.cc
+  cmd_config.cc
+  cmd_version.cc
+  cmd_explain.cc
+  cmd_probe.cc
+  win_app.cc
+  win_divert.cc
+  win_commands.cc
+  Generating Code...
+
