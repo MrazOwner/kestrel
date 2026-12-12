@@ -1,0 +1,24 @@
+# Step A: Discord TLS + voice passthrough (sanity check of interception)
+# Discord voice = UDP 50000-65535 (official Discord range), scoped by Discord
+# IP ranges. TLS/gateway/CDN = TCP 443, scoped by Discord host lists.
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+discord      = { file = "../lists/discord.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
+
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "accept"
+
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["50000-65535"]
+do = "accept"
