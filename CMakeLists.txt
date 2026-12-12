@@ -17,7 +17,7 @@ if(KESTREL_SANITIZE AND NOT MSVC)
 endif()
 
 if(MSVC)
-  add_compile_options(/W4 /utf-8 /GR- /permissive-)
+  add_compile_options(/W4 /utf-8 /GR- /permissive- /std:c++latest)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
 else()
   add_compile_options(
