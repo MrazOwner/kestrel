@@ -1,6 +1,11 @@
 #include "configs/cfg_compile.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
 #include <arpa/inet.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -254,7 +259,11 @@ Result<NetRange> parse_net(std::string_view token) {
   }
   const std::string text(address);
   std::array<std::uint8_t, 16> bytes{};
+#ifdef _WIN32
+  if (::InetPtonA(AF_INET, text.c_str(), bytes.data() + 12) == 1) {
+#else
   if (::inet_pton(AF_INET, text.c_str(), bytes.data() + 12) == 1) {
+#endif
     net.address = bytes;
     net.ipv6 = false;
     if (slash == std::string_view::npos) {
@@ -265,7 +274,11 @@ Result<NetRange> parse_net(std::string_view token) {
     }
     return net;
   }
+#ifdef _WIN32
+  if (::InetPtonA(AF_INET6, text.c_str(), bytes.data()) == 1) {
+#else
   if (::inet_pton(AF_INET6, text.c_str(), bytes.data()) == 1) {
+#endif
     net.address = bytes;
     net.ipv6 = true;
     if (slash == std::string_view::npos) {
