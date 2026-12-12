@@ -1,0 +1,24 @@
+# E7: TLS SNI split + voice UDP IP fragments at 64
+# TLS/gateway/CDN: TCP 443 (host lists).
+# Voice: UDP 50000-65535 (official Discord range).
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+discord      = { file = "../lists/discord-full.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
+
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "split(at=sni)"
+
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["50000-65535"]
+do = "ipfrag(abs:64)"
