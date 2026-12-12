@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import random
 import math
 import os
 import re
@@ -423,13 +424,10 @@ SPRITE_MARK = build_mark()
 
 if ART_MODULE is not None:
     PALETTE_LETTERS = dict(ART_MODULE.PALETTE)
-    SPRITE = ART_MODULE.LOGO_64
-    SPRITE_56 = ART_MODULE.LOGO_56
-    SPRITE_40 = ART_MODULE.LOGO_40
-    SPRITE_MARK = ART_MODULE.MARK_40
+    VARIANTS = tuple(ART_MODULE.VARIANTS)
+    SPRITE = VARIANTS[0]
 else:
-    SPRITE_56 = None
-    SPRITE_40 = None
+    VARIANTS = (SPRITE,)
 
 
 def scale_grid(grid, scale):
@@ -780,10 +778,32 @@ class App:
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
+        self.variants = VARIANTS
+        self.variant = 0
+        self.logo = VARIANTS[0]
+        self.mark = [row[::2] for row in self.logo[::2]] if len(self.logo[0]) > 32 else self.logo
+        self.kitty_image = None
+        self.choose_variant(random.randrange(len(self.variants)))
         self.kitty = kitty_supported() and self.term.tty
         self.kitty_geo = None
         self.kitty_pending = None
         self.kitty_sent = False
+
+    def choose_variant(self, idx):
+        self.variant = idx % len(self.variants)
+        self.logo = self.variants[self.variant]
+        self.mark = [row[::2] for row in self.logo[::2]] if len(self.logo[0]) > 32 else self.logo
+        self.kitty_image = (os.path.join(SCRIPT_DIR, "art", f"kestrel-{self.variant:02d}-256.png")
+                            if ART_MODULE is not None else None)
+        self.kitty_sent = False
+
+    def reroll_variant(self):
+        if len(self.variants) > 1:
+            nxt = random.randrange(len(self.variants) - 1)
+            if nxt >= self.variant:
+                nxt += 1
+            self.choose_variant(nxt)
+        self.notify(f"sprite {self.variant + 1}/{len(self.variants)}")
 
     def notify(self, text, seconds=2.2):
         self.toast = text
@@ -796,11 +816,11 @@ class App:
         big = wordmark(th, "KESTREL-MENU", "big")
         mid = wordmark(th, "KESTREL-MENU", "mid")
         sm = wordmark(th, "KESTREL-MENU", "sm")
-        mark_w = len(SPRITE_MARK[0]) if SPRITE_MARK else 0
+        mark_w = len(self.mark[0]) if self.mark else 0
         for art_w in (36, 32, 24, 20, 16, 0):
             if art_w and art_w > mark_w:
                 continue
-            art = render_halfblock(downsample(SPRITE_MARK, art_w, art_w), th) if art_w else []
+            art = render_halfblock(downsample(self.mark, art_w, art_w), th) if art_w else []
             gap = 3 if art_w else 0
             for wm in (big, mid, sm):
                 if art_w + gap + dwidth(wm[0]) > width - 1:
@@ -997,152 +1017,72 @@ class App:
     def render_about(self, width):
         th = self.theme
         rows = self.term.rows
-        if self.art_full and self.kitty and os.path.isfile(KITTY_IMAGE):
+        use_png = self.kitty and self.kitty_image and os.path.isfile(self.kitty_image)
+
+        if self.art_full and use_png:
             max_rows = max(4, rows - 3)
-            cols = min(width - 2, 2 * max_rows)
-            cols -= cols % 2
-            place_rows = cols // 2
-            self.kitty_geo = (cols, place_rows, max(0, (width - cols) // 2), 0)
-            lines = ["" for _ in range(place_rows + 2)]
-            lines.append(th.style("v back to info · Esc back · q quit", fg=th.c_muted))
+            cells_w = min(width - 2, 2 * max_rows)
+            cells_w -= cells_w % 2
+            cells_h = cells_w // 2
+            lines = ["" for _ in range(cells_h + 2)]
+            lines.append(th.style("v back to info · r reroll · Esc back · q quit", fg=th.c_muted))
+            self.kitty_pending = (cells_w, cells_h)
             return lines[:rows]
         if self.art_full:
             scale = 1
             for cand in (4, 3, 2, 1):
-                if len(SPRITE[0]) * cand <= width - 2 and (len(SPRITE) // 2) * cand + 2 <= rows:
+                if len(self.logo[0]) * cand <= width - 2 and (len(self.logo) // 2) * cand + 2 <= rows:
                     scale = cand
                     break
-            art = render_halfblock(scale_grid(SPRITE, scale), th)
+            art = render_halfblock(scale_grid(self.logo, scale), th)
             lines = list(art)
-            lines.append(th.style("v back to info · Esc back · q quit", fg=th.c_muted))
+            lines.append(th.style("v back to info · r reroll · Esc back · q quit", fg=th.c_muted))
             return lines[:rows]
 
-        if self.kitty and os.path.isfile(KITTY_IMAGE):
-            cells_w = 0
-            for cand in (72, 64, 56, 48, 40, 32):
-                if cand <= width - 2 and cand // 2 + 11 <= rows:
-                    cells_w = cand
-                    break
-            if cells_w:
-                art_rows = cells_w // 2
-                lines = [""] * art_rows
-                room = rows - art_rows - 2
-                big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
-                mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
-                if room >= 7 and big_w <= width - 2:
-                    wm = wordmark(th, "KESTREL-MENU", "big")
-                elif room >= 6 and mid_w <= width - 2:
-                    wm = wordmark(th, "KESTREL-MENU", "mid")
-                else:
-                    wm = []
-                if wm:
-                    lines.append("")
-                    lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
-                if len(lines) + 4 <= rows:
-                    lines.append("")
-                    lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
-                    lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
-                if len(lines) + 2 <= rows:
-                    lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
-                self.kitty_pending = (cells_w, art_rows)
-                return lines[:rows]
-
-        art = render_halfblock(SPRITE_40 if SPRITE_40 else SPRITE, th)
-        for grid in (SPRITE, SPRITE_56, SPRITE_40):
-            if grid is None:
+        # largest square grid that still leaves room for the title/captions
+        art_grid = self.logo
+        for size in (len(self.logo[0]), 56, 48, 40, 32):
+            if size > width - 2:
                 continue
-            cand = render_halfblock(grid, th)
-            if (len(cand[0]) + 2 <= width and len(cand) + 1 + 6 + 2 <= rows):
-                art = cand
+            grid = self.logo if size == len(self.logo[0]) else downsample(self.logo, size, size)
+            if len(grid) // 2 + 3 <= rows:
+                art_grid = grid
                 break
-        wm = []
-        room = rows - len(art) - 2
+        art = render_halfblock(art_grid, th)
+        art_rows = len(art)
+        room = rows - art_rows - 2
         big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
         mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
+        wm = []
         if room >= 7 and big_w <= width - 2:
             wm = wordmark(th, "KESTREL-MENU", "big")
         elif room >= 6 and mid_w <= width - 2:
             wm = wordmark(th, "KESTREL-MENU", "mid")
-        lines = list(art)
+        lines = [""] * art_rows
+        if use_png:
+            self.kitty_pending = (len(art_grid[0]), art_rows)
+        else:
+            lines = list(art)
         if wm:
             lines.append("")
             lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
-        lines.append("")
-        lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
-        lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
-        if len(lines) + 2 <= rows:
-            lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
-        return lines[:rows]
-
-        if self.kitty and os.path.isfile(KITTY_IMAGE):
-            cells_w = 0
-            for cand in (72, 64, 56, 48, 40, 32):
-                if cand <= width - 2 and cand // 2 + 11 <= rows:
-                    cells_w = cand
-                    break
-            if cells_w:
-                art_rows = cells_w // 2
-                lines = [""] * art_rows
-                room = rows - art_rows - 2
-                big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
-                mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
-                if room >= 7 and big_w <= width - 2:
-                    wm = wordmark(th, "KESTREL-MENU", "big")
-                elif room >= 6 and mid_w <= width - 2:
-                    wm = wordmark(th, "KESTREL-MENU", "mid")
-                else:
-                    wm = []
-                if wm:
-                    lines.append("")
-                    lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
-                if len(lines) + 4 <= rows:
-                    lines.append("")
-                    lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
-                    lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
-                if len(lines) + 2 <= rows:
-                    lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
-                self.kitty_pending = (cells_w, art_rows)
-                return lines[:rows]
-
-        art = render_halfblock(SPRITE_40 if SPRITE_40 else SPRITE, th)
-        for grid in (SPRITE, SPRITE_56, SPRITE_40):
-            if grid is None:
-                continue
-            cand = render_halfblock(grid, th)
-            if (len(cand[0]) + 2 <= width and len(cand) + 1 + 6 + 2 <= rows):
-                art = cand
-                break
-        wm = []
-        room = rows - len(art) - 2
-        big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
-        mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
-        if room >= 7 and big_w <= width - 2:
-            wm = wordmark(th, "KESTREL-MENU", "big")
-        elif room >= 6 and mid_w <= width - 2:
-            wm = wordmark(th, "KESTREL-MENU", "mid")
-        lines = list(art)
-        if wm:
+        if len(lines) + 4 <= rows:
             lines.append("")
-            lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
-        lines.append("")
-        lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
-        lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
-        lines = art + ([""] + wm if wm else [])
-        if captions:
-            lines += [""]
-            lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
-            lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
+            lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
+            lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
         if len(lines) + 2 <= rows:
-            lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
+            lines += ["", th.style("↑↓ move · r reroll · v full art · Esc back · q quit", fg=th.c_muted)]
         return lines[:rows]
 
     def draw_kitty(self):
-        """Show the real 256px PNG through the kitty protocol when supported."""
-        if not self.kitty or not self.kitty_geo or not os.path.isfile(KITTY_IMAGE):
+        """Show the sprite PNG through the kitty protocol when supported."""
+        if not self.kitty or not self.kitty_geo or not self.kitty_image:
+            return
+        if not os.path.isfile(self.kitty_image):
             return
         cols, rows, x, y = self.kitty_geo
         if not self.kitty_sent:
-            self.term.write(kitty_transmit(KITTY_IMAGE, 1))
+            self.term.write(kitty_transmit(self.kitty_image, 1))
             self.kitty_sent = True
         self.term.kitty_place(1, cols, rows, x, y)
 
@@ -1234,6 +1174,8 @@ class App:
             elif key in ("v", "V"):
                 self.art_full = not self.art_full
                 self.notify("full-art mode" if self.art_full else "info mode")
+            elif key in ("r", "R"):
+                self.reroll_variant()
         else:
             if key == "ESC":
                 self.screen = "main"
@@ -1288,7 +1230,7 @@ def cli():
     args = sys.argv[1:]
     theme = Theme()
     if "--art" in args:
-        art = render_halfblock(SPRITE, theme)
+        art = render_halfblock(VARIANTS[0], theme)
         for line in art:
             print(line)
         print()
@@ -1296,7 +1238,7 @@ def cli():
             print(theme.style(line, fg=theme.c_accent_hi, bold=True))
         return 0
     if "--plain-art" in args:
-        art = render_halfblock(SPRITE, theme, mono=True)
+        art = render_halfblock(VARIANTS[0], theme, mono=True)
         for line in art:
             print(line)
         for line in wordmark(theme):

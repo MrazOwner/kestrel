@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""Turn the source pixel art into a Serpantinum-style terminal logo.
+"""Build kestrel-menu art from the 4x4 sprite sheet (256x256).
 
-Dev-time tool (needs Pillow). It keeps the exact source palette and builds ONE
-clean pixel grid (40x44, like Serpantinum's LOGO_PIXEL_GRID), plus a small
-header mark. `kestrel_art.py` is written with:
+Each sheet cell is 64x64 - exactly the terminal logo grid we render with half
+blocks (64x32 cells), so NOTHING is resampled: every sprite pixel becomes one
+logo pixel. The sheet is transparent; per sprite we trim margins, pad to a
+centred 64x64 square, map to the exact source palette and also save a 4x
+nearest-neighbour PNG (256x256) for the kitty graphics path.
 
-    PALETTE   letter -> (r,g,b)
-    LOGO_40   the logo, 40 wide x 44 tall, '.' transparent
-    MARK_24   24x24 bird crop for the header
-    MARK_32   32x32 bird crop for the header
+Outputs:
+  tools/kestrel_art.py           PALETTE + VARIANTS (16 grids of 64x64)
+  tools/art/kestrel-XX-256.png   16 sprites, 256x256, for kitty
+  tools/kestrel-menu-art.png     half-block preview of variant 0
 
-Half blocks give 40x22 terminal cells at native size; full-art mode scales the
-grid by whole numbers (crisp, no resampling blur). `kestrel-menu-art.png` is
-rendered with the same half-block cells as the TUI.
-
-Usage: python3 tools/art/build_art.py [source.png]
+Usage: python3 tools/art/build_art.py
 """
 
 from __future__ import annotations
@@ -28,12 +26,14 @@ from PIL import Image
 HERE = pathlib.Path(__file__).resolve().parent
 OUT_MODULE = HERE.parent / "kestrel_art.py"
 OUT_PREVIEW = HERE.parent / "kestrel-menu-art.png"
-OUT_TIGHT = HERE / "kestrel-tight.png"
+SHEET = HERE / "kestrel-sheet-256.png"
 BG = (16, 18, 24)
-LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
+LETTERS = "0123456789abcdefghijklmnop"
+CELL = 64
+COLS = ROWS = 4
 
 
-def exact_palette(img, max_colors=12):
+def exact_palette(img, max_colors=14):
     counts = Counter(p for p in img.convert("RGBA").getdata() if p[3] > 128)
     colors = [c[:3] for c, _ in counts.most_common(max_colors)]
     return sorted(set(colors), key=lambda c: c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1)
@@ -44,70 +44,43 @@ def nearest(palette, rgb):
                key=lambda i: sum((a - b) ** 2 for a, b in zip(rgb, palette[i])))
 
 
-def pixel_grid(img, palette, w, h, alpha_threshold=96, denoise=False):
-    """Majority-vote downscale to a w x h letter grid (crisp, no averaging)."""
-    src = img.convert("RGBA")
-    sw, sh = src.size
-    classes = [-1 if a < alpha_threshold else nearest(palette, (r, g, b))
-               for r, g, b, a in src.getdata()]
-    rows = []
-    for ty in range(h):
-        y0, y1 = ty * sh / h, (ty + 1) * sh / h
-        row = []
-        for tx in range(w):
-            x0, x1 = tx * sw / w, (tx + 1) * sw / w
-            counts = {}
-            total = 0
-            for sy in range(int(y0), min(sh, int(y1) + 1)):
-                for sx in range(int(x0), min(sw, int(x1) + 1)):
-                    idx = classes[sy * sw + sx]
-                    total += 1
-                    if idx >= 0:
-                        counts[idx] = counts.get(idx, 0) + 1
-            if not counts or sum(counts.values()) / max(1, total) < 0.3:
-                row.append(-1)
-                continue
-            best = max(counts.items(), key=lambda kv: kv[1])[0]
-            if denoise:
-                dark = {i for i, c in enumerate(palette) if sum(c) < 190}
-                total_ink = sum(counts.values())
-                best_n = counts[best]
-                if best in dark and best_n / total_ink < 0.55:
-                    colored = [(i, n) for i, n in counts.items() if i not in dark]
-                    if colored:
-                        best = max(colored, key=lambda kv: kv[1])[0]
-            row.append(best)
-        rows.append(row)
-    return rows
-
-
-def grid_strings(classes):
-    return tuple("".join("." if idx < 0 else LETTERS[idx] for idx in row) for row in classes)
-
-
-def trim_square(img, pad_ratio=0.05):
-    """Trim transparent margins, then pad to a centred square (subject fills it)."""
+def trim_pad_square(img, size=CELL, pad=2):
+    """Trim transparent margins, pad to a centred square of `size` (no scaling)."""
     rgba = img.convert("RGBA")
     bbox = rgba.getbbox()
     if bbox:
         rgba = rgba.crop(bbox)
     w, h = rgba.size
-    side = max(w, h)
-    pad = int(side * pad_ratio)
-    side += 2 * pad
+    side = min(size, max(w, h) + 2 * pad)
     out = Image.new("RGBA", (side, side), (0, 0, 0, 0))
     out.paste(rgba, ((side - w) // 2, (side - h) // 2))
-    return out.resize((256, 256), Image.NEAREST)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.paste(out, ((size - side) // 2, (size - side) // 2))
+    return canvas
 
 
-def pad(classes, n):
-    w = len(classes[0]) + 2 * n
-    empty = [-1] * w
-    out = [empty[:] for _ in range(n)]
-    for row in classes:
-        out.append([-1] * n + row + [-1] * n)
-    out += [empty[:] for _ in range(n)]
-    return out
+def grid_from_image(img, palette):
+    rows = []
+    for y in range(img.height):
+        row = []
+        for x in range(img.width):
+            r, g, b, a = img.getpixel((x, y))
+            row.append("." if a < 96 else LETTERS[nearest(palette, (r, g, b))])
+        rows.append("".join(row))
+    return tuple(rows)
+
+
+def upscale_grid(grid, palette, scale=4):
+    img = Image.new("RGBA", (len(grid[0]) * scale, len(grid) * scale), (0, 0, 0, 0))
+    for y, row in enumerate(grid):
+        for x, ch in enumerate(row):
+            if ch == ".":
+                continue
+            color = palette[LETTERS.index(ch)] + (255,)
+            for dy in range(scale):
+                for dx in range(scale):
+                    img.putpixel((x * scale + dx, y * scale + dy), color)
+    return img
 
 
 def halfblock_preview(grid, palette, path, scale=8):
@@ -129,26 +102,26 @@ def halfblock_preview(grid, palette, path, scale=8):
 
 
 def main():
-    src = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "kestrel-256.png"
-    img = Image.open(src).convert("RGBA")
-    palette = exact_palette(img)
+    sheet = Image.open(SHEET).convert("RGBA")
+    palette = exact_palette(sheet)
     print("palette:", palette)
+    if len(palette) > len(LETTERS):
+        palette = palette[: len(LETTERS)]
 
-    tight = trim_square(img)
-    tight.save(OUT_TIGHT)
-    logo64 = pixel_grid(tight, palette, 64, 64)     # exact 4:1 from 256: no blur
-    logo = pixel_grid(img, palette, 40, 44)
-    logo56 = pixel_grid(img, palette, 56, 62)
-    mark_src = img.crop((62, 3, 242, 183))
-    mark24 = pixel_grid(mark_src, palette, 24, 24)
-    mark32 = pixel_grid(mark_src, palette, 32, 32)
-    mark40 = pixel_grid(mark_src, palette, 40, 40)
+    variants = []
+    for idx in range(COLS * ROWS):
+        col, row = idx % COLS, idx // COLS
+        cell = sheet.crop((col * CELL, row * CELL, (col + 1) * CELL, (row + 1) * CELL))
+        proc = trim_pad_square(cell)
+        grid = grid_from_image(proc, palette)
+        variants.append(grid)
+        upscale_grid(grid, palette).save(HERE / f"kestrel-{idx:02d}-256.png")
 
     lines = [
-        '"""Generated by tools/art/build_art.py from tools/art/kestrel-256.png.',
+        '"""Generated by tools/art/build_art.py from tools/art/kestrel-sheet-256.png.',
         "",
-        "Serpantinum-style logo grid: one crisp 40x44 sprite, exact source palette.",
-        "Do not edit by hand; rerun the generator after changing the source art.",
+        "16 kestrel sprites, each a 64x64 terminal grid (half blocks -> 64x32 cells).",
+        "Do not edit by hand; rerun the generator after changing the sheet.",
         '"""',
         "",
         "PALETTE = {",
@@ -157,20 +130,17 @@ def main():
         lines.append(f'    "{LETTERS[i]}": ({r}, {g}, {b}),')
     lines.append("}")
     lines.append("")
-    for name, grid in (("LOGO_64", grid_strings(logo64)),
-                       ("LOGO_40", grid_strings(logo)),
-                       ("LOGO_56", grid_strings(logo56)),
-                       ("MARK_24", grid_strings(mark24)),
-                       ("MARK_32", grid_strings(mark32)),
-                       ("MARK_40", grid_strings(mark40))):
-        lines.append(f"{name} = (")
+    lines.append("VARIANTS = (")
+    for grid in variants:
+        lines.append("    (")
         for row in grid:
-            lines.append(f'    "{row}",')
-        lines.append(")")
-        lines.append("")
+            lines.append(f'        "{row}",')
+        lines.append("    ),")
+    lines.append(")")
+    lines.append("")
     OUT_MODULE.write_text("\n".join(lines))
-    halfblock_preview(grid_strings(logo64), palette, OUT_PREVIEW)
-    print("wrote", OUT_MODULE, "and", OUT_PREVIEW)
+    halfblock_preview(variants[0], palette, OUT_PREVIEW)
+    print("wrote", OUT_MODULE, "+", len(variants), "sprites and", OUT_PREVIEW)
 
 
 if __name__ == "__main__":

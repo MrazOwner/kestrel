@@ -23,7 +23,8 @@ Screens:
   mocked staged-download progress bar (`Enter` starts the fake download);
 - **Update** — mocked version check + changelog card;
 - **Service / Privacy / Diagnostics / About** — static cards;
-- **About** — pixel-art scene + wordmark; `v` toggles a full-wallpaper art mode
+- **About** — a random kestrel sprite out of 16 (from the 4x4 sheet) + wordmark;
+  `r` re-rolls the sprite, `v` toggles a full-wallpaper art mode
   (largest grid that fits the terminal, no clipping). Art is drawn with
   **braille cells (2x4 dots per terminal cell)** so a 30-42 row terminal still
   shows the beak, talons and oak branch; on huge terminals it uses up to the
