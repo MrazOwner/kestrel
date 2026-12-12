@@ -59,8 +59,8 @@ jobs:
           script: |
             const fs = require('fs');
             let log = 'no log';
-            for (const f of ['build.log', 'configure.log']) {
-              if (fs.existsSync(f)) { log = f + '\n' + fs.readFileSync(f, 'utf8'); }
+            for (const f of ['configure.log', 'build.log']) {
+              if (fs.existsSync(f)) { log += '\n=== ' + f + ' ===\n' + fs.readFileSync(f, 'utf8'); }
             }
             const body = 'Windows build failed for ' + context.sha + '\n\n```\n' + log.slice(-60000) + '\n```';
             await github.rest.issues.create({
