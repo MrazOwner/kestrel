@@ -280,12 +280,19 @@ record() {  # name domain expect got seconds
   else
     FAIL=$((FAIL + 1))
   fi
-  local drops fakes detail
+  local drops fakes detail plan_metrics
   drops=$(grep -c '^drop ' "$TMP_ROOT/sim.log" 2>/dev/null || true)
   fakes=$(grep -c '^fake ' "$TMP_ROOT/sim.log" 2>/dev/null || true)
-  detail=$(grep -m1 -E '^(drop|pass|fake) ' "$TMP_ROOT/sim.log" 2>/dev/null | cut -c1-72 || true)
-  printf '%-28s %-32s expect=%-6s got=%-6s %s %ss drops=%s fakes=%s %s\n' \
-    "$name" "$domain" "$expect" "$got" "$result" "$seconds" "$drops" "$fakes" "$detail" | tee -a "$SUMMARY"
+  detail=$(grep -m1 -E '^(drop|pass|fake) ' "$TMP_ROOT/sim.log" 2>/dev/null | cut -c1-64 || true)
+  plan_metrics=$(grep -oE 'split_plans=[0-9]+|plan_failures=[0-9]+|emissions_sent=[0-9]+' \
+    "$TMP_ROOT/kestrel.log" 2>/dev/null | tail -n 3 | tr '\n' ' ')
+  mkdir -p "$RUN_DIR/logs" 2>/dev/null
+  cp "$TMP_ROOT/kestrel.log" "$RUN_DIR/logs/$name.kestrel.log" 2>/dev/null || true
+  cp "$TMP_ROOT/sim.log"      "$RUN_DIR/logs/$name.sim.log" 2>/dev/null || true
+  cp "$TMP_ROOT/sink.log"     "$RUN_DIR/logs/$name.sink.log" 2>/dev/null || true
+  printf '%-28s %-32s expect=%-6s got=%-6s %s %ss drops=%s fakes=%s %s %s\n' \
+    "$name" "$domain" "$expect" "$got" "$result" "$seconds" "$drops" "$fakes" "$plan_metrics" \
+    "$detail" | tee -a "$SUMMARY"
   local json="{\"scenario\":\"$name\",\"domain\":\"$domain\",\"expect\":\"$expect\",\"got\":\"$got\",\"result\":\"$result\",\"seconds\":\"$seconds\"}"
   JSON_ROWS="$JSON_ROWS${JSON_ROWS:+,}$json"
 }
