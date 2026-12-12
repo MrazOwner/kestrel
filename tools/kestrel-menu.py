@@ -439,6 +439,13 @@ def scale_grid(grid, scale):
     return out
 
 
+def lift_dark(rgb):
+    """Near-black outline colours disappear on a dark terminal; lighten them."""
+    if rgb is not None and sum(rgb) < 78:
+        return (64, 48, 36)
+    return rgb
+
+
 def render_halfblock(grid, theme, mono=False):
     palette = PALETTE_LETTERS
     lines = []
@@ -457,7 +464,7 @@ def render_halfblock(grid, theme, mono=False):
                     if ch == ".":
                         out.append(" ")
                         continue
-                    out.append(theme.style("▀", fg=palette[ch], bold=True))
+                    out.append(theme.style("▀", fg=lift_dark(palette[ch]), bold=True))
                 lines.append("".join(out))
             return lines
     if mono:
@@ -482,7 +489,7 @@ def render_halfblock(grid, theme, mono=False):
         bottom = grid[y + 1] if y + 1 < len(grid) else "." * width
         out, last = [], None
         for tch, bch in zip(top, bottom):
-            trgb, brgb = palette.get(tch), palette.get(bch)
+            trgb, brgb = lift_dark(palette.get(tch)), lift_dark(palette.get(bch))
             if trgb is None and brgb is None:
                 # A transparent cell must not inherit the previous cell's
                 # background, otherwise the colour streaks across gaps and

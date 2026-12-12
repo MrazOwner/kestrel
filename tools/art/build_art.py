@@ -76,11 +76,15 @@ def upscale_grid(grid, palette, scale=4):
         for x, ch in enumerate(row):
             if ch == ".":
                 continue
-            color = palette[LETTERS.index(ch)] + (255,)
+            color = lift(palette[LETTERS.index(ch)]) + (255,)
             for dy in range(scale):
                 for dx in range(scale):
                     img.putpixel((x * scale + dx, y * scale + dy), color)
     return img
+
+
+def lift(color):
+    return (64, 48, 36) if sum(color) < 78 else color
 
 
 def halfblock_preview(grid, palette, path, scale=8):
@@ -94,10 +98,10 @@ def halfblock_preview(grid, palette, path, scale=8):
                     x = cx * scale + dx
                     top = grid[cy][cx]
                     if top != ".":
-                        px[x, cy // 2 * 2 * scale + dy] = palette[LETTERS.index(top)]
+                        px[x, cy // 2 * 2 * scale + dy] = lift(palette[LETTERS.index(top)])
                     bot = grid[cy + 1][cx]
                     if bot != ".":
-                        px[x, cy // 2 * 2 * scale + scale + dy] = palette[LETTERS.index(bot)]
+                        px[x, cy // 2 * 2 * scale + scale + dy] = lift(palette[LETTERS.index(bot)])
     img.save(path)
 
 
