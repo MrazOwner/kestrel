@@ -708,7 +708,7 @@ def key_hints(theme, hints, width):
     parts = []
     for key, label in hints:
         parts.append(theme.style(key, fg=theme.c_accent_hi, bold=True) + theme.style(" " + label, fg=theme.c_muted))
-    return center("   ".join(parts), width)
+    return "   ".join(parts)
 
 
 # ---------------------------------------------------------------------------
@@ -811,7 +811,10 @@ class App:
                 lines.append(" " * (art_w + gap) + th.style("dpi bypass daemon · systemd", fg=th.c_muted))
                 lines.append(" " * (art_w + gap) + th.style(self.trial_badge, fg=th.c_warn))
                 if len(lines) <= max_rows:
-                    return lines
+                    # pad every line to the same width so the whole header block
+                    # is centred as one piece (otherwise the mark shifts per row)
+                    block_w = max(dwidth(line) for line in lines)
+                    return [line + " " * (block_w - dwidth(line)) for line in lines]
         return [th.style(self.trial_badge, fg=th.c_warn)]
 
     def box_width(self, width):
@@ -997,8 +1000,8 @@ class App:
             cols -= cols % 2
             place_rows = cols // 2
             self.kitty_geo = (cols, place_rows, max(0, (width - cols) // 2), 0)
-            lines = [" " * width for _ in range(place_rows + 2)]
-            lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
+            lines = ["" for _ in range(place_rows + 2)]
+            lines.append(th.style("v back to info · Esc back · q quit", fg=th.c_muted))
             return lines[:rows]
         if self.art_full:
             scale = 1
@@ -1007,8 +1010,8 @@ class App:
                     scale = cand
                     break
             art = render_halfblock(scale_grid(SPRITE, scale), th)
-            lines = [center(line, width) for line in art]
-            lines.append(center(th.style("v back to info · Esc back · q quit", fg=th.c_muted), width))
+            lines = list(art)
+            lines.append(th.style("v back to info · Esc back · q quit", fg=th.c_muted))
             return lines[:rows]
 
         art = render_halfblock(SPRITE, th)                # 40x22 cells
@@ -1024,15 +1027,15 @@ class App:
             wm = wordmark(th, "KESTREL-MENU", "big")
         elif room >= 6 and mid_w <= width - 2:
             wm = wordmark(th, "KESTREL-MENU", "mid")
-        lines = [center(line, width) for line in art]
+        lines = list(art)
         if wm:
             lines.append("")
-            lines += [center(th.style(line, fg=th.c_accent_hi, bold=True), width) for line in wm]
+            lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
         lines.append("")
-        lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
-        lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
+        lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
+        lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
         if len(lines) + 2 <= rows:
-            lines += ["", center(th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted), width)]
+            lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
         return lines[:rows]
 
         art = render_halfblock(SPRITE, th)                # 40x22 cells
@@ -1048,20 +1051,20 @@ class App:
             wm = wordmark(th, "KESTREL-MENU", "big")
         elif room >= 6 and mid_w <= width - 2:
             wm = wordmark(th, "KESTREL-MENU", "mid")
-        lines = [center(line, width) for line in art]
+        lines = list(art)
         if wm:
             lines.append("")
-            lines += [center(th.style(line, fg=th.c_accent_hi, bold=True), width) for line in wm]
+            lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
         lines.append("")
-        lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
-        lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
+        lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
+        lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
         lines = art + ([""] + wm if wm else [])
         if captions:
             lines += [""]
             lines.append(center(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub), width))
             lines.append(center(th.style("no logic · no network · no telemetry", fg=th.c_muted), width))
         if len(lines) + 2 <= rows:
-            lines += ["", center(th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted), width)]
+            lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
         return lines[:rows]
 
     def draw_kitty(self):
@@ -1094,11 +1097,15 @@ class App:
 
     def render(self):
         lines = self.render_body()
-        rows = self.term.rows
+        rows, cols = self.term.rows, self.term.cols
         if 0 < len(lines) < rows:
             pad = (rows - len(lines)) // 2
             lines = [""] * pad + lines
-        return lines
+        centred = []
+        for line in lines:
+            gap = max(0, (cols - dwidth(line)) // 2)
+            centred.append(" " * gap + line)
+        return centred
 
     # -- input ----------------------------------------------------------------
     def handle_key(self, key):
