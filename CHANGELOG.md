@@ -1,11 +1,7 @@
 # Changelog
 
-Формат как у Serpantinum: версия — заголовок третьего уровня, ниже по одной
-строке на изменение с префиксом типа.
-
-Типы: feat — новая функциональность, fix — исправление, perf — скорость,
-docs — документация, chore — служебное, refactor — без изменения поведения.
-Scope в скобках — модуль или подсистема.
+Формат: версия — заголовок второго уровня, ниже по одной строке на изменение.
+Без подробностей и цифр: подробности в git-истории.
 
 ## Как обновляем версии
 
@@ -15,194 +11,192 @@ Scope в скобках — модуль или подсистема.
 - MAJOR — несовместимое изменение CLI или контракта конфига.
 - Один мелкий фикс версию не поднимает: правки копятся в Unreleased, релиз
   делается, когда набирается что-то значимое.
-- Одна строка на изменение, без подробностей и цифр: подробности в git-истории.
 
-### Unreleased
+## Unreleased
 
-- feat(tui): kestrel-menu prototype with menu, configs, versions/rollback and update screens
-- feat(tui): random kestrel sprite per launch from a 4x4 sheet, r to reroll
-- feat(art): kitty graphics with half-block fallback
-- docs(tools): document the menu prototype
-- chore(changelog): keep entries in Serpantinum style
+- прототип kestrel-menu: меню, профили конфигов, экран версий и откатов, экран обновления
+- случайный спрайт kestrel при каждом запуске, r — другой спрайт
+- поддержка kitty graphics с запасным half-block
+- документация прототипа в tools
 
-### 0.25.0
+## 0.25.0
 
-- feat(engine): add udp-fake step with blob or pattern payload for Discord RTC
-- feat(l7): detect stun and rtp over UDP
-- feat(examples): add proven Discord profile with voice and stun fakes
-- fix(rtc): slow Discord voice connection, fixed by fake voice datagrams
+- добавлен шаг udp-fake с захваченным payload для Discord RTC
+- распознавание stun и rtp поверх UDP
+- проверенный профиль Discord с fake для голоса и STUN
+- исправлено медленное подключение к голосу Discord
 
-### 0.24.0
+## 0.24.0
 
-- feat(engine): add multisplit step, combined with disorder and seqovl
-- feat(examples): add working Discord profile from best.conf
+- добавлен шаг multisplit, работает вместе с disorder и seqovl
+- рабочий профиль Discord из best.conf
 
-### 0.23.1
+## 0.23.1
 
-- fix(lab): segment stream plans at 1200 bytes for MTU 1280 paths
-- fix(engine): passthrough is no longer counted as a plan failure
-- fix(lab): checksum scenarios drop on bad checksum instead of TTL
-- fix(stats): count fake packets from the engine, not from the DPI log
-- fix(lab): support running under sudo and inside user and net namespaces
+- сегменты stream-планов режутся по 1200 байт для MTU 1280
+- passthrough больше не считается ошибкой плана
+- checksum-сценарии срабатывают по битой сумме, а не по TTL
+- счётчик fake-пакетов берётся из движка
+- лаборатория работает под sudo и в user/net namespace
 
-### 0.23.0
+## 0.23.0
 
-- feat(engine): seqovl in stream plans with a decoy segment
-- feat(lab): seqovl scenarios for string and reassembling modes
+- seqovl в stream-планах с decoy-сегментом
+- лабораторные сценарии seqovl для string и reassembling
 
-### 0.22.0
+## 0.22.0
 
-- feat(split): add sld, midsld and endhost markers with offsets
-- fix(split): resolve SLD with public suffixes such as co.uk
+- маркеры разрезов sld, midsld, endhost и их смещения
+- исправлен разбор SLD с составными зонами (co.uk)
 
-### 0.21.2
+## 0.21.2
 
-- fix(engine): split did not build on a large ML-KEM ClientHello, added stream fallback
-- fix(lab): reassembling simulator broke on out-of-order segments
+- исправлен split на большом ClientHello (ML-KEM): добавлен stream fallback
+- исправлен reassembling-симулятор на сегментах в обратном порядке
 
-### 0.21.1
+## 0.21.1
 
-- fix(engine): refuse tlsrec on the path because it breaks TCP seq
-- fix(examples): move examples to length-preserving multisplit recipes
+- tlsrec больше не применяется на пути, потому что ломает TCP seq
+- примеры переведены на length-preserving multisplit
 
-### 0.21.0
+## 0.21.0
 
-- refactor(engine): stream-mode foundation over the whole reassembled ClientHello
-- fix(engine): tlsrec covers the full ClientHello instead of the first segment
+- заложена основа stream-режима для всего ClientHello
+- tlsrec работает по всему ClientHello, а не по первому сегменту
 
-### 0.20.0
+## 0.20.0
 
-- feat(lab): local DPI lab with client, server and DPI simulator
-- feat(lab): domain matrix, netem and MTU 1280 scenarios
-- docs(testing): document the lab and expected results
+- локальная DPI-лаборатория: клиент, сервер и DPI
+- сценарии доменов, netem и MTU 1280
+- документация лаборатории и ожидаемых результатов
 
-### 0.19.0
+## 0.19.0
 
-- feat(engine): multisplit over the whole stream with reverse order
-- feat(split): add sni_mid and host_mid positions
-- feat(examples): YouTube and SoundCloud moved to the working recipe
+- multisplit по всему потоку с обратным порядком
+- позиции sni_mid и host_mid
+- YouTube и SoundCloud переведены на рабочий рецепт
 
-### 0.18.0
+## 0.18.0
 
-- feat(quic): SHA-256, HMAC, HKDF and AES-GCM
-- feat(quic): decrypt Initial and extract SNI
-- feat(quic): crypto-valid fake Initial
-- feat(engine): match QUIC by domain, not only by IP
+- QUIC-крипто: SHA-256, HMAC, HKDF и AES-GCM
+- расшифровка Initial и извлечение SNI
+- крипто-валидный fake Initial
+- QUIC матчится по домену, а не только по IP
 
-### 0.17.0
+## 0.17.0
 
-- feat(quic): quic-desync step with fake Initial and IP fragmentation
-- feat(config): QUIC steps and datagram matching
+- quic-desync: fake Initial и IP-фрагментация настоящего
+- шаги QUIC в конфиге
 
-### 0.16.0
+## 0.16.0
 
-- feat(steps): add wssize and mss
-- feat(config): wildcard domains in lists
-- feat(examples): real lists for YouTube, SoundCloud, Discord and MSS
+- шаги wssize и mss
+- wildcard-домены в списках
+- реальные списки для YouTube, SoundCloud, Discord и MSS
 
-### 0.15.0
+## 0.15.0
 
-- feat(quic): udp and quic l7, port ranges and quic-block
-- feat(udp): IP fragmentation and tamper
-- feat(lab): QUIC netns stand
+- QUIC и UDP: l7, диапазоны портов, quic-block
+- IP-фрагментация и tamper для UDP
+- netns-стенд QUIC
 
-### 0.14.0
+## 0.14.0
 
-- feat(cli): add kestrel probe for offline profile checks
-- feat(engine): DPI classes for stateless, reassembling, checksum-aware and ech
-- feat(fake): delay, padencap and explicit TCP flags
+- kestrel probe для офлайн-проверки профиля
+- классы DPI: stateless, reassembling, checksum-aware, ech
+- опции fake: delay, padencap, TCP-флаги
 
-### 0.13.0
+## 0.13.0
 
-- feat(steps): tlsrec and oob
-- feat(fake): ts, datanoack, badack and custom pattern
-- feat(lab): netns stand for the new techniques
+- шаги tlsrec и oob
+- слои fake: ts, datanoack, badack и свой pattern
+- netns-стенд для новых техник
 
-### 0.12.0
+## 0.12.0
 
-- feat(fake): build fake ClientHello from the captured one with SNI rewrite
-- feat(lab): confirm the fake never reaches the server
+- fake ClientHello из захваченного, с подменой SNI
+- проверка, что fake не доходит до сервера
 
-### 0.11.0
+## 0.11.0
 
-- feat(config): schema v2 with TOML, lists and pipeline DSL
-- feat(config): domain and network matching
-- feat(cli): strategy from a string and config commands
+- контракт конфига v2: TOML, списки и pipeline-DSL
+- матчинг по домену и сети
+- стратегия из строки и команды config
 
-### 0.10.0
+## 0.10.0
 
-- feat(steps): ttl, dup and seqovl
-- feat(fake): repeat fake packets
+- шаги ttl, dup и seqovl
+- повтор fake-пакетов
 
-### 0.9.0
+## 0.9.0
 
-- feat(ip): IPv6 fragmentation
-- feat(fake): ipid, hopbyhop and hopbyhop2 layers
-- feat(shield): filter injected RST and ICMP redirect on ingress
-- fix(engine): ECH and no-SNI fallback
+- IPv6-фрагментация
+- слои fake: ipid, hopbyhop и hopbyhop2
+- фильтр инжектированных RST и ICMP redirect на ingress
+- fallback для ECH и потоков без SNI
 
-### 0.8.0
+## 0.8.0
 
-- feat(capture): annotated pcapng and blackbox without libpcap
-- feat(cli): ctl socket and status, dump commands
+- аннотированный pcapng и blackbox без libpcap
+- ctl-сокет и команды status и dump
 
-### 0.7.0
+## 0.7.0
 
-- feat(engine): strategy profile, host fallback, reason codes and counters
-- feat(cli): kestrel explain for a single packet without root
+- профиль стратегий, fallback по хосту, reason codes и счётчики
+- kestrel explain для одного пакета без root
 
-### 0.6.1
+## 0.6.1
 
-- feat(docs): flags.txt and a gate that keeps it in sync with the code
+- flags.txt и гейт соответствия флагов коду
 
-### 0.6.0
+## 0.6.0
 
-- refactor(tree): split src into split, desync, l7, packets and nfqueue
-- feat(split): IPv4 IP fragmentation
-- feat(docs): tree.txt and a gate for the source tree
+- src разделён на split, desync, l7, packets и nfqueue
+- IPv4-фрагментация
+- tree.txt и гейт дерева исходников
 
-### 0.5.0
+## 0.5.0
 
-- feat(fake): fake guard with a mandatory server-drop layer
-- feat(shield): drop reply RST and ICMP, detect fake leaks
-- feat(nft): notrack for fake packets
-- fix(asan): use-after-scope in the MD5 option builder
-- fix(fake): fake_ttl 0 now inherits the global TTL
+- fake guard с обязательным слоем, из-за которого сервер отбрасывает fake
+- щит дропает ответные RST и ICMP и ловит утечки fake
+- notrack для fake-пакетов
+- исправлен use-after-scope в сборке MD5-опции
+- fake_ttl = 0 наследует глобальный TTL
 
-### 0.4.0
+## 0.4.0
 
-- feat(split): positions, disorder and MTU segmentation
-- feat(engine): drop and raw plans with retransmit replay
-- fix(checksum): wrong IPv4 pseudo-header broke every TCP and UDP checksum
+- split: позиции, disorder и нарезка по MTU
+- планы drop и raw с повтором на ретрансмитах
+- исправлена ошибка IPv4 pseudo-header, ломавшая все TCP и UDP-чексуммы
 
-### 0.3.0
+## 0.3.0
 
-- feat(l7): TLS ClientHello with SNI and ECH, HTTP Host, stream reassembly
-- feat(engine): flow table, strategy matching and hold queue
-- fix(nfqueue): hold timeout raised so edge segments are not lost
+- L7: ClientHello с SNI и ECH, Host из HTTP, реассемблинг потока
+- таблица потоков, матчинг стратегий и hold-очередь
+- увеличен таймаут hold, чтобы не терять крайние сегменты
 
-### 0.2.0
+## 0.2.0
 
-- feat(packets): IPv4, IPv6, TCP and UDP parsing plus packet building
-- feat(test): golden fixtures and a GSO probe
-- fix(packets): IPv4 total length missing the header
-- fix(nfqueue): oversized GSO aggregates crashed the daemon
+- разбор IPv4, IPv6, TCP и UDP и сборка пакетов
+- golden-фикстуры и проба GSO
+- исправлена длина IPv4-пакета без заголовка
+- исправлено падение на больших GSO-агрегатах
 
-### 0.1.0
+## 0.1.0
 
-- feat(nft): table manager and ruleset generator
-- feat(nfqueue): pass-through with two queues and clean shutdown
-- feat(daemon): signalfd loop and systemd notification
-- feat(cli): doctor and selftest
-- feat(netns): pass-through and crash cleanup tests
-- feat(packaging): systemd unit and install scripts
-- fix(nfqueue): callback wrote to a freed object
+- менеджер nftables и генератор правил
+- nfqueue pass-through с двумя очередями и чистой остановкой
+- демон с signalfd и уведомлением systemd
+- команды doctor и selftest
+- netns-тесты pass-through и очистки после краха
+- systemd-юнит и скрипты установки
+- исправлена запись в освобождённый объект из callback nfqueue
 
-### 0.0.1
+## 0.0.1
 
-- feat(build): CMake presets and strict compiler flags
-- feat(cli): command dispatch with stable exit codes
-- feat(config): schema v1 with validation and canonical dump
-- feat(log): levels, subsystems and json format
-- feat(ci): size, layering and format gates
-- docs(adr): decision records process
+- CMake-пресеты и строгие флаги компилятора
+- диспетчер команд со стабильными кодами выхода
+- контракт конфига v1 с валидацией и каноническим дампом
+- уровни логов, подсистемы и json-формат
+- гейты размера, слоёв и формата
+- процесс ADR

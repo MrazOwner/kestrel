@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """Gate: CHANGELOG.md stays well-formed and in sync with the project version.
 
-Format (Serpantinum style):
+Format:
   * "# Changelog" first line;
-  * "### Unreleased" section for accumulated small fixes;
-  * released headings "### X.Y.Z", strictly descending;
-  * each release has at least one "- type(scope): text" bullet with an allowed
-    type prefix (feat, fix, perf, docs, chore, refactor, style, test, ci, build,
-    revert);
+  * "## Unreleased" section for accumulated small fixes;
+  * released headings "## X.Y.Z", strictly descending;
+  * each release is a plain list of "- " lines (no type prefixes);
   * plain readable text: no bold markers and no inline-code backticks;
   * newest released version equals project(kestrel VERSION ...) in CMakeLists.
 """
@@ -22,13 +20,9 @@ ROOT = Path(__file__).resolve().parent.parent
 CHANGELOG = ROOT / "CHANGELOG.md"
 CMAKE = ROOT / "CMakeLists.txt"
 
-HEADING = re.compile(r"^### (?P<ver>\d+\.\d+\.\d+)$")
+HEADING = re.compile(r"^## (?P<ver>\d+\.\d+\.\d+)$")
 VERSION = re.compile(r"project\(\s*kestrel\s+VERSION\s+(\d+\.\d+\.\d+)", re.S)
-BULLET = re.compile(
-    r"^- (feat|fix|perf|docs|chore|refactor|style|test|ci|build|revert)"
-    r"(\([a-z0-9_/-]+\))?: \S"
-)
-TYPES = "feat, fix, perf, docs, chore, refactor, style, test, ci, build, revert"
+
 
 
 def version_key(text: str) -> tuple[int, ...]:
@@ -42,16 +36,16 @@ def main() -> int:
 
     if not lines or lines[0].strip() != "# Changelog":
         errors.append("CHANGELOG.md must start with '# Changelog'")
-    if "### Unreleased" not in text:
-        errors.append("missing '### Unreleased' section (small fixes accumulate there)")
+    if "## Unreleased" not in text:
+        errors.append("missing '## Unreleased' section (small fixes accumulate there)")
 
     released: list[tuple[tuple[int, ...], str, int]] = []
     for idx, line in enumerate(lines):
         m = HEADING.match(line)
         if m:
             released.append((version_key(m.group("ver")), m.group("ver"), idx))
-        elif line.startswith("## [") or line.startswith("### ["):
-            errors.append(f"line {idx + 1}: old heading style {line!r} (use '### X.Y.Z')")
+        elif line.startswith("### ") or line.startswith("## ["):
+            errors.append(f"line {idx + 1}: old heading style {line!r} (use '## X.Y.Z')")
 
     if not released:
         errors.append("no released version headings found")
@@ -68,8 +62,6 @@ def main() -> int:
         for ln in body:
             if not ln.startswith("- "):
                 errors.append(f"{ver}: entry is not a bullet: {ln!r}")
-            elif not BULLET.match(ln):
-                errors.append(f"{ver}: entry needs a type prefix ({TYPES}): {ln!r}")
 
     # Plain readable text: no markdown decoration around words.
     if "**" in text:
