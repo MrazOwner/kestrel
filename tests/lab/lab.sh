@@ -106,10 +106,8 @@ cleanup() {
       [ -f "$TMP_ROOT/$f" ] && cp "$TMP_ROOT/$f" "$RUN_DIR/logs/$f" 2>/dev/null
     done
   fi
-  if [ "$KEEP" -eq 1 ] && [ -n "$RUN_DIR" ]; then
-    say "lab: kept logs in $RUN_DIR (namespaces removed; use --keep with a single scenario for a live netns)"
-  elif [ -n "$RUN_DIR" ]; then
-    rm -rf "$RUN_DIR"
+  if [ -n "$RUN_DIR" ]; then
+    say "lab: report kept in $RUN_DIR (remove with: lab.sh clean-results)"
   fi
   rm -rf "$TMP_ROOT/$RUN_ID" 2>/dev/null
   exit "$code"
