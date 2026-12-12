@@ -93,7 +93,7 @@ cleanup() {
   for pid in "$KESTREL_PID" "$SIM_PID" "$SINK_PID" "$SERVER_PID"; do
     [ -n "$pid" ] && kill -TERM "$pid" 2>/dev/null
   done
-  sleep 0.2
+  sleep 0.3
   for pid in "$KESTREL_PID" "$SIM_PID" "$SINK_PID" "$SERVER_PID"; do
     [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null
   done
@@ -184,7 +184,14 @@ start_sim() {  # $1=mode, extra flags from env DROP_BADSUM/REQUIRE_TS
 }
 
 stop_sim() {
-  [ -n "$SIM_PID" ] && kill -TERM "$SIM_PID" 2>/dev/null
+  [ -n "$SIM_PID" ] || return 0
+  kill -TERM "$SIM_PID" 2>/dev/null
+  local i
+  for i in $(seq 1 40); do
+    kill -0 "$SIM_PID" 2>/dev/null || break
+    sleep 0.05
+  done
+  kill -KILL "$SIM_PID" 2>/dev/null
   wait "$SIM_PID" 2>/dev/null
   SIM_PID=""
 }
@@ -211,7 +218,14 @@ start_kestrel() {  # $1=config path (or "-" for no kestrel)
 }
 
 stop_kestrel() {
-  [ -n "$KESTREL_PID" ] && kill -TERM "$KESTREL_PID" 2>/dev/null
+  [ -n "$KESTREL_PID" ] || return 0
+  kill -TERM "$KESTREL_PID" 2>/dev/null
+  local i
+  for i in $(seq 1 60); do
+    kill -0 "$KESTREL_PID" 2>/dev/null || break
+    sleep 0.05
+  done
+  kill -KILL "$KESTREL_PID" 2>/dev/null
   wait "$KESTREL_PID" 2>/dev/null
   KESTREL_PID=""
   rm -f /tmp/kestrel-0.sock
@@ -272,6 +286,7 @@ record() {  # name domain expect got seconds
 
 scenario_tls() {  # name expect dpi cfg domain
   local name="$1" expect="$2" dpi="$3" cfg="$4" domain="$5"
+  say "-> $name (dpi=$dpi, domain=$domain)"
   start_sim "$dpi" || { SKIP=$((SKIP + 1)); return; }
   start_kestrel "$cfg" || { stop_sim; SKIP=$((SKIP + 1)); return; }
   local got; got=$(tls_request "$domain")
@@ -284,6 +299,7 @@ scenario_tls() {  # name expect dpi cfg domain
 
 scenario_quic() {  # name expect dpi cfg domain
   local name="$1" expect="$2" dpi="$3" cfg="$4" domain="$5"
+  say "-> $name (dpi=$dpi, domain=$domain)"
   : >"$TMP_ROOT/sink.log"
   start_sim "$dpi" || { SKIP=$((SKIP + 1)); return; }
   start_kestrel "$cfg" || { stop_sim; SKIP=$((SKIP + 1)); return; }
@@ -380,9 +396,13 @@ main() {
 
   case "$MODE" in
     all)
+      say "=== TLS/SNI matrix ==="
       run_tls_matrix
+      say "=== domain matrix ==="
       run_domain_matrix
+      say "=== QUIC matrix ==="
       run_quic_matrix
+      say "=== network matrix ==="
       run_net_tests
       ;;
     tls) run_tls_matrix ;;

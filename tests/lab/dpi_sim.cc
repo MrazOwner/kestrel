@@ -396,11 +396,16 @@ int main(int argc, char** argv) {
   }
   nfq_set_mode(queue, NFQNL_COPY_PACKET, 0xFFFF);
   const int fd = nfq_fd(handle);
+  // Bound the receive wait so SIGTERM is always observed promptly (a blocking
+  // recv would keep `wait` in lab.sh stuck forever).
+  timeval receive_timeout{};
+  receive_timeout.tv_usec = 200000;
+  setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive_timeout, sizeof(receive_timeout));
   std::vector<char> buffer(65536);
   while (g_stop == 0) {
     const ssize_t received = recv(fd, buffer.data(), buffer.size(), 0);
     if (received < 0) {
-      if (errno == EINTR) {
+      if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK) {
         continue;
       }
       break;
