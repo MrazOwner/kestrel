@@ -200,8 +200,20 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, where + ".dupsid: requires source=real-ch");
       }
       if (!step.pattern.empty() && step.kind != StepKind::seqovl && step.kind != StepKind::fake &&
-          step.kind != StepKind::oob && step.kind != StepKind::quic_desync) {
-        return fail(Err::config, where + ".pattern: only used by seqovl/fake/oob/quic-desync");
+          step.kind != StepKind::oob && step.kind != StepKind::quic_desync &&
+          step.kind != StepKind::udp_fake) {
+        return fail(Err::config,
+                    where + ".pattern: only used by seqovl/fake/oob/quic-desync/udp-fake");
+      }
+      if (!step.blob.empty() && step.kind != StepKind::udp_fake) {
+        return fail(Err::config, where + ".blob: only used by 'udp-fake'");
+      }
+      if (step.kind == StepKind::udp_fake && step.blob.empty() && step.pattern.empty()) {
+        return fail(Err::config, where + ".blob or .pattern: required for 'udp-fake'");
+      }
+      if (step.kind == StepKind::udp_fake && (step.repeats == 0 || step.repeats > 16)) {
+        return fail(Err::config, where + ".repeats: expected 1..16 for 'udp-fake', got " +
+                                     str::from_u64(step.repeats));
       }
       if (!step.pattern.empty() && !str::parse_hex(step.pattern).has_value()) {
         return fail(Err::config, where + ".pattern: invalid hex string");

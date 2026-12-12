@@ -4,6 +4,25 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.25.0] - 2026-12-12
+
+### Добавлено (UDP-fake для Discord RTC, из RawVeil best.conf)
+
+- Шаг `udp-fake(blob=<file>, repeats=N)` (или `pattern=<hex>`): N fake
+  датаграмм с захваченным payload, низким TTL и тем же 5-tuple, затем
+  настоящая датаграмма (replace_original). Блоб грузится при разборе конфига.
+- `l7 = "stun" | "rtp"`: детект STUN (magic cookie 0x2112A442) и RTP (v2),
+  чтобы UDP/443 STUN не путался с QUIC; `l7 = udp` покрывает stun/rtp.
+- nft: UDP-очередь создаётся и для stun/rtp-стратегий.
+- `examples/blobs/`: active_discord.bin (RTP 1200B) и stun2.bin (STUN 120B).
+- `examples/ab/ds3-tls-multisplit3-voice-fake.toml`: Discord TLS как в best.conf
+  + voice fake на 19294-19344/50000-50100 + stun fake на UDP/443.
+- Lab: сценарий `udp_fake_delivery` — реальный датаграм приходит один раз,
+  движок армит N fake (fakes_armed). Lab: 32/32 PASS.
+- Тестов 225 (+2: STUN/RTP классификация, udp-fake план).
+- `examples/proven/discord-best.toml` — подтверждённый рабочий Discord TLS
+  (multisplit midsld segments=3 reverse).
+
 ## [0.24.0] - 2026-12-12
 
 ### Добавлено (multisplit segments, из RawVeil best.conf)

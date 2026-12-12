@@ -26,7 +26,8 @@ std::string port_set(const std::vector<std::uint16_t>& ports) {
 std::string udp_port_set(const cfg::Config& config) {
   std::vector<std::string> entries;
   for (const cfg::Strategy& strategy : config.strategies) {
-    if (strategy.l7 != cfg::L7::quic && strategy.l7 != cfg::L7::udp) {
+    if (strategy.l7 != cfg::L7::quic && strategy.l7 != cfg::L7::udp &&
+        strategy.l7 != cfg::L7::stun && strategy.l7 != cfg::L7::rtp) {
       continue;
     }
     for (const std::uint16_t port : strategy.dports) {

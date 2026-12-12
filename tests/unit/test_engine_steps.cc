@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -283,4 +284,37 @@ TEST(engine_steps_quic_desync_emits_fakes_and_fragments) {
                      plan.emissions[3].bytes.end());
   std::vector<std::uint8_t> original(packet->begin() + 20, packet->end());
   CHECK(reassembled == original);
+}
+
+TEST(engine_steps_udp_fake_emits_decoys_then_real) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50001;
+  spec.dport = 50002;
+  const std::vector<std::uint8_t> real = {0x00, 0x01, 0x00, 0x08, 0x21, 0x12, 0xA4, 0x42};
+  spec.payload = real;
+  const auto packet = kestrel::pkt::build_udp(spec);
+  CHECK(packet.has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+
+  kestrel::cfg::Step step;
+  step.kind = kestrel::cfg::StepKind::udp_fake;
+  step.repeats = 3;
+  step.pattern = "deadbeef";
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({step}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 4u);  // 3 decoys + the real datagram
+  CHECK_EQ(plan.fakes, 3u);
+  const auto decoy = kestrel::pkt::parse(plan.emissions[0].bytes);
+  CHECK(decoy.has_value());
+  CHECK(decoy->ttl < 64);            // dies on the path
+  CHECK_EQ(decoy->payload_len, 4u);  // pattern bytes
+  CHECK_EQ(decoy->payload()[0], 0xde);
+  const auto last = kestrel::pkt::parse(plan.emissions[3].bytes);
+  CHECK(last.has_value());
+  CHECK_EQ(last->payload_len, real.size());
+  CHECK(std::equal(real.begin(), real.end(), last->payload().begin()));
 }

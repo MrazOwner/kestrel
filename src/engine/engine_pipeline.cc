@@ -12,6 +12,7 @@
 #include "engine/engine_watch.h"
 #include "l7/l7.h"
 #include "l7/l7_tls.h"
+#include "l7/l7_udp.h"
 #include "log/log.h"
 #include "packets/pkt_flow.h"
 #include "packets/pkt_ipv4.h"
@@ -199,8 +200,11 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     const unsigned dport_high = view.bytes[view.l4_offset + 2];
     const unsigned dport_low = view.bytes[view.l4_offset + 3];
     const std::uint16_t dport = static_cast<std::uint16_t>((dport_high << 8u) | dport_low);
-    MatchInput input =
-        make_match_input(view, dport, dport == 443 ? l7::Proto::quic : l7::Proto::udp, false);
+    l7::Proto udp_proto = l7::classify_udp(view.payload());
+    if (udp_proto == l7::Proto::udp && dport == 443) {
+      udp_proto = l7::Proto::quic;
+    }
+    MatchInput input = make_match_input(view, dport, udp_proto, false);
     // QUIC hides SNI inside the Initial, but the Initial keys are derivable from
     // the DCID: decrypt it (best effort) so domain lists work for QUIC too.
     std::string quic_sni;
@@ -236,6 +240,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     PendingPlan plan;
     if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
       plan.drop_ids.push_back(id);
+      stats_.fakes_armed += plan.fakes;
       ++stats_.split_plans;
       log_debug(log::Sub::eng, log::Event::packet_trace, "udp plan ready",
                 {{"reason", plan.reason}, {"emissions", str::from_u64(plan.emissions.size())}});

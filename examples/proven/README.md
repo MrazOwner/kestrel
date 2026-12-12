@@ -30,3 +30,11 @@ applying the same `split(at=midsld) -> disorder(at=midsld)` recipe to
 SoundCloud and Discord TLS/gateway/CDN. QUIC and Discord voice (UDP/WebRTC)
 are intentionally untouched. To be validated on the provider before it can be
 called proven.
+
+## discord-best.toml (proven for Discord startup/messages)
+
+- Date: 2026-12-12
+- Origin: `examples/ab/ds3-tls-multisplit3.toml`
+- TLS recipe from RawVeil best.conf: `multisplit(at=midsld, repeats=3) -> disorder`.
+- Confirmed by the user: Discord launches and messages work (voice/RTC still
+  needed its own fix).

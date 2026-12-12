@@ -39,8 +39,27 @@ std::optional<std::size_t> match_strategy(const cfg::Config& config, const Match
     }
 
     if (strategy.l7 != cfg::L7::any) {
-      const l7::Proto expected = strategy.l7 == cfg::L7::tls ? l7::Proto::tls : l7::Proto::http;
-      if (input.proto != expected) {
+      const bool matches = [&]() {
+        switch (strategy.l7) {
+          case cfg::L7::tls:
+            return input.proto == l7::Proto::tls;
+          case cfg::L7::http:
+            return input.proto == l7::Proto::http;
+          case cfg::L7::quic:
+            return input.proto == l7::Proto::quic || input.proto == l7::Proto::udp;
+          case cfg::L7::udp:
+            return input.proto == l7::Proto::udp || input.proto == l7::Proto::quic ||
+                   input.proto == l7::Proto::stun || input.proto == l7::Proto::rtp;
+          case cfg::L7::stun:
+            return input.proto == l7::Proto::stun;
+          case cfg::L7::rtp:
+            return input.proto == l7::Proto::rtp;
+          case cfg::L7::any:
+            return true;
+        }
+        return false;
+      }();
+      if (!matches) {
         continue;
       }
     }

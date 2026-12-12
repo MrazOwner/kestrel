@@ -1,0 +1,10 @@
+schema_version = 2
+table = "klab"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[strategy.udp_fake]
+l7 = "udp"
+dports = [443]
+do = "udp-fake(pattern=00112233445566778899aabbccddeeff, repeats=3)"

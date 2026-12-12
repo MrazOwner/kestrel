@@ -8,7 +8,15 @@
 
 namespace kestrel::l7 {
 
-enum class Proto : std::uint8_t { unknown = 0, tls = 1, http = 2, quic = 3, udp = 4 };
+enum class Proto : std::uint8_t {
+  unknown = 0,
+  tls = 1,
+  http = 2,
+  quic = 3,
+  udp = 4,
+  stun = 5,
+  rtp = 6
+};
 
 struct Info {
   Proto proto{Proto::unknown};

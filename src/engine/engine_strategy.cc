@@ -39,7 +39,13 @@ bool l7_matches(const CompiledStrategy& strategy, l7::Proto proto) {
       // QUIC detection is port-based (UDP at the configured dports).
       return proto == l7::Proto::quic || proto == l7::Proto::udp;
     case cfg::L7::udp:
-      return proto == l7::Proto::udp || proto == l7::Proto::quic;
+      // Plain UDP strategies also cover STUN/RTP voice traffic.
+      return proto == l7::Proto::udp || proto == l7::Proto::quic || proto == l7::Proto::stun ||
+             proto == l7::Proto::rtp;
+    case cfg::L7::stun:
+      return proto == l7::Proto::stun;
+    case cfg::L7::rtp:
+      return proto == l7::Proto::rtp;
   }
   return false;
 }

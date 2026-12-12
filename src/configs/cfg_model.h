@@ -16,7 +16,7 @@ namespace kestrel::cfg {
 inline constexpr std::uint32_t k_schema_version = 2;
 
 // Fields are append-only. Renaming a field is a breaking change.
-enum class L7 : std::uint8_t { any = 0, tls = 1, http = 2, quic = 3, udp = 4 };
+enum class L7 : std::uint8_t { any = 0, tls = 1, http = 2, quic = 3, udp = 4, stun = 5, rtp = 6 };
 
 enum class Fooling : std::uint8_t {
   ttl = 0,
@@ -49,6 +49,7 @@ enum class StepKind : std::uint8_t {
   mss = 14,
   quic_desync = 15,
   multisplit = 16,
+  udp_fake = 17,
 };
 
 struct Step {
@@ -62,6 +63,9 @@ struct Step {
   // Zero means the technique default (1 fake copy, 2 dup copies).
   std::uint16_t overlap{0};
   std::uint8_t repeats{0};
+  // 'udp-fake': captured fake datagram file (loaded at config time).
+  std::string blob;
+  std::vector<std::uint8_t> blob_data;
   // 'seqovl': prefix payload as hex ("00ff..."); empty means zero-filled.
   std::string pattern;
   // 'fake': SNI to put into the fake ClientHello (source=real-ch).

@@ -95,6 +95,7 @@ SOCKS-style proxy that rewrites the whole stream). Use split/seqovl instead.
 | quic_fakeonly_blocked | quic_sni | quic_fakeonly.toml | sink receives nothing (fake-only does not hide SNI) |
 | quic_block_udp443 | quic_block | quic_desync.toml | sink receives nothing |
 | quic_block_tcp_fallback | quic_block | multisplit.toml | TLS ok |
+| udp_fake_delivery | none | udp_fake.toml | real datagram arrives once, engine arms N udp-fake decoys (`fakes_armed`) |
 | netem_multisplit | none + 5% loss/10ms/reorder | multisplit.toml | TLS ok |
 | mtu1280_multisplit | none, MTU 1280 | multisplit.toml | TLS ok AND `emissions_sent >= 2` (stream chunks are capped at 1200) |
 | mtu1280_quic_desync | quic_sni, MTU 1280 | quic_desync.toml | sink receives the Initial |

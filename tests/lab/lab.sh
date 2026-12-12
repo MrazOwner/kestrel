@@ -432,8 +432,38 @@ run_quic_matrix() {
   scenario_tls  "quic_block_tcp_fallback" ok quic_block "$LAB_DIR/scenarios/multisplit.toml"   "www.youtube.com"
 }
 
+scenario_udp_fake() {  # name expect_real expect_fakes dpi cfg
+  local name="$1" expect_real="$2" expect_fakes="$3" dpi="$4" cfg="$5"
+  say "-> $name (udp-fake decoys + real datagram)"
+  restart_services
+  sleep 0.15
+  start_sim "$dpi" || { SKIP=$((SKIP + 1)); return; }
+  start_kestrel "$cfg" || { stop_sim; SKIP=$((SKIP + 1)); return; }
+  : >"$TMP_ROOT/sink.log"
+  ip netns exec "$CLIENT_NS" python3 - "$SERVER_IP" <<'PY' || true
+import socket
+import sys
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.sendto(b"REAL-UDP-PAYLOAD", (sys.argv[1], 443))
+sock.close()
+PY
+  sleep 0.5
+  local real fakes
+  real=$(grep -c '^recv ' "$TMP_ROOT/sink.log" 2>/dev/null || true)
+  stop_kestrel
+  # fakes_armed is flushed in the shutdown statistics line.
+  fakes=$(grep -oE 'fakes_armed=[0-9]+' "$TMP_ROOT/kestrel.log" 2>/dev/null | tail -1 |
+          cut -d= -f2)
+  real="${real:-0}"; fakes="${fakes:-0}"
+  stop_sim
+  sleep 0.25
+  record "$name" "udp/443" "real=${expect_real},fakes=${expect_fakes}" \
+         "real=${real},fakes=${fakes}" "-"
+}
+
 run_net_tests() {
   apply_netem
+  scenario_udp_fake "udp_fake_delivery" 1 3 none "$LAB_DIR/scenarios/udp_fake.toml"
   scenario_tls "netem_multisplit" ok none "$LAB_DIR/scenarios/multisplit.toml" "www.youtube.com"
   clear_netem
   set_mtu 1280

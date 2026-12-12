@@ -224,6 +224,8 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
       step.overlap = static_cast<std::uint16_t>(*number);
     } else if (key == "pattern") {
       step.pattern = *value;
+    } else if (key == "blob") {
+      step.blob = *value;
     } else if (key == "repeats" || key == "count") {
       const auto number = parse_number(*value, error, value_offset);
       if (!number) {
@@ -364,6 +366,8 @@ Result<Step> parse_step(Cursor& cursor, DoError& error) {
     step.kind = StepKind::quic_desync;
   } else if (name == "multisplit") {
     step.kind = StepKind::multisplit;
+  } else if (name == "udp-fake") {
+    step.kind = StepKind::udp_fake;
   } else if (name == "drop") {
     step.kind = StepKind::drop;
   } else if (name == "accept") {

@@ -1,0 +1,25 @@
+# Discord-only, exact TLS recipe from RawVeil best.conf:
+#   multisplit, split_sni=midsld, segments=3, split_reverse=1.
+# Voice is passthrough here (RTC fake needs the udp-fake feature, next step).
+# Voice ports follow best.conf: UDP 19294-19344, 50000-50100.
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+discord      = { file = "../lists/discord-full.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
+
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "multisplit(at=midsld, repeats=3) -> disorder"
+
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "accept"

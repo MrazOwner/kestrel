@@ -673,6 +673,37 @@ Result<Config> parse_config(std::string_view text, std::string_view path) {
   if (!ran) {
     return std::unexpected(ran.error());
   }
+  // Load udp-fake blobs now: the packet path must not touch the filesystem.
+  const std::string config_path(path);
+  const std::size_t slash = config_path.find_last_of('/');
+  const std::string base_dir =
+      slash == std::string::npos ? std::string() : config_path.substr(0, slash + 1);
+  for (Config& config = parser.config; auto& strategy : config.strategies) {
+    for (cfg::Step& step : strategy.steps) {
+      if (step.blob.empty()) {
+        continue;
+      }
+      std::string resolved = step.blob;
+      if (resolved.front() != '/') {
+        resolved = base_dir + resolved;
+      }
+      std::ifstream input(resolved, std::ios::binary);
+      if (!input.is_open()) {
+        return fail(Err::config, "cannot open udp-fake blob '" + resolved + "'");
+      }
+      input.seekg(0, std::ios::end);
+      const std::streamoff size = input.tellg();
+      input.seekg(0, std::ios::beg);
+      if (size <= 0 || size > 65535) {
+        return fail(Err::config, "invalid udp-fake blob size in '" + resolved + "'");
+      }
+      step.blob_data.resize(static_cast<std::size_t>(size));
+      input.read(reinterpret_cast<char*>(step.blob_data.data()), size);
+      if (!input) {
+        return fail(Err::config, "cannot read udp-fake blob '" + resolved + "'");
+      }
+    }
+  }
   return parser.config;
 }
 

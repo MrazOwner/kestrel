@@ -32,6 +32,7 @@ add_library(
   packets/pkt_build.cc
   packets/pkt_rewrite.cc
   l7/l7.cc
+  l7/l7_udp.cc
   l7/l7_tls.cc
   l7/l7_tls_ch.cc
   l7/l7_tls_build.cc

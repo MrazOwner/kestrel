@@ -219,6 +219,43 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         plan.reason = "multisplit needs the whole ClientHello (stream plan)";
         return false;
       }
+      case cfg::StepKind::udp_fake: {
+        if (first_packet.l4 != pkt::L4Proto::udp) {
+          plan.reason = "udp-fake requires a UDP packet";
+          return false;
+        }
+        std::vector<std::uint8_t> blob = step.blob_data;
+        if (blob.empty() && !step.pattern.empty()) {
+          const auto parsed = str::parse_hex(step.pattern);
+          if (!parsed.has_value()) {
+            plan.reason = "udp-fake: invalid pattern hex";
+            return false;
+          }
+          blob = *parsed;
+        }
+        if (blob.empty()) {
+          plan.reason = "udp-fake: empty blob";
+          return false;
+        }
+        const unsigned count = step.repeats == 0 ? 1u : step.repeats;
+        const std::uint8_t ttl =
+            step.fake_ttl == 0 ? default_ttl : desync::resolve_fake_ttl(step.fake_ttl, default_ttl);
+        plan.emissions.clear();
+        for (unsigned copy = 0; copy < count; ++copy) {
+          const auto fake = build_udp_packet(first_packet, blob, ttl, /*break_checksum=*/false);
+          if (!fake) {
+            plan.reason = "udp-fake: cannot build the decoy datagram";
+            return false;
+          }
+          plan.emissions.push_back(Emission{*fake});
+        }
+        // Re-emit the original datagram: fakes are decoys only.
+        plan.emissions.push_back(Emission{
+            std::vector<std::uint8_t>(first_packet.bytes.begin(), first_packet.bytes.end())});
+        plan.fakes = count;
+        plan.reason = "udp-fake repeats=" + str::from_u64(count);
+        return true;
+      }
       case cfg::StepKind::quic_desync: {
         if (first_packet.l4 != pkt::L4Proto::udp) {
           plan.reason = "quic-desync: packet is not UDP";

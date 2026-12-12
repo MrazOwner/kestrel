@@ -1,0 +1,33 @@
+# Discord: TLS exactly as in RawVeil best.conf (multisplit midsld segments=3
+# reverse) + voice/STUN fake datagrams from best.conf:
+#   discord_voice: UDP 19294-19344,50000-50100, fake active_discord x6
+#   discord_stun:  UDP 443 STUN, fake stun2 x6
+# Fakes carry a low TTL (fake_ttl=8) and die before the media server; the real
+# datagram is re-emitted after them.
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+discord      = { file = "../lists/discord-full.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
+
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443]
+do = "multisplit(at=midsld, repeats=3) -> disorder"
+
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "udp-fake(blob=../blobs/active_discord.bin, repeats=6)"
+
+[strategy.discord_stun]
+lists = ["discord_nets"]
+l7 = "stun"
+dports = [443]
+do = "udp-fake(blob=../blobs/stun2.bin, repeats=6)"

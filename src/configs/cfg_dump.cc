@@ -232,18 +232,19 @@ std::string schema_json() {
   "strategy_fields": {
     "name": "table suffix, unique, non-empty",
     "dports": "array of u16 or \"lo-hi\" ranges, empty means any port",
-    "l7": "any|tls|http|quic|udp",
+    "l7": "any|tls|http|quic|udp|stun|rtp",
     "lists": "array of [lists] names; empty means any host (fallback strategy)",
     "hosts": "array of host patterns, exact or parent domain",
     "do": "pipeline DSL: step(args) -> step(args) -> ..."
   },
   "step_fields": {
-    "do": "split|disorder|ipfrag|tlsrec|oob|tamper|wssize|mss|quic-desync|fake|ttl|dup|seqovl|drop|accept|quic-block",
+    "do": "split|multisplit|disorder|ipfrag|tlsrec|oob|tamper|wssize|mss|quic-desync|udp-fake|fake|ttl|dup|seqovl|drop|accept|quic-block",
     "at": "position: abs:N|sni|host|sni+N|sni-N|host+N|host-N (split/disorder/ipfrag)",
     "ttl": "u8, 0..32; 0 means inherit the global fake_ttl (fake/ttl)",
     "fool": "ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2|ts|datanoack|badack joined with +",
     "overlap": "u16, 1..1024 (seqovl)",
-    "pattern": "hex payload (seqovl prefix, fake/oob byte)",
+    "pattern": "hex payload (seqovl prefix, fake/oob byte, udp-fake fallback)",
+    "blob": "file path with a captured fake datagram (udp-fake)",
     "repeats": "u8, 0..16 (fake/dup copies)",
     "sni": "fake SNI override (source=real-ch, stage 2)",
     "source": "blob | real-ch",
