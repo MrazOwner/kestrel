@@ -63,3 +63,10 @@ toggles full-art mode: on kitty/WezTerm/ghostty the **real 256px PNG** is shown
 through the kitty graphics protocol (as Serpantinum does in `logo_pixel.py`);
 everywhere else the logo is scaled by whole numbers (crisp, no blur). Set
 `KESTREL_MENU_KITTY=0` to force the text renderer.
+
+Colours: the sheet is anti-aliased, so the generator clusters its flat colours
+(23 dominant exact colours) and maps every pixel (alpha == 0 is the only
+transparent case) to the nearest one - no semi-transparent holes. Near-black
+outline is recoloured to dark brown so it stays visible on the dark terminal;
+`KESTREL_MENU_LIFT=0` restores the original outline colour exactly. For exact
+1:1 colours the terminal must report truecolor (`COLORTERM=truecolor`).

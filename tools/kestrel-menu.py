@@ -439,9 +439,15 @@ def scale_grid(grid, scale):
     return out
 
 
+LIFT_ENABLED = os.environ.get("KESTREL_MENU_LIFT", "1").lower() not in ("0", "false", "no")
+
+
 def lift_dark(rgb):
-    """Near-black outline colours disappear on a dark terminal; lighten them."""
-    if rgb is not None and sum(rgb) < 78:
+    """Near-black outline colours disappear on a dark terminal; lighten them.
+
+    Set KESTREL_MENU_LIFT=0 to keep the original sprite colours exactly.
+    """
+    if LIFT_ENABLED and rgb is not None and sum(rgb) < 78:
         return (64, 48, 36)
     return rgb
 

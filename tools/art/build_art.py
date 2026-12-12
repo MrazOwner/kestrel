@@ -28,15 +28,27 @@ OUT_MODULE = HERE.parent / "kestrel_art.py"
 OUT_PREVIEW = HERE.parent / "kestrel-menu-art.png"
 SHEET = HERE / "kestrel-sheet-256.png"
 BG = (16, 18, 24)
-LETTERS = "0123456789abcdefghijklmnop"
+LETTERS = "0123456789abcdefghijklmnopqrstuvwxyz"
 CELL = 64
 COLS = ROWS = 4
 
 
-def exact_palette(img, max_colors=14):
-    counts = Counter(p for p in img.convert("RGBA").getdata() if p[3] > 128)
-    colors = [c[:3] for c, _ in counts.most_common(max_colors)]
-    return sorted(set(colors), key=lambda c: c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1)
+def exact_palette(img, max_colors=32, merge=20, min_count=25):
+    """Cluster the flat colours of the sheet; keep the dominant exact colour of
+    each cluster so downscaling does not invent/shift colours."""
+    counts = Counter(c[:3] for c in img.convert("RGBA").getdata() if c[3] > 200)
+    reps = []                       # [color, count]
+    for color, n in counts.most_common():
+        for rep in reps:
+            if sum((a - b) ** 2 for a, b in zip(color, rep[0])) < merge ** 2:
+                rep[1] += n
+                break
+        else:
+            reps.append([color, n])
+    reps = [r for r in reps if r[1] >= min_count]
+    reps.sort(key=lambda r: -r[1])
+    colors = [r[0] for r in reps[:max_colors]]
+    return sorted(colors, key=lambda c: c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1)
 
 
 def nearest(palette, rgb):
@@ -65,7 +77,7 @@ def grid_from_image(img, palette):
         row = []
         for x in range(img.width):
             r, g, b, a = img.getpixel((x, y))
-            row.append("." if a < 96 else LETTERS[nearest(palette, (r, g, b))])
+            row.append("." if a == 0 else LETTERS[nearest(palette, (r, g, b))])
         rows.append("".join(row))
     return tuple(rows)
 
