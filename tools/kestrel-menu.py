@@ -780,6 +780,7 @@ class App:
         self.art_full = False
         self.kitty = kitty_supported() and self.term.tty
         self.kitty_geo = None
+        self.kitty_pending = None
         self.kitty_sent = False
 
     def notify(self, text, seconds=2.2):
@@ -1014,6 +1015,36 @@ class App:
             lines.append(th.style("v back to info · Esc back · q quit", fg=th.c_muted))
             return lines[:rows]
 
+        if self.kitty and os.path.isfile(KITTY_IMAGE):
+            cells_w = 0
+            for cand in (72, 64, 56, 48, 40, 32):
+                if cand <= width - 2 and cand // 2 + 11 <= rows:
+                    cells_w = cand
+                    break
+            if cells_w:
+                art_rows = cells_w // 2
+                lines = [""] * art_rows
+                room = rows - art_rows - 2
+                big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
+                mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
+                if room >= 7 and big_w <= width - 2:
+                    wm = wordmark(th, "KESTREL-MENU", "big")
+                elif room >= 6 and mid_w <= width - 2:
+                    wm = wordmark(th, "KESTREL-MENU", "mid")
+                else:
+                    wm = []
+                if wm:
+                    lines.append("")
+                    lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
+                if len(lines) + 4 <= rows:
+                    lines.append("")
+                    lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
+                    lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
+                if len(lines) + 2 <= rows:
+                    lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
+                self.kitty_pending = (cells_w, art_rows)
+                return lines[:rows]
+
         art = render_halfblock(SPRITE, th)                # 40x22 cells
         if SPRITE_56 is not None:
             big_art = render_halfblock(SPRITE_56, th)      # 56x31 cells
@@ -1037,6 +1068,36 @@ class App:
         if len(lines) + 2 <= rows:
             lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
         return lines[:rows]
+
+        if self.kitty and os.path.isfile(KITTY_IMAGE):
+            cells_w = 0
+            for cand in (72, 64, 56, 48, 40, 32):
+                if cand <= width - 2 and cand // 2 + 11 <= rows:
+                    cells_w = cand
+                    break
+            if cells_w:
+                art_rows = cells_w // 2
+                lines = [""] * art_rows
+                room = rows - art_rows - 2
+                big_w = dwidth(wordmark(th, "KESTREL-MENU", "big")[0])
+                mid_w = dwidth(wordmark(th, "KESTREL-MENU", "mid")[0])
+                if room >= 7 and big_w <= width - 2:
+                    wm = wordmark(th, "KESTREL-MENU", "big")
+                elif room >= 6 and mid_w <= width - 2:
+                    wm = wordmark(th, "KESTREL-MENU", "mid")
+                else:
+                    wm = []
+                if wm:
+                    lines.append("")
+                    lines += [th.style(line, fg=th.c_accent_hi, bold=True) for line in wm]
+                if len(lines) + 4 <= rows:
+                    lines.append("")
+                    lines.append(th.style("kestrel-menu · trial UI prototype", fg=th.c_sub))
+                    lines.append(th.style("no logic · no network · no telemetry", fg=th.c_muted))
+                if len(lines) + 2 <= rows:
+                    lines += ["", th.style("↑↓ move · v full art · Esc back · q quit", fg=th.c_muted)]
+                self.kitty_pending = (cells_w, art_rows)
+                return lines[:rows]
 
         art = render_halfblock(SPRITE, th)                # 40x22 cells
         if SPRITE_56 is not None:
@@ -1096,6 +1157,7 @@ class App:
         return self.render_info(label, self.detail_lines(self.box_width(width) - 4), width, height)
 
     def render(self):
+        self.kitty_pending = None
         lines = self.render_body()
         rows, cols = self.term.rows, self.term.cols
         if 0 < len(lines) < rows:
@@ -1105,6 +1167,10 @@ class App:
         for line in lines:
             gap = max(0, (cols - dwidth(line)) // 2)
             centred.append(" " * gap + line)
+        if self.kitty_pending and self.kitty:
+            cells_w, cells_h = self.kitty_pending
+            pad = (rows - len(lines)) // 2 if 0 < len(lines) < rows else 0
+            self.kitty_geo = (cells_w, cells_h, max(0, (cols - cells_w) // 2), pad)
         return centred
 
     # -- input ----------------------------------------------------------------

@@ -43,7 +43,7 @@ def nearest(palette, rgb):
                key=lambda i: sum((a - b) ** 2 for a, b in zip(rgb, palette[i])))
 
 
-def pixel_grid(img, palette, w, h, alpha_threshold=96):
+def pixel_grid(img, palette, w, h, alpha_threshold=96, denoise=False):
     """Majority-vote downscale to a w x h letter grid (crisp, no averaging)."""
     src = img.convert("RGBA")
     sw, sh = src.size
@@ -66,15 +66,15 @@ def pixel_grid(img, palette, w, h, alpha_threshold=96):
             if not counts or sum(counts.values()) / max(1, total) < 0.3:
                 row.append(-1)
                 continue
-            dark = {i for i, c in enumerate(palette) if sum(c) < 190}
-            total_ink = sum(counts.values())
-            best, best_n = max(counts.items(), key=lambda kv: kv[1])
-            # Isolated dark outline pixels read as noise after downscaling:
-            # only keep a dark cell when dark pixels really dominate.
-            if best in dark and best_n / total_ink < 0.55:
-                colored = [(i, n) for i, n in counts.items() if i not in dark]
-                if colored:
-                    best = max(colored, key=lambda kv: kv[1])[0]
+            best = max(counts.items(), key=lambda kv: kv[1])[0]
+            if denoise:
+                dark = {i for i, c in enumerate(palette) if sum(c) < 190}
+                total_ink = sum(counts.values())
+                best_n = counts[best]
+                if best in dark and best_n / total_ink < 0.55:
+                    colored = [(i, n) for i, n in counts.items() if i not in dark]
+                    if colored:
+                        best = max(colored, key=lambda kv: kv[1])[0]
             row.append(best)
         rows.append(row)
     return rows

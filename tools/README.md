@@ -49,7 +49,13 @@ same half-block cells as the TUI, so it matches the interactive About screen.
 
 The wordmark is `KESTREL-MENU` in the ANSI-shadow style (╗ ╔ ═ ║), three
 sizes; the About screen prefers the larger 56x62 logo and the whole layout is
-vertically centred like Serpantinum's screens. On About, `v`
+vertically centred like Serpantinum's screens.
+
+On About the real 256px PNG is shown through the kitty graphics protocol
+whenever the terminal supports it (kitty/WezTerm/ghostty) - that is the
+pixel-exact artwork, not a terminal approximation. Without graphics support it
+falls back to the clean half-block logo. Override with
+`KESTREL_MENU_KITTY=0` (force text) or `=1` (force graphics). On About, `v`
 toggles full-art mode: on kitty/WezTerm/ghostty the **real 256px PNG** is shown
 through the kitty graphics protocol (as Serpantinum does in `logo_pixel.py`);
 everywhere else the logo is scaled by whole numbers (crisp, no blur). Set
