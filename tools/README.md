@@ -37,9 +37,10 @@ Next iteration (real logic, not this prototype): git-based update/rollback
 (staged replace, checksum, health check, rollback), systemd/service actions,
 config validation via `kestrel config check`, zero telemetry guarantee.
 
-Art: the scene is a 64x58 pixel grid rendered to terminal cells with half
-blocks; the header uses a cropped 24x24 mark and a 7-row block wordmark that is
-picked by terminal width. `kestrel-menu-art.png` is the sprite preview.
+Art: the scene is a 64x64 pixel grid rendered to terminal cells with half
+blocks; the header uses a smaller mark and a multi-size wordmark picked by
+terminal width. `kestrel-menu-art.png` is the sprite preview and
+`kestrel-menu-anim.gif` previews the logo animation.
 
 The art source is `tools/art/kestrel-256.png` (256x256). The generator
 auto-trims transparent margins (`tools/art/kestrel-tight.png`, used by the kitty
@@ -70,3 +71,11 @@ transparent case) to the nearest one - no semi-transparent holes. Near-black
 outline is recoloured to dark brown so it stays visible on the dark terminal;
 `KESTREL_MENU_LIFT=0` restores the original outline colour exactly. For exact
 1:1 colours the terminal must report truecolor (`COLORTERM=truecolor`).
+
+Logo animation: the current sprite is shifted along a small float path
+(8 frames, 220 ms each). It runs on the main screen and on About only, so the
+rest of the UI stays cheap; Service state is cached for a second. Toggle it in
+Settings, the value is persisted in the menu state file. With kitty graphics
+the same frames are generated in memory as PNG (no Pillow at runtime) and sent
+through the kitty protocol; without graphics the text renderer animates the
+half-block mark.
