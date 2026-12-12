@@ -12,8 +12,7 @@ on:
       - ".github/workflows/windows-build.yml"
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 jobs:
   build:
@@ -51,39 +50,6 @@ jobs:
             configure.log
             build.log
           if-no-files-found: ignore
-
-      - name: Commit build log on failure
-        if: failure()
-        shell: pwsh
-        run: |
-          $log = ""
-          foreach ($f in @("configure.log", "build.log")) {
-            if (Test-Path $f) { $log += "`n=== $f ===`n" + (Get-Content $f -Raw) }
-          }
-          Set-Content -Path ci-windows-error.log -Value $log
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ci-windows-error.log
-          git commit -m "ci: windows build failure log [skip ci]" || exit 0
-          git push
-
-      - name: Report build failure to an issue
-        if: failure()
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            let log = 'no log';
-            for (const f of ['configure.log', 'build.log']) {
-              if (fs.existsSync(f)) { log += '\n=== ' + f + ' ===\n' + fs.readFileSync(f, 'utf8'); }
-            }
-            const body = 'Windows build failed for ' + context.sha + '\n\n```\n' + log.slice(-60000) + '\n```';
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title: 'CI windows build failure ' + context.sha.slice(0, 8),
-              body
-            });
 
       - name: Stage runnable folder
         shell: pwsh
