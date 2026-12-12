@@ -226,3 +226,8 @@ src/app/lifecycle.cc|merged|4|startup/shutdown sequence lives in app/daemon
 src/app/lifecycle.h|merged|4|
 src/desync/desync.cc|merged|4|registry is engine_steps dispatching Technique
 src/desync/desync.h|merged|4|
+src/windows/win_app.cc|done||
+src/windows/win_commands.cc|done||
+src/windows/win_divert.cc|done||
+src/windows/win_divert.h|done||
+src/windows/win_common.h|done||

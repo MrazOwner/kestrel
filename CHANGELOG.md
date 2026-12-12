@@ -27,6 +27,8 @@
 - QUIC: реалистичный fake Initial с ALPN h3, transport parameters и key_share
 - quic-desync: аргумент alpn и пример examples/ab/quic-realistic.toml
 - lab: сценарий quic_realistic_initial проверяет расшифровку fake, его дроп и доставку только реального Initial
+- windows: минимальный backend на WinDivert вне nftables/NFQUEUE, сборка по CMake, запуск all-best в foreground
+- docs: инструкция по сборке и ограничения Windows-версии
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

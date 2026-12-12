@@ -1,5 +1,4 @@
-add_library(
-  kestrel_core STATIC
+set(KESTREL_CORE_SOURCES
   util/str.cc
   util/time.cc
   util/checksum.cc
@@ -66,56 +65,76 @@ add_library(
   engine/engine_fallback.cc
   engine/engine_watch.cc
   engine/engine_explain.cc
-  nfqueue/nft_rules.cc
-  nfqueue/nft.cc
-  capture/capture_annotate.cc
-  capture/capture_pcapng.cc
-  capture/capture_ring.cc
-  capture/capture_policy.cc
-  capture/capture.cc
-  nfqueue/nfq.cc
-  nfqueue/nfq_loop.cc
-  nfqueue/nfq_verdict.cc
-  nfqueue/nfq_queue_stats.cc
-  nfqueue/raw_emit.cc
-  app/caps.cc
-  app/signals.cc
-  app/sdnotify.cc
   app/cli_global.cc
   app/cli_dispatch.cc
-  app/app.cc
-  app/daemon.cc
-  app/doctor.cc
-  app/selftest.cc
   app/cmd_run.cc
   app/cmd_config.cc
   app/cmd_version.cc
-  app/cmd_doctor.cc
-  app/cmd_selftest.cc
   app/cmd_explain.cc
-  app/ctl.cc
-  app/cmd_status.cc
   app/cmd_probe.cc
-  app/cmd_dump.cc
 )
+
+if(WIN32)
+  # Windows replaces nftables/NFQUEUE with WinDivert and the systemd daemon
+  # with a foreground administrator process. The engine is shared unchanged.
+  list(APPEND KESTREL_CORE_SOURCES
+    windows/win_app.cc
+    windows/win_divert.cc
+    windows/win_commands.cc
+  )
+else()
+  list(APPEND KESTREL_CORE_SOURCES
+    nfqueue/nft_rules.cc
+    nfqueue/nft.cc
+    capture/capture_annotate.cc
+    capture/capture_pcapng.cc
+    capture/capture_ring.cc
+    capture/capture_policy.cc
+    capture/capture.cc
+    nfqueue/nfq.cc
+    nfqueue/nfq_loop.cc
+    nfqueue/nfq_verdict.cc
+    nfqueue/nfq_queue_stats.cc
+    nfqueue/raw_emit.cc
+    app/caps.cc
+    app/signals.cc
+    app/sdnotify.cc
+    app/app.cc
+    app/daemon.cc
+    app/doctor.cc
+    app/selftest.cc
+    app/cmd_doctor.cc
+    app/cmd_selftest.cc
+    app/ctl.cc
+    app/cmd_status.cc
+    app/cmd_dump.cc
+  )
+endif()
+
+add_library(kestrel_core STATIC ${KESTREL_CORE_SOURCES})
 
 target_include_directories(
   kestrel_core
   PUBLIC ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/gen
 )
 
-target_link_libraries(
-  kestrel_core
-  PUBLIC PkgConfig::NFTABLES PkgConfig::NFQUEUE PkgConfig::MNL
-)
-
-target_compile_definitions(
-  kestrel_core
-  PRIVATE
-    KESTREL_LIBNFTABLES_VERSION="${NFTABLES_VERSION}"
-    KESTREL_LIBNFQUEUE_VERSION="${NFQUEUE_VERSION}"
-    KESTREL_LIBMNL_VERSION="${MNL_VERSION}"
-)
+if(WIN32)
+  target_include_directories(kestrel_core PUBLIC ${WINDIVERT_INCLUDE_DIR})
+  target_link_libraries(kestrel_core PUBLIC ${WINDIVERT_LIBRARY})
+  target_compile_definitions(kestrel_core PRIVATE KESTREL_WINDOWS=1)
+else()
+  target_link_libraries(
+    kestrel_core
+    PUBLIC PkgConfig::NFTABLES PkgConfig::NFQUEUE PkgConfig::MNL
+  )
+  target_compile_definitions(
+    kestrel_core
+    PRIVATE
+      KESTREL_LIBNFTABLES_VERSION="${NFTABLES_VERSION}"
+      KESTREL_LIBNFQUEUE_VERSION="${NFQUEUE_VERSION}"
+      KESTREL_LIBMNL_VERSION="${MNL_VERSION}"
+  )
+endif()
 
 add_executable(kestrel main.cc)
 target_link_libraries(kestrel PRIVATE kestrel_core)

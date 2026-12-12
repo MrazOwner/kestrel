@@ -1,6 +1,10 @@
 #include "log/log.h"
 
+#ifdef _WIN32
+#include <io.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <cerrno>
 #include <string>
@@ -112,6 +116,10 @@ void bootstrap_error(std::string_view message) {
   line.append(message);
   line.push_back('\n');
 
+#ifdef _WIN32
+  static_cast<void>(std::fwrite(line.data(), 1, line.size(), stderr));
+  static_cast<void>(std::fflush(stderr));
+#else
   std::size_t offset = 0;
   while (offset < line.size()) {
     const ssize_t written = ::write(STDERR_FILENO, line.data() + offset, line.size() - offset);
@@ -123,6 +131,7 @@ void bootstrap_error(std::string_view message) {
     }
     offset += static_cast<std::size_t>(written);
   }
+#endif
 }
 
 }  // namespace kestrel::log
