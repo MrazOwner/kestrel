@@ -153,6 +153,7 @@ bool tcp_has_timestamps(std::span<const std::uint8_t> l4) {
 struct FlowState {
   std::uint32_t base_seq = 0;
   std::vector<std::uint8_t> stream;
+  std::vector<bool> present;  // which stream bytes were really received
   bool decided = false;
   bool blocked = false;
 };
@@ -225,15 +226,21 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
         return false;
       }
       flow.stream.insert(flow.stream.begin(), shift, 0);
+      flow.present.insert(flow.present.begin(), shift, false);
       flow.base_seq = seq;
       relative = 0;
     }
     if (relative >= 0 && static_cast<std::size_t>(relative) + payload.size() <= 65536) {
       if (flow.stream.size() < static_cast<std::size_t>(relative) + payload.size()) {
         flow.stream.resize(static_cast<std::size_t>(relative) + payload.size());
+        flow.present.resize(flow.stream.size(), false);
       }
       std::copy(payload.begin(), payload.end(),
                 flow.stream.begin() + static_cast<std::ptrdiff_t>(relative));
+      std::fill(flow.present.begin() + static_cast<std::ptrdiff_t>(relative),
+                flow.present.begin() + static_cast<std::ptrdiff_t>(relative) +
+                    static_cast<std::ptrdiff_t>(payload.size()),
+                true);
     }
     if (flow.decided) {
       return flow.blocked;
@@ -249,6 +256,11 @@ bool parse_blocked_tls(SimState& state, const std::uint8_t* ip, std::size_t /*le
     const std::size_t record_len = (static_cast<std::size_t>(stream[3]) << 8u) | stream[4];
     if (5 + record_len > stream.size()) {
       return false;
+    }
+    for (std::size_t i = 0; i < 5 + record_len; ++i) {
+      if (i >= flow.present.size() || !flow.present[i]) {
+        return false;  // still waiting for missing bytes, never decide early
+      }
     }
     const std::span<const std::uint8_t> handshake(stream.data() + 5, record_len);
     if (handshake.size() < 4 || handshake[0] != 1) {
