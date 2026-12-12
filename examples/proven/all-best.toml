@@ -2,7 +2,7 @@
 #
 # Every component was confirmed on the real provider separately:
 #   - YouTube TLS: split(at=midsld) -> disorder(at=midsld)      (youtube-best)
-#   - SoundCloud TLS: same recipe                                (golden copy)
+#   - SoundCloud TLS: ipfrag(abs:64)                             (soundcloud-best)
 #   - Discord TLS: multisplit(at=midsld, repeats=3) -> disorder  (discord-best)
 #   - Discord voice: udp-fake(active_discord x6) on 19294-19344/50000-50100
 #   - Discord STUN:  udp-fake(stun2 x6) on UDP/443 STUN
@@ -30,12 +30,12 @@ l7 = "tls"
 dports = [443]
 do = "split(at=midsld) -> disorder(at=midsld)"
 
-# Same proven length-preserving recipe for SoundCloud.
+# SoundCloud: IP fragmentation proved much faster than TLS reordering here.
 [strategy.soundcloud_tls]
 lists = ["soundcloud"]
 l7 = "tls"
 dports = [443]
-do = "split(at=midsld) -> disorder(at=midsld)"
+do = "ipfrag(abs:64)"
 
 # Discord TLS: exact RawVeil best.conf recipe (3 segments, reversed).
 [strategy.discord_tls]

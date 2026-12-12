@@ -22,11 +22,23 @@ set every future change is compared against.
 - STUN: `udp-fake(stun2 x6)` on UDP/443 STUN.
 - Result: Discord launches, messages load, RTC joins in milliseconds.
 
+## soundcloud-best.toml (proven 2026-12-12)
+
+- Strategy: TLS only, SoundCloud host lists, `ipfrag(abs:64)`.
+- Result: SoundCloud loads fast (the midsld+disorder recipe was noticeably
+  slow here; ipfrag(abs:32) also worked, abs:64 was chosen).
+- Run:
+  ```bash
+  sudo ./build/release/kestrel run --config examples/proven/soundcloud-best.toml \
+    --log-level=info --capture /tmp/sc-best.pcapng 2>&1 | tee /tmp/sc-best.log
+  ```
+
 ## all-best.toml (combined; components proven, combination needs one check)
 
 YouTube + SoundCloud + Discord in one daemon:
-YouTube/SoundCloud keep the proven 2-segment midsld+disorder recipe, Discord
-keeps the 3-segment multisplit + voice/STUN udp-fake recipes, QUIC untouched.
+YouTube keeps the proven 2-segment midsld+disorder recipe, SoundCloud uses
+ipfrag(abs:64), Discord keeps the 3-segment multisplit + voice/STUN udp-fake
+recipes, QUIC untouched.
 Run:
 ```bash
 sudo ./build/release/kestrel run --config examples/proven/all-best.toml \
