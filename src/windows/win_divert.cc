@@ -1,14 +1,15 @@
 #include "windows/win_divert.h"
 
-#include <shlobj.h>
-#include <windivert.h>
 #include <windows.h>
+
+#include <windivert.h>
 
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <span>
@@ -88,6 +89,7 @@ void reader_thread(PacketQueue& queue) {
       }
       std::fprintf(stderr, "kestrel: WinDivertRecv failed (error %lu)\n",
                    static_cast<unsigned long>(error));
+      ::InterlockedExchange(&g_stop, 1);
       break;
     }
     RawPacket packet;

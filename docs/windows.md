@@ -23,6 +23,9 @@ same CLI and the same config files. There is nothing to enable at runtime.
 
 ## Build
 
+Полная пошаговая инструкция для тестеров лежит в отдельном текстовом файле
+`BUILD-WINDOWS.txt` в корне репозитория. Ниже краткая версия.
+
 Requirements:
 
 - Windows 10/11 x64.

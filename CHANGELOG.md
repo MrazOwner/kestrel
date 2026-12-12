@@ -29,6 +29,7 @@
 - lab: сценарий quic_realistic_initial проверяет расшифровку fake, его дроп и доставку только реального Initial
 - windows: минимальный backend на WinDivert вне nftables/NFQUEUE, сборка по CMake, запуск all-best в foreground
 - docs: инструкция по сборке и ограничения Windows-версии
+- windows: отдельный текстовый файл BUILD-WINDOWS.txt со сборкой для тестеров
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

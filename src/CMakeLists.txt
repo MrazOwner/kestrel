@@ -120,7 +120,7 @@ target_include_directories(
 
 if(WIN32)
   target_include_directories(kestrel_core PUBLIC ${WINDIVERT_INCLUDE_DIR})
-  target_link_libraries(kestrel_core PUBLIC ${WINDIVERT_LIBRARY})
+  target_link_libraries(kestrel_core PUBLIC ${WINDIVERT_LIBRARY} advapi32)
   target_compile_definitions(kestrel_core PRIVATE KESTREL_WINDOWS=1)
 else()
   target_link_libraries(

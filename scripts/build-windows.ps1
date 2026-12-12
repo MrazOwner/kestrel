@@ -9,7 +9,7 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 cmake -S . -B $BuildDir -G Ninja -DCMAKE_BUILD_TYPE=$Configuration `
-  -DKESTREL_WINDIVERT_ROOT=$WinDivertRoot
+  -DKESTREL_WINDIVERT_ROOT="$WinDivertRoot"
 cmake --build $BuildDir
 
 $arch = "x64"

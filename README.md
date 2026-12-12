@@ -286,7 +286,8 @@ journalctl -u kestrel -n 50 --no-pager
 nftables/NFQUEUE используется WinDivert, запуск в foreground от
 администратора. Собирается отдельным бинарником на Windows, ОС выбирается
 при сборке, не в рантайме. Подробности, сборка и ограничения:
-[docs/windows.md](docs/windows.md).
+[docs/windows.md](docs/windows.md), пошаговая сборка —
+[BUILD-WINDOWS.txt](BUILD-WINDOWS.txt).
 
 ## Безопасность и ограничения
 

@@ -1,7 +1,5 @@
 #include "configs/cfg_toml.h"
 
-#include <sys/stat.h>
-
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>

@@ -7,6 +7,7 @@
 #endif
 
 #include <cerrno>
+#include <cstdio>
 #include <string>
 
 #include "util/str.h"

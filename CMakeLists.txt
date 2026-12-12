@@ -11,13 +11,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(KESTREL_SANITIZE "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
-if(KESTREL_SANITIZE)
+if(KESTREL_SANITIZE AND NOT MSVC)
   add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
 if(MSVC)
-  add_compile_options(/W4 /WX /EHs-c- /GR- /permissive-)
+  add_compile_options(/W4 /utf-8 /EHs-c- /GR- /permissive-)
   add_compile_definitions(_CRT_SECURE_NO_WARNINGS NOMINMAX)
 else()
   add_compile_options(
@@ -43,7 +43,9 @@ if(WIN32)
   find_path(WINDIVERT_INCLUDE_DIR windivert.h
             HINTS "${KESTREL_WINDIVERT_ROOT}" "${KESTREL_WINDIVERT_ROOT}/include")
   find_library(WINDIVERT_LIBRARY NAMES WinDivert windivert
-               HINTS "${KESTREL_WINDIVERT_ROOT}" "${KESTREL_WINDIVERT_ROOT}/lib")
+               HINTS "${KESTREL_WINDIVERT_ROOT}" "${KESTREL_WINDIVERT_ROOT}/x64"
+                     "${KESTREL_WINDIVERT_ROOT}/lib"
+                     "${KESTREL_WINDIVERT_ROOT}/lib/x64")
   if(NOT WINDIVERT_INCLUDE_DIR OR NOT WINDIVERT_LIBRARY)
     message(FATAL_ERROR
       "WinDivert SDK not found. Download WinDivert, then configure with "

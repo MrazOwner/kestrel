@@ -8,7 +8,8 @@
 #include "app/commands.h"
 #include "configs/cfg_cli.h"
 #include "configs/cfg_compile.h"
-#include "configs/cfg_dump.h"
+#include "configs/cfg_defaults.h"
+#include "configs/cfg_layers.h"
 #include "log/log.h"
 #include "util/result.h"
 #include "windows/win_common.h"
@@ -27,12 +28,8 @@ int compile_profile(int argc, char** argv) {
     print_command_help(stdout, "selftest");
     return 0;
   }
-  const auto config = cfg::load_config(*parsed);
-  if (!config) {
-    std::fprintf(stderr, "kestrel: %s\n", config.error().message.c_str());
-    return exit_code(config.error().code);
-  }
-  const auto compiled = cfg::compile(*config);
+  const cfg::LayeredConfig layered = cfg::apply_cli(cfg::make_default(), parsed->overrides);
+  const auto compiled = cfg::compile(layered.config);
   if (!compiled) {
     std::fprintf(stderr, "kestrel: %s\n", compiled.error().message.c_str());
     return exit_code(compiled.error().code);
