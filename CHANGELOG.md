@@ -24,6 +24,8 @@
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files
 - kestrel-menu: запуск демона в foreground с выбранным конфигом
+- kestrel-menu: start, enable и restart сами ставят пакет, если юнита нет
+- kestrel-menu: лог установки показывается в Diagnostics при ошибке
 
 ## 0.25.0
 

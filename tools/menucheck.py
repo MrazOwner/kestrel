@@ -102,21 +102,25 @@ def action_checks(module):
     if not any(c[:3] == ["systemctl", "enable", "kestrel.service"] for c in calls):
         errors.append("service_action enable did not run systemctl enable")
 
-    # start without an installed unit: clear message, no sudo prompt
+    # start without a unit: the menu asks for sudo to install first
     app.has_unit = lambda: False
+    app.sudo_ready = lambda: False
     app.sudo_prompt = None
+    app.pending_privileged = None
     app.service_action("start")
-    if app.sudo_prompt is not None:
-        errors.append("start without a unit asked for a sudo password")
-    if "unit not installed" not in app.toast:
-        errors.append("start without a unit did not explain the install step")
-    app.has_unit = lambda: True
+    if not app.sudo_prompt or "start kestrel" not in app.sudo_prompt.get("purpose", ""):
+        errors.append("start without a unit did not offer to install it")
+    app.cancel_sudo()
+    if app.pending_privileged is not None:
+        errors.append("cancelled install left a pending action behind")
 
-    # password prompt: wrong first, then right
+    # password prompt for enable: wrong first, then right
+    app.has_unit = lambda: True
     app.sudo_ready = lambda: False
     answers = iter([False, True])
     app.verify_sudo_password = lambda password: next(answers, False)
-    app.service_action("start")
+    calls.clear()
+    app.service_action("enable")
     if not app.sudo_prompt:
         errors.append("sudo prompt was not shown when the password was needed")
     app.handle_key("x")
@@ -126,7 +130,7 @@ def action_checks(module):
     app.handle_key("\r")
     if app.sudo_prompt is not None:
         errors.append("sudo prompt did not close after the correct password")
-    if not any(c[:3] == ["systemctl", "start", "kestrel.service"] for c in calls):
+    if not any(c[:3] == ["systemctl", "enable", "kestrel.service"] for c in calls):
         errors.append("pending action did not run after the password")
     return errors
 

@@ -847,6 +847,7 @@ class App:
         self.version_label = self.detect_version()
         self.sudo_prompt = None
         self.pending_privileged = None
+        self.install_log = ""
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
@@ -995,6 +996,7 @@ class App:
     def cancel_sudo(self):
         self.sudo_prompt = None
         self.pending_privileged = None
+        self.install_log = ""
         self.notify("cancelled", 2.0)
 
     def last_error(self, proc, limit=90):
@@ -1064,9 +1066,15 @@ class App:
         return items[0][1] if items else None
 
     def ensure_config_installed(self):
+        """Install the chosen config if missing or broken. Returns True if it wrote."""
         drop_in = "/etc/systemd/system/kestrel.service.d/config.conf"
-        if os.path.isfile("/etc/kestrel/kestrel.toml") and os.path.isfile(drop_in):
-            return
+        installed = "/etc/kestrel/kestrel.toml"
+        if os.path.isfile(installed) and os.path.isfile(drop_in):
+            if self.kestrel:
+                check = self._run([self.kestrel, "config", "check", "--config", installed])
+                if check is not None and check.returncode == 0:
+                    return False
+            # broken install (old relative paths or missing lists) -> reinstall
         path = self.pick_default_config()
         if not path:
             raise RuntimeError("no config found to install")
@@ -1079,6 +1087,7 @@ class App:
         self.install_config_privileged(prepared, files)
         self.state["config"] = path
         save_state(self.state)
+        return True
 
     def apply_config(self, path):
         if not os.path.isfile(path):
@@ -1112,23 +1121,91 @@ class App:
 
         self.start_privileged(action, "apply config")
 
+    def run_install_script(self):
+        script = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "packaging", "install.sh"))
+        if not os.path.isfile(script):
+            self.notify("packaging/install.sh not found", 3.0)
+            return 127
+        argv = [script] if os.geteuid() == 0 else ["sudo", "-n", script]
+        self._suspend()
+        print("\n$ " + " ".join(argv) + "\n")
+        lines = []
+        rc = 127
+        try:
+            proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True)
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    print(line, end="")
+                    lines.append(line)
+            rc = proc.wait()
+        except OSError as exc:
+            print(exc)
+            lines.append(str(exc))
+        self.install_log = "".join(lines[-60:])
+        if rc != 0 and "password is required" in self.install_log.lower():
+            need_password = True
+        else:
+            need_password = False
+        try:
+            subprocess.call(["sudo", "-n", "systemctl", "daemon-reload"])
+        except OSError:
+            pass
+        self._resume()
+        if need_password:
+            raise NeedSudo("password required")
+        return rc
+
+    def install_then(self, command, argv):
+        """Install the package if needed, then run the requested systemctl command."""
+        def run_action():
+            if not self.has_unit():
+                self.notify("installing kestrel...", 2.5)
+                rc = self.run_install_script()
+                if rc != 0 or not self.has_unit():
+                    tail = self.install_log.strip().splitlines()
+                    note = tail[-1][:80] if tail else f"install failed ({rc})"
+                    self.notify("install failed: " + note + " (Diagnostics)", 6.0)
+                    return
+            config_installed = False
+            if command == "start":
+                config_installed = self.ensure_config_installed()
+            run_argv = argv
+            if command == "start" and config_installed and self.service_state()[0] == "active":
+                run_argv = ["systemctl", "restart", "kestrel.service"]
+            proc = self.sudo_run(run_argv)
+            self.status_cache = (0.0, None)
+            if proc.returncode != 0:
+                self.notify(f"{command} failed: " + self.last_error(proc), 5.0)
+                return
+            if command == "start":
+                time.sleep(0.5)
+                if not self.kestrel_status():
+                    tail = self.journal_tail(4)
+                    note = "daemon not responding"
+                    if tail:
+                        note += ": " + tail.splitlines()[-1][:70]
+                    self.notify(note + " (Diagnostics)", 6.0)
+                    return
+            self.notify(f"{command}: ok", 3.0)
+
+        self.start_privileged(run_action, command + " kestrel")
+
     def service_action(self, command):
         if command == "install":
-            script = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "packaging", "install.sh"))
-            if not os.path.isfile(script):
-                self.notify("packaging/install.sh not found", 3.0)
-                return
-
             def install_action():
-                self._suspend()
-                argv = [script] if os.geteuid() == 0 else ["sudo", script]
-                print("\n$ " + " ".join(argv) + "\n")
-                rc = subprocess.call(argv)
-                if rc == 0 and os.geteuid() != 0:
-                    subprocess.call(["sudo", "systemctl", "daemon-reload"])
-                    rc = subprocess.call(["sudo", "systemctl", "enable", "--now", "kestrel.service"])
-                self._resume()
-                self.notify("install: " + ("ok" if rc == 0 else f"failed ({rc})"), 4.0)
+                rc = self.run_install_script()
+                if rc == 0 and not self.has_unit():
+                    rc = 1
+                if rc == 0:
+                    installed = self.ensure_config_installed()
+                    self.sudo_run(["systemctl", "enable", "kestrel.service"])
+                    proc = self.sudo_run(["systemctl", "restart" if installed else "start",
+                                          "kestrel.service"])
+                    if proc.returncode != 0:
+                        rc = proc.returncode
+                    self.status_cache = (0.0, None)
+                self.notify("install: " + ("ok" if rc == 0 else f"failed ({rc}), see Diagnostics"), 5.0)
 
             self.start_privileged(install_action, "install kestrel")
             return
@@ -1171,30 +1248,19 @@ class App:
         argv = commands.get(command)
         if argv is None:
             return
-        if command == "start" and not self.has_unit():
+        if command in ("start", "enable", "restart"):
+            self.install_then(command, argv)
+            return
+        if not self.has_unit():
             self.notify("unit not installed: press i to install", 4.0)
             return
 
         def run_action():
-            if command == "start":
-                if not self.has_unit():
-                    self.notify("unit not installed: press i to install", 4.0)
-                    return
-                self.ensure_config_installed()
             proc = self.sudo_run(argv)
             self.status_cache = (0.0, None)
             if proc.returncode != 0:
                 self.notify(f"{command} failed: " + self.last_error(proc), 5.0)
                 return
-            if command == "start":
-                time.sleep(0.4)
-                if not self.kestrel_status():
-                    tail = self.journal_tail(4)
-                    note = "daemon not responding"
-                    if tail:
-                        note += ": " + tail.splitlines()[-1][:70]
-                    self.notify(note + " (Diagnostics)", 6.0)
-                    return
             self.notify(f"{command}: ok", 3.0)
 
         self.start_privileged(run_action, command + " kestrel")
@@ -1367,6 +1433,11 @@ class App:
                      "daemon    " + ("running" if data else "not running"),
                      ""]
             tail = self.journal_tail(6)
+            if self.install_log.strip():
+                lines.append(th.style("install log (last lines)", fg=th.c_sub))
+                for line in self.install_log.strip().splitlines()[-4:]:
+                    lines.append(th.style(line[:78], fg=th.c_muted))
+                lines.append("")
             if tail:
                 lines.append(th.style("journal (last lines)", fg=th.c_sub))
                 for line in tail.splitlines()[-5:]:
