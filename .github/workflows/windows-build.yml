@@ -34,7 +34,10 @@ jobs:
           cmake --build build/windows --config Release 2>&1 |
             Tee-Object -FilePath build.log
           if ($LASTEXITCODE -ne 0) {
-            Get-Content configure.log -Tail 80 | ForEach-Object { Write-Host "::error::$_" }
+            Add-Content $env:GITHUB_STEP_SUMMARY "## Configure failure"
+            Add-Content $env:GITHUB_STEP_SUMMARY '```'
+            Get-Content configure.log -Raw | Add-Content $env:GITHUB_STEP_SUMMARY
+            Add-Content $env:GITHUB_STEP_SUMMARY '```'
             exit $LASTEXITCODE
           }
 
