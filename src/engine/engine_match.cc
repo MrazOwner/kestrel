@@ -6,6 +6,8 @@
 #include <string_view>
 #include <vector>
 
+#include <optional>
+#include <string>
 #include "util/str.h"
 
 namespace kestrel::engine {

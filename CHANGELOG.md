@@ -33,6 +33,7 @@
 - windows: build-windows.bat и run-windows.bat, WinDivert кладётся в third_party/windivert
 - windows: сборка находит любую версию Visual Studio/Build Tools через NMake
 - windows: WinDivert 2.2.2-A и лицензия добавлены в third_party
+- windows: исправлены MSVC-совместимость (includes, API WinDivert) и добавлена сборка через GitHub Actions
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

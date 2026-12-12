@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include <span>
 #include "desync/desync_checksum.h"
 #include "packets/pkt.h"
 

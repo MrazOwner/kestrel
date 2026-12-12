@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include <utility>
 #include "util/bytes.h"
 #include "util/rand.h"
 

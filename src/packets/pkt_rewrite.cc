@@ -1,4 +1,5 @@
 #include "packets/pkt_rewrite.h"
+#include <array>
 
 #include <cstddef>
 #include <cstdint>

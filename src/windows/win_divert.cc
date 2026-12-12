@@ -177,7 +177,7 @@ struct Backend {
       }
       return;
     }
-    address.direction = WINDIVERT_DIRECTION_OUTBOUND;
+    address.Outbound = 1;
     bool first = true;
     bool ok = true;
     for (const engine::Emission& emission : plan.emissions) {
@@ -231,7 +231,7 @@ struct Backend {
       return;
     }
     const std::uint32_t id = next_id++;
-    const bool egress = address.direction == WINDIVERT_DIRECTION_OUTBOUND;
+    const bool egress = address.Outbound != 0;
     const engine::Verdict verdict = pipeline.on_packet(*view, id, egress);
     if (verdict == engine::Verdict::hold) {
       if (held.size() >= k_max_holds) {
@@ -286,7 +286,7 @@ int run_intercept(const cfg::CompiledConfig& compiled) {
                  static_cast<unsigned long>(::GetLastError()));
     return 75;
   }
-  static_cast<void>(::WinDivertSetParam(g_handle, WINDIVERT_PARAM_QUEUE_LEN, k_queue_length));
+  static_cast<void>(::WinDivertSetParam(g_handle, WINDIVERT_PARAM_QUEUE_LENGTH, k_queue_length));
   static_cast<void>(::WinDivertSetParam(g_handle, WINDIVERT_PARAM_QUEUE_TIME, 2000));
   static_cast<void>(::SetConsoleCtrlHandler(console_handler, TRUE));
   ::InterlockedExchange(&g_stop, 0);

@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <string>
 
+#include <optional>
+#include <string_view>
 #include "util/str.h"
 #include "util/time.h"
 

@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+#include <string_view>
 #include "configs/cfg_model.h"
 #include "engine/engine_plan.h"
 #include "packets/pkt.h"

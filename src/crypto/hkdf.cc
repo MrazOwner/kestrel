@@ -1,4 +1,5 @@
 #include "crypto/hkdf.h"
+#include <array>
 
 #include <algorithm>
 #include <cstddef>

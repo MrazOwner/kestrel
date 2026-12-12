@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include <span>
 #include "packets/pkt.h"
 #include "util/result.h"
 

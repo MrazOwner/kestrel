@@ -1,4 +1,5 @@
 #include "engine/engine_steps.h"
+#include <array>
 
 #include <algorithm>
 #include <cstddef>
@@ -8,6 +9,9 @@
 #include <string>
 #include <vector>
 
+#include <span>
+#include <string_view>
+#include <utility>
 #include "desync/desync_dup.h"
 #include "desync/desync_seqovl.h"
 #include "desync/desync_ttl.h"

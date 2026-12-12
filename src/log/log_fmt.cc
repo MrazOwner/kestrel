@@ -2,6 +2,9 @@
 
 #include <array>
 #include <cstdio>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace kestrel::log {
 

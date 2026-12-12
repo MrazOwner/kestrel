@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <span>
 #include "packets/pkt_ipv4.h"
 #include "packets/pkt_ipv6.h"
 #include "packets/pkt_tcp.h"

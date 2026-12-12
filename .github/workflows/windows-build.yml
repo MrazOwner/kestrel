@@ -1,0 +1,51 @@
+name: windows-build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "third_party/windivert/**"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - ".github/workflows/windows-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build/windows -G "Visual Studio 17 2022" -A x64
+          -DKESTREL_WINDIVERT_ROOT="${{ github.workspace }}/third_party/windivert"
+
+      - name: Build
+        run: cmake --build build/windows --config Release
+
+      - name: Stage runnable folder
+        shell: pwsh
+        run: |
+          $exe = "build/windows/Release/kestrel.exe"
+          if (-not (Test-Path $exe)) { $exe = "build/windows/kestrel.exe" }
+          if (-not (Test-Path $exe)) { throw "kestrel.exe not found after build" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $exe dist
+          Copy-Item "third_party/windivert/x64/WinDivert.dll" dist
+          Copy-Item "third_party/windivert/x64/WinDivert64.sys" dist
+          Copy-Item "third_party/windivert/LICENSE.txt" dist
+          Copy-Item -Recurse "examples" "dist/examples"
+          Copy-Item "BUILD-WINDOWS.txt" dist
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kestrel-windows
+          path: dist
+          if-no-files-found: error

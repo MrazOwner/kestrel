@@ -1,6 +1,7 @@
 #include "log/log_event.h"
 
 #include <array>
+#include <string_view>
 
 namespace kestrel::log {
 

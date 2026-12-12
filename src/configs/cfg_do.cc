@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include <utility>
 #include "util/str.h"
 
 namespace kestrel::cfg {

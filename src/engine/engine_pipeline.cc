@@ -7,6 +7,9 @@
 #include <string>
 #include <vector>
 
+#include <span>
+#include <string_view>
+#include <utility>
 #include "desync/fake_guard.h"
 #include "engine/engine_steps.h"
 #include "engine/engine_watch.h"

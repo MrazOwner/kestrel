@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 
+#include <span>
 #include "util/bytes.h"
 #include "util/checksum.h"
 

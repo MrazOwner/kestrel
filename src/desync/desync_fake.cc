@@ -7,6 +7,8 @@
 #include <string_view>
 #include <vector>
 
+#include <span>
+#include <utility>
 #include "desync/desync_blob.h"
 #include "desync/desync_checksum.h"
 #include "desync/desync_ipopt.h"

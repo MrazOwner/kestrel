@@ -64,6 +64,15 @@ config, copy `examples/lists` and `examples/blobs` next to it.
 Stop with Ctrl+C. The backend accepts held packets on shutdown and prints
 counters.
 
+## GitHub Actions build (no local Visual Studio)
+
+The repository contains `.github/workflows/windows-build.yml`. Push to GitHub,
+open the Actions tab, select `windows-build` and press `Run workflow` (or push
+to `main`). After the run finishes, download the `kestrel-windows` artifact.
+It contains `kestrel.exe`, `WinDivert.dll`, `WinDivert64.sys`, the example
+profiles and `BUILD-WINDOWS.txt`, so it can be unpacked and run without a local
+Visual Studio and without a separate WinDivert download.
+
 ## What works and what does not
 
 Works:

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include <utility>
 #include "packets/pkt_rewrite.h"
 
 namespace kestrel::desync {

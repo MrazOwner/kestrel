@@ -5,6 +5,9 @@
 #include <string>
 #include <vector>
 
+#include <optional>
+#include <string_view>
+#include <utility>
 #include "log/log_fmt.h"
 #include "util/str.h"
 

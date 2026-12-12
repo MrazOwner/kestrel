@@ -1,3 +1,4 @@
+#include <array>
 #include "app/commands.h"
 
 #include <cstdint>

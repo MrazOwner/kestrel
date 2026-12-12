@@ -1,7 +1,9 @@
 #include "util/checksum.h"
+#include <array>
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace kestrel::checksum {
 

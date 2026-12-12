@@ -5,6 +5,8 @@
 #include <optional>
 #include <vector>
 
+#include <string>
+#include <string_view>
 #include "configs/cfg_compile.h"
 #include "configs/cfg_model.h"
 #include "engine/engine_explain.h"

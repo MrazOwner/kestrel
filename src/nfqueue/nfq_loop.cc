@@ -1,3 +1,4 @@
+#include <array>
 #include "nfqueue/nfq.h"
 
 #include <cerrno>

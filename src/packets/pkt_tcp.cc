@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <span>
 #include "util/bytes.h"
 
 namespace kestrel::pkt {

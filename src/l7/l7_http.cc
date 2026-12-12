@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 
+#include <span>
 #include "util/str.h"
 
 namespace kestrel::l7 {
