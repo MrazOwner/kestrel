@@ -2,39 +2,33 @@
 
 These files are captured **as-is** after a successful real-world test. Do not
 "clean them up" or merge them with experimental profiles: they are the reference
-set we compare every future change against.
+set every future change is compared against.
 
-## youtube-best.toml
+## youtube-best.toml (proven 2026-12-12)
 
-- Date: 2026-12-12
-- Origin: `examples/ab/11-yt-midsld-disorder.toml`
-- Run command:
-
+- Strategy: TLS only, YouTube host lists, `split(at=midsld) -> disorder(at=midsld)`.
+- Result: YouTube opens and plays at full speed (faster than the fastest VPN);
+  single split at SNI did not work.
+- Run:
   ```bash
   sudo ./build/release/kestrel run --config examples/proven/youtube-best.toml \
     --log-level=info --capture /tmp/yt-best.pcapng 2>&1 | tee /tmp/yt-best.log
   ```
 
-- Strategy: TLS only, YouTube host lists (`youtube`, `googlevideo`,
-  `youtube_user`), `split(at=midsld) -> disorder(at=midsld)`.
-- Result on the provider: YouTube works, page/video load at full speed
-  (faster than the fastest VPN available to the user). The single-split
-  `10-yt-split-sni.toml` did NOT work; `12-yt-midsld-seqovl12.toml` was not
-  needed for this result.
-- Notes: no fake packets in this profile; no Discord/SoundCloud/QUIC rules.
+## discord-best.toml (proven 2026-12-12)
 
-## all-best.toml (hypothesis, not yet proven)
+- TLS: `multisplit(at=midsld, repeats=3) -> disorder` (RawVeil best.conf recipe).
+- Voice: `udp-fake(active_discord x6)` on UDP 19294-19344 / 50000-50100.
+- STUN: `udp-fake(stun2 x6)` on UDP/443 STUN.
+- Result: Discord launches, messages load, RTC joins in milliseconds.
 
-Combined profile built by copying the proven YouTube strategy unchanged and
-applying the same `split(at=midsld) -> disorder(at=midsld)` recipe to
-SoundCloud and Discord TLS/gateway/CDN. QUIC and Discord voice (UDP/WebRTC)
-are intentionally untouched. To be validated on the provider before it can be
-called proven.
+## all-best.toml (combined; components proven, combination needs one check)
 
-## discord-best.toml (proven for Discord startup/messages)
-
-- Date: 2026-12-12
-- Origin: `examples/ab/ds3-tls-multisplit3.toml`
-- TLS recipe from RawVeil best.conf: `multisplit(at=midsld, repeats=3) -> disorder`.
-- Confirmed by the user: Discord launches and messages work (voice/RTC still
-  needed its own fix).
+YouTube + SoundCloud + Discord in one daemon:
+YouTube/SoundCloud keep the proven 2-segment midsld+disorder recipe, Discord
+keeps the 3-segment multisplit + voice/STUN udp-fake recipes, QUIC untouched.
+Run:
+```bash
+sudo ./build/release/kestrel run --config examples/proven/all-best.toml \
+  --log-level=info --capture /tmp/all-best.pcapng 2>&1 | tee /tmp/all-best.log
+```

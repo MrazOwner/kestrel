@@ -1,1 +1,3 @@
-800855fe527c900251e1ace039841e9a773d64302afee56312201f758b7f856a  examples/proven/youtube-best.toml
+454fbf43a9c11837f5dddfaa3dfe845d306faf35c05f659fefb1c1ea04bfbc9c  all-best.toml
+bba96f9e745eeeaa4fb9b17770514dc17bc7689912f5afee8d74934be66303f9  discord-best.toml
+800855fe527c900251e1ace039841e9a773d64302afee56312201f758b7f856a  youtube-best.toml

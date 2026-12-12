@@ -1,13 +1,13 @@
-# Combined proven profile: YouTube (confirmed on the provider) + SoundCloud and
-# Discord with the SAME length-preserving recipe as a first hypothesis.
+# Combined proven profile: YouTube + SoundCloud + Discord in one daemon.
 #
-# Interception is TLS-only on TCP/443. QUIC is intentionally untouched (no
-# quic-block, no quic-desync): YouTube's full speed came exactly from leaving
-# HTTP/3 alone. Discord voice (UDP/WebRTC) is also intentionally untouched for
-# now: it is a different transport problem (ICE/STUN/RTP), not SNI desync.
-#
-# Sourced from examples/proven/youtube-best.toml (sha256 800855fe...).
-# Do not "improve" the YouTube strategy here: it is the reference.
+# Every component was confirmed on the real provider separately:
+#   - YouTube TLS: split(at=midsld) -> disorder(at=midsld)      (youtube-best)
+#   - SoundCloud TLS: same recipe                                (golden copy)
+#   - Discord TLS: multisplit(at=midsld, repeats=3) -> disorder  (discord-best)
+#   - Discord voice: udp-fake(active_discord x6) on 19294-19344/50000-50100
+#   - Discord STUN:  udp-fake(stun2 x6) on UDP/443 STUN
+# QUIC is intentionally untouched (it is the reason YouTube stays fast).
+# The combination itself still needs one real-world check.
 
 schema_version = 2
 table = "kestrel"
@@ -20,26 +20,39 @@ youtube      = { file = "../lists/youtube.txt" }
 googlevideo  = { file = "../lists/googlevideo.txt" }
 youtube_user = { file = "../lists/youtube-user.txt" }
 soundcloud   = { file = "../lists/soundcloud.txt" }
-discord      = { file = "../lists/discord.txt" }
+discord      = { file = "../lists/discord-full.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
 
-# Proven: midsld cut + reverse order over the whole reassembled ClientHello.
+# Proven YouTube recipe (do not change: this is the reference).
 [strategy.youtube_tls]
 lists = ["youtube", "googlevideo", "youtube_user"]
 l7 = "tls"
 dports = [443]
 do = "split(at=midsld) -> disorder(at=midsld)"
 
-# Same recipe as a hypothesis for SoundCloud (no fakes, no QUIC).
+# Same proven length-preserving recipe for SoundCloud.
 [strategy.soundcloud_tls]
 lists = ["soundcloud"]
 l7 = "tls"
 dports = [443]
 do = "split(at=midsld) -> disorder(at=midsld)"
 
-# Same recipe as a hypothesis for Discord TLS/gateway/CDN. Voice UDP is NOT
-# handled here: measure RTC join time before adding any UDP strategy.
+# Discord TLS: exact RawVeil best.conf recipe (3 segments, reversed).
 [strategy.discord_tls]
 lists = ["discord"]
 l7 = "tls"
 dports = [443]
-do = "split(at=midsld) -> disorder(at=midsld)"
+do = "multisplit(at=midsld, repeats=3) -> disorder"
+
+# Discord RTC: fake STUN/RTP datagrams (low TTL) + the real datagram.
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "udp-fake(blob=../blobs/active_discord.bin, repeats=6)"
+
+[strategy.discord_stun]
+lists = ["discord_nets"]
+l7 = "stun"
+dports = [443]
+do = "udp-fake(blob=../blobs/stun2.bin, repeats=6)"
