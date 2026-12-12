@@ -20,6 +20,7 @@
 - kestrel-menu: настройки цвета и графики, сохраняются между запусками
 - kestrel-menu: случайный спрайт kestrel при запуске, r — другой спрайт
 - kestrel-menu: kitty graphics с запасным half-block
+- kestrel-menu: исправлено падение при смене цветовой схемы
 
 ## 0.25.0
 

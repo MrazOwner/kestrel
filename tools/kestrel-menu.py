@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""kestrel-menu — TRIAL UI prototype (no real logic).
+"""kestrel-menu - interactive console for kestrel.
 
-This is a visual/navigation prototype only: it never touches the network,
-systemd, files or the kestrel daemon. All actions are mocked with toasts.
-Modelled after Serpantinum's installer TUI: custom ANSI renderer, truecolor /
-256 / 16 / NO_COLOR fallbacks, framed cards, pixel-art logo (half blocks),
-responsive wordmark, key hints and a rollback/version picker screen.
+Live actions: service start/stop/restart/enable/disable/install, applying
+config profiles through a systemd drop-in, live daemon status from the control
+socket, colour schemes and graphics mode. Update and rollback are still mocked.
+Custom ANSI renderer with truecolor / 256 / 16 / NO_COLOR fallbacks, framed
+cards, pixel-art logo (half blocks or kitty graphics), responsive wordmark.
 
 Run:  python3 tools/kestrel-menu.py            (interactive)
       python3 tools/kestrel-menu.py --art      (print the logo art)
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import json
 import random
 import math
 import os

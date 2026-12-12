@@ -34,6 +34,9 @@ python3 tools/flagscheck.py .
 step "changelog check (CHANGELOG.md vs project version)"
 python3 tools/changelogcheck.py
 
+step "menu check (kestrel-menu screens, state, interactive run)"
+python3 tools/menucheck.py
+
 step "plain text check (no bold markers in markdown)"
 if grep -rq --include='*.md' --exclude-dir=build --exclude-dir=.git '\*\*' .; then
   echo "plain text: bold markers (**) are not allowed in markdown" >&2
