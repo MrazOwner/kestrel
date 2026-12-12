@@ -113,6 +113,54 @@ cleanup() {
   exit "$code"
 }
 
+start_server() {
+  : >"$TMP_ROOT/server.log"
+  ip netns exec "$SERVER_NS" openssl s_server -accept 443 -cert "$TMP_ROOT/cert.pem" \
+    -key "$TMP_ROOT/key.pem" -www -tls1_3 >"$TMP_ROOT/server.log" 2>&1 &
+  SERVER_PID=$!
+  local i
+  for i in $(seq 1 50); do
+    if ip netns exec "$SERVER_NS" ss -ltn 2>/dev/null | grep -q ':443'; then return 0; fi
+    sleep 0.05
+  done
+  return 0
+}
+
+stop_server() {
+  [ -n "$SERVER_PID" ] || return 0
+  kill -TERM "$SERVER_PID" 2>/dev/null
+  local i
+  for i in $(seq 1 20); do kill -0 "$SERVER_PID" 2>/dev/null || break; sleep 0.02; done
+  kill -KILL "$SERVER_PID" 2>/dev/null
+  wait "$SERVER_PID" 2>/dev/null
+  SERVER_PID=""
+}
+
+start_sink() {
+  : >"$TMP_ROOT/sink.log"
+  ip netns exec "$SERVER_NS" python3 "$LAB_DIR/quic_sink.py" "$TMP_ROOT/sink.log" 443 \
+    >"$TMP_ROOT/sink.stderr" 2>&1 &
+  SINK_PID=$!
+  sleep 0.1
+}
+
+stop_sink() {
+  [ -n "$SINK_PID" ] || return 0
+  kill -TERM "$SINK_PID" 2>/dev/null
+  local i
+  for i in $(seq 1 40); do kill -0 "$SINK_PID" 2>/dev/null || break; sleep 0.02; done
+  kill -KILL "$SINK_PID" 2>/dev/null
+  wait "$SINK_PID" 2>/dev/null
+  SINK_PID=""
+}
+
+restart_services() {
+  stop_server
+  stop_sink
+  start_server
+  start_sink
+}
+
 setup_net() {
   RUN_DIR="$RESULTS_ROOT/$RUN_ID"
   mkdir -p "$RUN_DIR" "$TMP_ROOT"
@@ -135,18 +183,8 @@ setup_net() {
   openssl req -x509 -newkey rsa:2048 -nodes -keyout "$TMP_ROOT/key.pem" -out "$TMP_ROOT/cert.pem" \
     -days 1 -subj "/CN=klab" -addext "$san" >/dev/null 2>&1
 
-  ip netns exec "$SERVER_NS" openssl s_server -accept 443 -cert "$TMP_ROOT/cert.pem" \
-    -key "$TMP_ROOT/key.pem" -www -tls1_3 >"$TMP_ROOT/server.log" 2>&1 &
-  SERVER_PID=$!
-  ip netns exec "$SERVER_NS" python3 "$LAB_DIR/quic_sink.py" "$TMP_ROOT/sink.log" 443 \
-    >"$TMP_ROOT/sink.stderr" 2>&1 &
-  SINK_PID=$!
-
-  local i
-  for i in $(seq 1 50); do
-    if ip netns exec "$SERVER_NS" ss -ltn 2>/dev/null | grep -q ':443'; then break; fi
-    sleep 0.1
-  done
+  start_server
+  start_sink
 
   # Queue arriving packets in prerouting (the inet-ingress hook + queue is not
   # supported by every kernel; prerouting is portable and equivalent for local
@@ -300,6 +338,8 @@ record() {  # name domain expect got seconds
 scenario_tls() {  # name expect dpi cfg domain
   local name="$1" expect="$2" dpi="$3" cfg="$4" domain="$5"
   say "-> $name (dpi=$dpi, domain=$domain)"
+  restart_services
+  sleep 0.15
   start_sim "$dpi" || { SKIP=$((SKIP + 1)); return; }
   start_kestrel "$cfg" || { stop_sim; SKIP=$((SKIP + 1)); return; }
   local got; got=$(tls_request "$domain")
@@ -307,13 +347,15 @@ scenario_tls() {  # name expect dpi cfg domain
   [ "$verdict" = "ok" ] && verdict="ok" || verdict="fail"
   stop_kestrel
   stop_sim
+  sleep 0.25
   record "$name" "$domain" "$expect" "$verdict" "$seconds"
 }
 
 scenario_quic() {  # name expect dpi cfg domain
   local name="$1" expect="$2" dpi="$3" cfg="$4" domain="$5"
   say "-> $name (dpi=$dpi, domain=$domain)"
-  : >"$TMP_ROOT/sink.log"
+  restart_services
+  sleep 0.15
   start_sim "$dpi" || { SKIP=$((SKIP + 1)); return; }
   start_kestrel "$cfg" || { stop_sim; SKIP=$((SKIP + 1)); return; }
   local sent; sent=$(quic_send "$domain")
@@ -322,6 +364,7 @@ scenario_quic() {  # name expect dpi cfg domain
   [ "$(sink_recv_count)" -gt 0 ] && got="recv"
   stop_kestrel
   stop_sim
+  sleep 0.25
   record "$name" "$domain" "$expect" "$got" "-"
 }
 
