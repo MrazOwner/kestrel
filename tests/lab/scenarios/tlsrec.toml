@@ -1,0 +1,13 @@
+schema_version = 2
+table = "klab"
+fail_open = true
+log_level = "info"
+
+[lists]
+domains = ["youtube.com", "www.youtube.com", "googlevideo.com", "rr1---sn-test.googlevideo.com", "soundcloud.com", "api-v2.soundcloud.com", "discord.com", "gateway.discord.gg"]
+
+[strategy.tls]
+lists = ["domains"]
+l7 = "tls"
+dports = [443]
+do = "tlsrec(at=sni)"

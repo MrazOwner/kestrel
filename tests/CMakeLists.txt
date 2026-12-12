@@ -169,3 +169,12 @@ set_tests_properties(
     SKIP_RETURN_CODE 77
     TIMEOUT 120
 )
+
+# Test-only lab tools: a DPI simulator and a QUIC probe. They are never installed.
+add_executable(lab_dpi_sim lab/dpi_sim.cc)
+target_link_libraries(lab_dpi_sim PRIVATE kestrel_core PkgConfig::NFQUEUE PkgConfig::MNL)
+set_target_properties(lab_dpi_sim PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+add_executable(lab_quic_probe lab/quic_probe.cc)
+target_link_libraries(lab_quic_probe PRIVATE kestrel_core)
+set_target_properties(lab_quic_probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})

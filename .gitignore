@@ -21,3 +21,7 @@ compile_commands.json
 /run/
 *.pcap
 *.pcapng
+
+tests/lab/tmp/
+tests/lab/results/
+tests/lab/certs/

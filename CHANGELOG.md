@@ -4,6 +4,24 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.20.0] - 2026-12-12
+
+### Добавлено (локальная DPI-лаборатория)
+
+- `tests/lab/lab.sh` — netns-only стенд «клиент + сервер + DPI-симулятор»,
+  автоочистка через trap, хост-сеть не трогается; команды all/tls/quic/matrix/
+  report/clean/clean-results, `--keep` для отладки.
+- `tests/lab/dpi_sim.cc` — тестовый DPI на ingress NFQUEUE: stateless-парсинг
+  ClientHello, reassembling-поток, checksum-aware (badsum/без TS), RST-модель,
+  QUIC-Initial расшифровка по RFC 9001 и блок по SNI, quic_block.
+- `tests/lab/quic_probe.cc` — крипто-валидный QUIC-клиент для сценариев;
+  `tests/lab/quic_sink.py` — UDP-приёмник с логом.
+- `tests/lab/scenarios/*.toml` — конфиги для матрицы (split, multisplit,
+  tlsrec, md5sig, fake badsum, quic-desync, passthrough).
+- TLS-сервер с SAN на youtube.com/googlevideo.com/soundcloud.com/discord.com;
+  сценарии domain-матрицы, QUIC, netem (5% loss/10ms/reorder), MTU 1280.
+- `docs/testing.md` — описание лаборатории и таблица ожидаемых результатов.
+
 ## [0.19.0] - 2026-12-11
 
 ### Добавлено (multisplit + reverse, как в best.conf)

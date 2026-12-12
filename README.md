@@ -120,6 +120,12 @@ ADR — [docs/decisions/README.md](docs/decisions/README.md) (ADR-7).
 ./build/debug/kestrel run --dry-run   # собрать конфиг и выйти
 ```
 
+## Тестовая DPI-лаборатория
+
+`sudo ./tests/lab/lab.sh all` поднимает локальную сеть в netns (клиент + сервер +
+симулятор DPI), гоняет матрицу TLS/QUIC/сетевых сценариев и печатает PASS/FAIL.
+Хост-сеть не изменяется; всё удаляется на выходе. Подробности: `docs/testing.md`.
+
 ## Разработка
 
 ```bash
