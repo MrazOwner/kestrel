@@ -879,3 +879,40 @@ do = "split(at=midsld) -> disorder(at=midsld)"
     CHECK(view->payload_len <= 1200u);
   }
 }
+
+TEST(pipeline_multisplit_segments_matches_rawveil_discord) {
+  // RawVeil best.conf discord_tls: multisplit, split_sni=midsld, segments=3,
+  // split_reverse=1. Our engine must produce exactly three reversed segments.
+  const auto hello = kestrel::testutil::build_client_hello("discord.com", 0);
+  const std::string text = R"CFG(
+schema_version = 2
+
+[strategy.discord_tls]
+l7 = "tls"
+dports = [443]
+do = "multisplit(at=midsld, repeats=3) -> disorder"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "ds3.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+  CHECK(harness.feed(hello, 920) == kestrel::engine::Verdict::hold);
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);
+  std::size_t total = 0;
+  std::uint32_t previous_seq = 0;
+  bool first = true;
+  for (const auto& emission : plans[0].emissions) {
+    const auto view = kestrel::pkt::parse(emission.bytes);
+    CHECK(view.has_value());
+    const auto tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
+    CHECK(tcp.has_value());
+    if (!first) {
+      CHECK(tcp->seq < previous_seq);  // split_reverse=1: tail goes first
+    }
+    previous_seq = tcp->seq;
+    first = false;
+    total += view->payload_len;
+  }
+  CHECK_EQ(total, hello.size());
+}

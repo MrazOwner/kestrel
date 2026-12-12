@@ -215,6 +215,10 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
             "use split/seqovl instead";
         return false;
       }
+      case cfg::StepKind::multisplit: {
+        plan.reason = "multisplit needs the whole ClientHello (stream plan)";
+        return false;
+      }
       case cfg::StepKind::quic_desync: {
         if (first_packet.l4 != pkt::L4Proto::udp) {
           plan.reason = "quic-desync: packet is not UDP";
@@ -419,6 +423,24 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
       case cfg::StepKind::seqovl:
         seqovl_step = &step;
         break;
+      case cfg::StepKind::multisplit: {
+        const auto first =
+            split::resolve_position(step.at, sni_offset, stream.size(), sni_len, host);
+        if (!first.has_value()) {
+          plan.reason = "multisplit position '" + step.at + "' does not resolve";
+          return false;
+        }
+        cuts.push_back(*first);
+        const std::size_t segments = step.repeats < 2 ? 2 : step.repeats;
+        for (std::size_t index = 2; index < segments; ++index) {
+          const std::size_t tail = stream.size() - *first;
+          const std::size_t extra = *first + (tail * (index - 1)) / (segments - 1);
+          if (extra > cuts.back() && extra < stream.size()) {
+            cuts.push_back(extra);
+          }
+        }
+        break;
+      }
       case cfg::StepKind::tlsrec:
         plan.reason = "tlsrec is not usable on-path; use split/seqovl";
         return false;

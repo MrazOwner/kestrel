@@ -4,6 +4,25 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.24.0] - 2026-12-12
+
+### Добавлено (multisplit segments, из RawVeil best.conf)
+
+- Новый шаг `multisplit(at=<маркер>, repeats=N)`: первый разрез по маркеру,
+  остаток CH делится равномерно на N-1 частей (N=2..8) — семантика
+  `strategy=multisplit, split_sni=..., segments=N` из best.conf.
+- Работает в stream-плане по всему reassembled ClientHello, комбинируется с
+  `disorder` (reverse) и `seqovl`.
+- `examples/ab/ds3-tls-multisplit3.toml` — Discord TLS ровно как в best.conf:
+  `multisplit(at=midsld, repeats=3) -> disorder`; voice passthrough
+  (порты 19294-19344, 50000-50100 из best.conf).
+- Тестов 223 (+1: три сегмента, reverse-порядок, побайтовое покрытие CH).
+
+### TODO (следующий шаг, из best.conf)
+
+- UDP-fake для RTC: блобы `active_discord` ×6 на 19294-19344/50000-50100 и
+  `stun2` ×6 на UDP/443 + STUN/RTP-детект — нужен новый шаг `udp-fake(blob, repeats)`.
+
 ## [0.23.1] - 2026-12-12
 
 ### Исправлено (лабораторные искажения, без новых техник)

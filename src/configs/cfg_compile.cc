@@ -138,14 +138,20 @@ Result<bool> validate(const Config& config) {
       const std::string kind = std::string(to_string(step.kind));
 
       // disorder without a position means "reverse the whole split list".
-      const bool needs_position = step.kind == StepKind::split || step.kind == StepKind::ipfrag ||
-                                  step.kind == StepKind::tlsrec || step.kind == StepKind::tamper;
+      const bool needs_position = step.kind == StepKind::split ||
+                                  step.kind == StepKind::multisplit ||
+                                  step.kind == StepKind::ipfrag || step.kind == StepKind::tlsrec ||
+                                  step.kind == StepKind::tamper;
       if (needs_position && step.at.empty()) {
         return fail(Err::config, where + ".at: required for '" + kind + "'");
       }
       if (!needs_position && !step.at.empty() && step.kind != StepKind::quic_desync &&
           step.kind != StepKind::disorder) {
         return fail(Err::config, where + ".at: not used by '" + kind + "'");
+      }
+      if (step.kind == StepKind::multisplit && (step.repeats < 2 || step.repeats > 8)) {
+        return fail(Err::config, where + ".repeats: expected 2..8 segments for 'multisplit', got " +
+                                     str::from_u64(step.repeats));
       }
       if (step.kind == StepKind::seqovl && (step.overlap == 0 || step.overlap > 1024)) {
         return fail(Err::config, where + ".overlap: expected 1..1024 for 'seqovl', got " +

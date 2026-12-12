@@ -48,6 +48,7 @@ enum class StepKind : std::uint8_t {
   wssize = 13,
   mss = 14,
   quic_desync = 15,
+  multisplit = 16,
 };
 
 struct Step {
@@ -56,7 +57,8 @@ struct Step {
   std::string at;
   // Hop limit used by fake/ttl steps.
   std::uint8_t fake_ttl{8};
-  // 'seqovl': number of overlapping prefix bytes; 'fake'/'dup': copy count.
+  // 'multisplit': number of segments (2..8); 'seqovl': overlapping prefix
+  // bytes; 'fake'/'dup': copy count.
   // Zero means the technique default (1 fake copy, 2 dup copies).
   std::uint16_t overlap{0};
   std::uint8_t repeats{0};
