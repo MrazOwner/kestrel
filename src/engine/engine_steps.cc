@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <vector>
@@ -408,6 +409,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   std::optional<std::size_t> disorder_from;
   bool disorder = false;
   const cfg::Step* fake_step = nullptr;
+  const cfg::Step* tlsrec_step = nullptr;
   for (const cfg::Step& step : steps) {
     switch (step.kind) {
       case cfg::StepKind::split: {
@@ -434,19 +436,48 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
       case cfg::StepKind::fake:
         fake_step = &step;
         break;
+      case cfg::StepKind::tlsrec:
+        tlsrec_step = &step;
+        break;
       default:
-        plan.reason = "step is not supported in multi-split mode";
+        plan.reason = "step is not supported in the stream plan";
         return false;
     }
   }
+  if (tlsrec_step != nullptr && (!cuts.empty() || disorder)) {
+    plan.reason = "tlsrec cannot be combined with split/disorder in one plan";
+    return false;
+  }
   std::sort(cuts.begin(), cuts.end());
   cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
-  if (cuts.empty()) {
+
+  // Record-level split over the whole reassembled ClientHello: modern
+  // ClientHellos (ML-KEM, ~1.6 KB) span several TCP segments, so a "first
+  // packet only" tlsrec never applies to them.
+  std::vector<std::uint8_t> transformed;
+  if (tlsrec_step != nullptr) {
+    const auto offset =
+        split::resolve_position(tlsrec_step->at, sni_offset, stream.size(), sni_len);
+    if (!offset.has_value()) {
+      plan.reason = "tlsrec position '" + tlsrec_step->at + "' does not resolve";
+      return false;
+    }
+    const auto records = l7::split_tls_record(stream, *offset);
+    if (!records) {
+      plan.reason = records.error().message;
+      return false;
+    }
+    transformed = records->first;
+    transformed.insert(transformed.end(), records->second.begin(), records->second.end());
+  } else if (cuts.empty()) {
     plan.reason = "multi-split needs at least one cut";
     return false;
   }
   const split::Order order = disorder ? split::Order::disorder : split::Order::forward;
-  const auto stream_plan = split::plan_tcp_stream(first_packet, stream, cuts, order, disorder_from);
+  const std::span<const std::uint8_t> stream_data =
+      tlsrec_step != nullptr ? std::span<const std::uint8_t>(transformed) : stream;
+  const auto stream_plan =
+      split::plan_tcp_stream(first_packet, stream_data, cuts, order, disorder_from);
   if (!stream_plan) {
     plan.reason = stream_plan.error().message;
     return false;
@@ -482,8 +513,12 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   for (const split::Emission& emission : stream_plan->emissions) {
     plan.emissions.push_back(Emission{emission.bytes});
   }
-  plan.reason = "multi-split cuts=" + str::from_u64(cuts.size()) + (disorder ? ",disorder" : "") +
-                " parts=" + str::from_u64(stream_plan->emissions.size());
+  if (tlsrec_step != nullptr) {
+    plan.reason = "tlsrec stream parts=" + str::from_u64(stream_plan->emissions.size());
+  } else {
+    plan.reason = "multi-split cuts=" + str::from_u64(cuts.size()) + (disorder ? ",disorder" : "") +
+                  " parts=" + str::from_u64(stream_plan->emissions.size());
+  }
   return true;
 }
 

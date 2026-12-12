@@ -452,17 +452,20 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     if (strategy != nullptr && first_view.has_value()) {
       std::size_t split_steps = 0;
       bool has_disorder = false;
+      bool has_tlsrec = false;
       bool stream_compatible = true;
       for (const cfg::Step& step : steps) {
         if (step.kind == cfg::StepKind::split) {
           ++split_steps;
         } else if (step.kind == cfg::StepKind::disorder) {
           has_disorder = true;
+        } else if (step.kind == cfg::StepKind::tlsrec) {
+          has_tlsrec = true;
         } else if (step.kind != cfg::StepKind::fake) {
           stream_compatible = false;
         }
       }
-      const bool multi = (split_steps >= 2 || has_disorder) && stream_compatible;
+      const bool multi = (split_steps >= 2 || has_disorder || has_tlsrec) && stream_compatible;
       if (multi) {
         PendingPlan stream_plan;
         if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,

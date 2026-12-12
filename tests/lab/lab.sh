@@ -247,7 +247,10 @@ stop_sim() {
 
 start_kestrel() {  # $1=config path (or "-" for no kestrel)
   local cfg_path="$1"
-  [ "$cfg_path" = "-" ] && return 0
+  if [ "$cfg_path" = "-" ]; then
+    : >"$TMP_ROOT/kestrel.log"
+    return 0
+  fi
   rm -f /tmp/kestrel-0.sock
   : >"$TMP_ROOT/kestrel.log"
   ip netns exec "$CLIENT_NS" "$KESTREL" run --config "$cfg_path" --log-level=info \
