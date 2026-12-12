@@ -4,6 +4,21 @@
 Версии: `MAJOR.MINOR.PATCH`; до v1.0 контракт конфига версионируется отдельно
 (`schema_version`).
 
+## [0.23.1] - 2026-12-12
+
+### Исправлено (лабораторные искажения, без новых техник)
+
+- Stream-планы режут поток по 1200 байт (IPv6-min MTU 1280): `mtu1280_multisplit`
+  давал `emissions_sent=1` и откат; теперь 5 сегментов, lab проверяет минимум.
+- `passthrough` (terminal accept) больше не считается `plan_failures`.
+- `checksum_*` сценарии: отключён path-TTL (`LOW_TTL=-1`), fake получает `badseq`,
+  DPI дропает по **L4-сумме** (`drop badsum`), а не по TTL.
+- Счётчик `fakes` в summary берётся из движка (`fakes_armed`, включая stream/fake
+  планы), а не из grep DPI-лога.
+- `LAB_TMP`/`LAB_RESULTS` переопределяют рабочие каталоги (смешанные sudo/не-sudo,
+  запуск в user+net namespace).
+- Проверено: `./scripts/check.sh` зелёный; `lab all` — 31/31 PASS.
+
 ## [0.23.0] - 2026-12-12
 
 ### Добавлено (P0, шаг 2: seqovl + multisplit)

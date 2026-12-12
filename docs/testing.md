@@ -31,7 +31,9 @@ sudo ./tests/lab/lab.sh clean          # remove stale namespaces after a crash
 sudo ./tests/lab/lab.sh clean-results  # delete tests/lab/results
 ```
 
-Results: `tests/lab/results/<timestamp>/summary.txt` + `summary.json`.
+Results: `tests/lab/results/<timestamp>/summary.txt` + `summary.json`
+(override with `LAB_RESULTS=... LAB_TMP=...` when the repo is owned by root/sudo).
+The `fakes` column is the engine's `fakes_armed` metric, not a DPI log grep.
 Logs and pcaps: `tests/lab/tmp/` while running (wiped on exit unless `--keep`).
 
 VPN note: the lab is fully netns-isolated, so a host VPN (WireGuard/OpenVPN/
@@ -86,15 +88,15 @@ SOCKS-style proxy that rewrites the whole stream). Use split/seqovl instead.
 | reassembling_midsld | reassembling | markers_midsld.toml | fail |
 | string_seqovl | string | seqovl_midsld.toml | TLS ok |
 | reassembling_seqovl | reassembling | seqovl_midsld.toml | TLS ok (decoy overlaps the CH start; DPI keeps conflicting bytes) |
-| checksum_drops_badsum_fake | checksum | split_fake_badsum.toml | TLS ok, sim logs `fake badsum` |
-| checksum_md5sig | checksum | md5sig.toml | TLS ok |
+| checksum_drops_badsum_fake | checksum | split_fake_badsum.toml | TLS ok, DPI drops the badsum fake (`drop badsum`), no path-TTL drop |
+| checksum_md5sig | checksum | md5sig.toml | TLS ok, fake armed but ignored by seq (badseq) |
 | quic_baseline_blocked | quic_sni | - | UDP sink receives nothing |
 | quic_desync_bypass | quic_sni | quic_desync.toml | UDP sink receives the Initial |
 | quic_fakeonly_blocked | quic_sni | quic_fakeonly.toml | sink receives nothing (fake-only does not hide SNI) |
 | quic_block_udp443 | quic_block | quic_desync.toml | sink receives nothing |
 | quic_block_tcp_fallback | quic_block | multisplit.toml | TLS ok |
 | netem_multisplit | none + 5% loss/10ms/reorder | multisplit.toml | TLS ok |
-| mtu1280_multisplit | none, MTU 1280 | multisplit.toml | TLS ok |
+| mtu1280_multisplit | none, MTU 1280 | multisplit.toml | TLS ok AND `emissions_sent >= 2` (stream chunks are capped at 1200) |
 | mtu1280_quic_desync | quic_sni, MTU 1280 | quic_desync.toml | sink receives the Initial |
 
 The full run prints a PASS/FAIL table and writes the same data to

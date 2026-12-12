@@ -701,7 +701,7 @@ do = "split(at=sni_mid) -> split(at=sni_mid+3) -> disorder"
     CHECK(view.has_value());
     const auto tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
     CHECK(tcp.has_value());
-    CHECK(view->payload_len <= 1400u);
+    CHECK(view->payload_len <= 1200u);  // fits a 1280-byte path (IPv6 min MTU)
     total += view->payload_len;
     if (!first) {
       CHECK(tcp->seq < previous_seq);  // disorder sends the tail first
@@ -826,4 +826,56 @@ do = "split(at=midsld) -> split(at=endhost-1) -> seqovl(overlap=64)"
     total += view->payload_len;
   }
   CHECK_EQ(total, hello.size());
+}
+
+TEST(pipeline_accept_strategy_is_not_a_plan_failure) {
+  const std::string text = R"CFG(
+schema_version = 2
+
+[strategy.passthrough]
+l7 = "any"
+do = "accept"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "pass.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+  const auto hello = kestrel::testutil::build_client_hello("www.youtube.com");
+  CHECK(harness.feed(hello, 910) == kestrel::engine::Verdict::accept);
+  const auto stats = harness.pipeline.stats();
+  CHECK_EQ(stats.split_plans, 0u);
+  CHECK_EQ(stats.plan_failures, 0u);
+  const auto explanation = harness.pipeline.last_explanation();
+  CHECK(explanation.has_value());
+  CHECK(explanation->detail.find("accept") != std::string::npos);
+}
+
+TEST(pipeline_stream_plan_chunks_for_small_mtu) {
+  const auto hello = kestrel::testutil::build_client_hello("www.youtube.com", 1500);
+  CHECK(hello.size() > 1500);
+  const std::string text = R"CFG(
+schema_version = 2
+
+[strategy.tls]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld) -> disorder(at=midsld)"
+)CFG";
+  const auto config = kestrel::cfg::parse_config(text, "mtu.toml");
+  CHECK(config.has_value());
+  FlowHarness harness(*config);
+  std::size_t offset = 0;
+  std::uint32_t id = 800;
+  while (offset < hello.size()) {
+    const std::size_t len = std::min<std::size_t>(1240, hello.size() - offset);
+    harness.feed(slice(hello, offset, len), id++);
+    offset += len;
+  }
+  const auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK(plans[0].emissions.size() >= 2u);
+  for (const auto& emission : plans[0].emissions) {
+    const auto view = kestrel::pkt::parse(emission.bytes);
+    CHECK(view.has_value());
+    CHECK(view->payload_len <= 1200u);
+  }
 }

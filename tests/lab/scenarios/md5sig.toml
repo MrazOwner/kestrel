@@ -11,4 +11,4 @@ lists = ["domains"]
 l7 = "tls"
 dports = [443]
 dpi = "checksum-aware"
-do = "split(at=sni) -> fake(fool=ttl+md5sig)"
+do = "split(at=sni) -> fake(fool=ttl+md5sig+badseq)"

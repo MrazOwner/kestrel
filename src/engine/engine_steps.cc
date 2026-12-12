@@ -522,6 +522,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
       for (std::size_t copy = 0; copy < copies; ++copy) {
         plan.emissions.push_back(Emission{fake->bytes});
       }
+      plan.fakes += copies;
     }
   }
   for (const split::Emission& emission : stream_plan->emissions) {

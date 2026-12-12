@@ -1,0 +1,17 @@
+# YouTube-only A/B: midsld cut + reverse order (no fake).
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+youtube      = { file = "../lists/youtube.txt" }
+googlevideo  = { file = "../lists/googlevideo.txt" }
+youtube_user = { file = "../lists/youtube-user.txt" }
+
+[strategy.youtube_tls]
+lists = ["youtube", "googlevideo", "youtube_user"]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld) -> disorder(at=midsld)"

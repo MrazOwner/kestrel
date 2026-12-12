@@ -9,8 +9,10 @@ ROOT="$(cd "$LAB_DIR/../.." && pwd)"
 KESTREL="${KESTREL:-$ROOT/build/release/kestrel}"
 DPI_SIM="$ROOT/build/release/lab_dpi_sim"
 QUIC_PROBE="$ROOT/build/release/lab_quic_probe"
-TMP_ROOT="$LAB_DIR/tmp"
-RESULTS_ROOT="$LAB_DIR/results"
+# Allow overriding the scratch/results directories (e.g. when the repo belongs
+# to another user or for isolated/user-namespace runs).
+TMP_ROOT="${LAB_TMP:-$LAB_DIR/tmp}"
+RESULTS_ROOT="${LAB_RESULTS:-$LAB_DIR/results}"
 CLIENT_NS="klab_c"
 SERVER_NS="klab_s"
 CLIENT_IP="10.99.0.1"
@@ -221,8 +223,9 @@ start_sim() {  # $1=mode, extra flags from env DROP_BADSUM/REQUIRE_TS
   local extra=()
   [ "${DROP_BADSUM:-0}" -eq 1 ] && extra+=(--drop-badsum)
   [ "${REQUIRE_TS:-0}" -eq 1 ] && extra+=(--require-ts)
+  local low_ttl="${LOW_TTL:-16}"
   ip netns exec "$SERVER_NS" "$DPI_SIM" --mode "$mode" --queue "$QUEUE" \
-    --block "$BLOCK" --drop-low-ttl 16 --log "$TMP_ROOT/sim.log" "${extra[@]}" \
+    --block "$BLOCK" --drop-low-ttl "$low_ttl" --log "$TMP_ROOT/sim.log" "${extra[@]}" \
     >"$TMP_ROOT/sim.stderr" 2>&1 &
   SIM_PID=$!
   sleep 0.2
@@ -319,20 +322,36 @@ sink_recv_count() {
   grep -c '^recv ' "$TMP_ROOT/sink.log" 2>/dev/null || true
 }
 
-record() {  # name domain expect got seconds
+record() {  # name domain expect got seconds [min_emissions]
   local name="$1" domain="$2" expect="$3" got="$4" seconds="$5"
+  local min_emissions="${6:-0}"
   local result="FAIL"
   if [ "$expect" = "$got" ]; then
-    result="PASS"; PASS=$((PASS + 1))
+    result="PASS"
+  else
+    result="FAIL"
+  fi
+  if [ "$result" = "PASS" ]; then
+    PASS=$((PASS + 1))
   else
     FAIL=$((FAIL + 1))
   fi
   local drops fakes detail plan_metrics
   drops=$(grep -c '^drop ' "$TMP_ROOT/sim.log" 2>/dev/null || true)
-  fakes=$(grep -c '^fake ' "$TMP_ROOT/sim.log" 2>/dev/null || true)
+  # Real engine metric: how many fakes the plan actually armed/emitted.
+  fakes=$(grep -oE 'fakes_armed=[0-9]+' "$TMP_ROOT/kestrel.log" 2>/dev/null | tail -1 |
+          cut -d= -f2)
+  fakes="${fakes:-0}"
   detail=$(grep -m1 -E '^(drop|pass|fake) ' "$TMP_ROOT/sim.log" 2>/dev/null | cut -c1-64 || true)
   plan_metrics=$(grep -oE 'split_plans=[0-9]+|plan_failures=[0-9]+|emissions_sent=[0-9]+' \
     "$TMP_ROOT/kestrel.log" 2>/dev/null | tail -n 3 | tr '\n' ' ')
+  local emissions
+  emissions=$(printf '%s' "$plan_metrics" | grep -oE 'emissions_sent=[0-9]+' | cut -d= -f2)
+  emissions="${emissions:-0}"
+  if [ "$result" = "PASS" ] && [ "$min_emissions" -gt 0 ] && [ "$emissions" -lt "$min_emissions" ]; then
+    result="FAIL"
+    detail="emissions_sent=$emissions < $min_emissions; ${detail}"
+  fi
   mkdir -p "$RUN_DIR/logs" 2>/dev/null
   cp "$TMP_ROOT/kestrel.log" "$RUN_DIR/logs/$name.kestrel.log" 2>/dev/null || true
   cp "$TMP_ROOT/sim.log"      "$RUN_DIR/logs/$name.sim.log" 2>/dev/null || true
@@ -345,8 +364,9 @@ record() {  # name domain expect got seconds
   JSON_ROWS="$JSON_ROWS${JSON_ROWS:+,}$json"
 }
 
-scenario_tls() {  # name expect dpi cfg domain
+scenario_tls() {  # name expect dpi cfg domain [min_emissions]
   local name="$1" expect="$2" dpi="$3" cfg="$4" domain="$5"
+  local min_emissions="${6:-0}"
   say "-> $name (dpi=$dpi, domain=$domain)"
   restart_services
   sleep 0.15
@@ -358,7 +378,7 @@ scenario_tls() {  # name expect dpi cfg domain
   stop_kestrel
   stop_sim
   sleep 0.25
-  record "$name" "$domain" "$expect" "$verdict" "$seconds"
+  record "$name" "$domain" "$expect" "$verdict" "$seconds" "$min_emissions"
 }
 
 scenario_quic() {  # name expect dpi cfg domain
@@ -393,8 +413,8 @@ run_tls_matrix() {
   scenario_tls "reassembling_midsld"     fail reassembling "$LAB_DIR/scenarios/markers_midsld.toml" "www.youtube.com"
   scenario_tls "string_seqovl"           ok   string       "$LAB_DIR/scenarios/seqovl_midsld.toml"  "www.youtube.com"
   scenario_tls "reassembling_seqovl"     ok   reassembling "$LAB_DIR/scenarios/seqovl_midsld.toml"  "www.youtube.com"
-  DROP_BADSUM=1 scenario_tls "checksum_drops_badsum_fake" ok checksum "$LAB_DIR/scenarios/split_fake_badsum.toml" "soundcloud.com"
-  scenario_tls "checksum_md5sig"         ok   checksum     "$LAB_DIR/scenarios/md5sig.toml"      "discord.com"
+  LOW_TTL=-1 DROP_BADSUM=1 scenario_tls "checksum_drops_badsum_fake" ok checksum "$LAB_DIR/scenarios/split_fake_badsum.toml" "soundcloud.com"
+  LOW_TTL=-1 scenario_tls "checksum_md5sig" ok checksum "$LAB_DIR/scenarios/md5sig.toml" "discord.com"
 }
 
 run_domain_matrix() {
@@ -417,7 +437,7 @@ run_net_tests() {
   scenario_tls "netem_multisplit" ok none "$LAB_DIR/scenarios/multisplit.toml" "www.youtube.com"
   clear_netem
   set_mtu 1280
-  scenario_tls "mtu1280_multisplit" ok none "$LAB_DIR/scenarios/multisplit.toml" "www.youtube.com"
+  scenario_tls "mtu1280_multisplit" ok none "$LAB_DIR/scenarios/multisplit.toml" "www.youtube.com" 2
   scenario_quic "mtu1280_quic_desync" recv quic_sni "$LAB_DIR/scenarios/quic_desync.toml" "www.youtube.com"
   set_mtu 1500
 }

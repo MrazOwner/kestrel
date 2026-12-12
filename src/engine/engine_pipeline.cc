@@ -408,6 +408,23 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
   decide(flow, tls_input);
 
   const bool current_is_first = flow.has_first_packet && flow.first_packet_id == id;
+  if (flow.strategy_index.has_value() && profile_.has_value()) {
+    const CompiledStrategy* terminal_strategy = profile_->by_index(*flow.strategy_index);
+    if (terminal_strategy != nullptr) {
+      for (const cfg::Step& step : effective_steps(*terminal_strategy)) {
+        if (step.kind == cfg::StepKind::accept) {
+          // Deliberate pass-through: no plan is expected, so this must not be
+          // counted as a planning failure (the lab reads these counters).
+          flow.stage = FlowStage::done;
+          flow.has_hold_deadline = false;
+          release_flow(flow);
+          record(Reason::strategy_applied, &flow.key, &flow,
+                 "accept: " + terminal_strategy->name + " passes packets through", 0);
+          return Verdict::accept;
+        }
+      }
+    }
+  }
   if (flow.strategy_index.has_value() && flow.has_first_packet && profile_.has_value()) {
     const CompiledStrategy* strategy = profile_->by_index(*flow.strategy_index);
     const auto first_view = pkt::parse(
@@ -463,6 +480,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           for (const Emission& emission : stream_plan.emissions) {
             flow.desync_emissions.push_back(emission.bytes);
           }
+          stats_.fakes_armed += stream_plan.fakes;
           ++stats_.split_plans;
           log_debug(log::Sub::eng, log::Event::packet_trace, "multi-split plan ready",
                     {{"reason", stream_plan.reason},
@@ -511,6 +529,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         for (const Emission& emission : stream_fallback.emissions) {
           flow.desync_emissions.push_back(emission.bytes);
         }
+        stats_.fakes_armed += stream_fallback.fakes;
         ++stats_.split_plans;
         log_debug(log::Sub::eng, log::Event::packet_trace, "stream fallback plan ready",
                   {{"reason", stream_fallback.reason}});

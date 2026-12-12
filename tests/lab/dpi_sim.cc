@@ -379,6 +379,7 @@ int callback(struct nfq_q_handle* qh, struct nfgenmsg* /*nfmsg*/, struct nfq_dat
       log_event("fake badsum tcp");
       if (state->cfg.drop_badsum) {
         ++g_dropped;
+        log_event("drop badsum tcp");
         return nfq_set_verdict(qh, id, NF_DROP, 0, nullptr);
       }
     }

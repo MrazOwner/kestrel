@@ -67,7 +67,7 @@ struct Chunk {
                                            std::span<const std::uint8_t> stream,
                                            const std::vector<std::size_t>& cuts, Order order,
                                            std::optional<std::size_t> disorder_from,
-                                           std::size_t max_segment = 1400);
+                                           std::size_t max_segment = 1200);
 
 // Builds replacement TCP segments for one outgoing data packet. The caller must
 // DROP the original: emissions cover the same bytes in the same sequence space.

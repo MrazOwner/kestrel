@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -20,6 +21,8 @@ struct PendingPlan {
   std::vector<std::uint32_t> accept_ids;
   // Sleep after the first emission (fake) before sending the real segments.
   std::uint32_t delay_after_first_us{0};
+  // Number of fake packets the plan contains (reported as fakes_armed).
+  std::size_t fakes{0};
   std::string reason;
 };
 
