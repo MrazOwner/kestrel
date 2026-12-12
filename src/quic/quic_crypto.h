@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "l7/l7_tls_ch.h"
 #include "util/result.h"
 
 namespace kestrel::quic {
@@ -27,7 +28,11 @@ struct InitialKeys {
     std::span<const std::uint8_t> datagram);
 
 // Decrypts the Initial, reassembles CRYPTO frames and parses the ClientHello
-// body to return the SNI (empty string when the ClientHello has no SNI/ECH).
+// body: SNI, ALPN, QUIC transport parameters and key_share presence.
+[[nodiscard]] Result<l7::ClientHelloBody> extract_client_hello(
+    std::span<const std::uint8_t> datagram);
+
+// Returns just the SNI from extract_client_hello (empty for ECH/no SNI).
 [[nodiscard]] Result<std::string> extract_client_sni(std::span<const std::uint8_t> datagram);
 
 // Builds a fully crypto-valid client Initial: random DCID/SCID, keys derived
@@ -36,6 +41,7 @@ struct InitialKeys {
 // decrypt it and sees a plausible SNI; the server will drop it if we send it
 // with a low TTL or a broken UDP checksum.
 [[nodiscard]] Result<std::vector<std::uint8_t>> build_fake_initial(std::string_view sni,
-                                                                   std::size_t min_datagram = 1200);
+                                                                   std::size_t min_datagram = 1200,
+                                                                   std::string_view alpn = "h3");
 
 }  // namespace kestrel::quic

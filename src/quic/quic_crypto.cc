@@ -12,9 +12,8 @@
 #include "crypto/aes_gcm.h"
 #include "crypto/hkdf.h"
 #include "crypto/sha256.h"
-#include "desync/desync_blob.h"
-#include "l7/l7_tls_ch.h"
 #include "quic/quic.h"
+#include "quic/quic_client_hello.h"
 #include "util/bytes.h"
 #include "util/rand.h"
 
@@ -40,6 +39,19 @@ std::array<std::uint8_t, 12> to_array12(const std::vector<std::uint8_t>& value) 
   std::array<std::uint8_t, 12> out{};
   std::copy(value.begin(), value.begin() + std::min<std::size_t>(value.size(), 12), out.begin());
   return out;
+}
+
+std::size_t quic_varint_size(std::uint64_t value) {
+  if (value < 0x40) {
+    return 1;
+  }
+  if (value < 0x4000) {
+    return 2;
+  }
+  if (value < 0x40000000) {
+    return 4;
+  }
+  return 8;
 }
 
 // Minimal QUIC varint writer (1/2/4 bytes).
@@ -150,7 +162,7 @@ Result<std::vector<std::uint8_t>> decrypt_initial(std::span<const std::uint8_t> 
   return plaintext;
 }
 
-Result<std::string> extract_client_sni(std::span<const std::uint8_t> datagram) {
+Result<l7::ClientHelloBody> extract_client_hello(std::span<const std::uint8_t> datagram) {
   const auto plaintext = decrypt_initial(datagram);
   if (!plaintext) {
     return std::unexpected(plaintext.error());
@@ -186,32 +198,32 @@ Result<std::string> extract_client_sni(std::span<const std::uint8_t> datagram) {
   if (4 + body_len > handshake.size()) {
     return fail(Err::runtime, "quic: truncated ClientHello");
   }
-  const auto parsed =
-      l7::parse_client_hello_body(std::span<const std::uint8_t>(handshake.data() + 4, body_len));
-  if (!parsed) {
-    return std::unexpected(parsed.error());
-  }
-  return parsed->sni;
+  return l7::parse_client_hello_body(std::span<const std::uint8_t>(handshake.data() + 4, body_len));
 }
 
-Result<std::vector<std::uint8_t>> build_fake_initial(std::string_view sni,
-                                                     std::size_t min_datagram) {
+Result<std::string> extract_client_sni(std::span<const std::uint8_t> datagram) {
+  const auto hello = extract_client_hello(datagram);
+  if (!hello) {
+    return std::unexpected(hello.error());
+  }
+  return hello->sni;
+}
+
+Result<std::vector<std::uint8_t>> build_fake_initial(std::string_view sni, std::size_t min_datagram,
+                                                     std::string_view alpn) {
   constexpr std::size_t dcid_len = 8;
-  constexpr std::size_t scid_len = 8;
-  constexpr std::size_t pn_len = 4;
+  constexpr std::size_t scid_len = 0;
+  constexpr std::size_t pn_len = 2;
   constexpr std::size_t tag_len = 16;
 
   std::array<std::uint8_t, dcid_len> dcid{};
-  std::array<std::uint8_t, scid_len> scid{};
   rand::fill(dcid);
-  rand::fill(scid);
 
-  // TLS ClientHello handshake message (strip the 5-byte TLS record header).
-  const std::vector<std::uint8_t> record = desync::tls_client_hello(sni);
-  if (record.size() < 6) {
-    return fail(Err::runtime, "quic: cannot build a ClientHello");
+  const auto built = build_client_hello(sni, ClientHelloOptions{alpn});
+  if (!built) {
+    return std::unexpected(built.error());
   }
-  const std::vector<std::uint8_t> handshake(record.begin() + 5, record.end());
+  const std::vector<std::uint8_t>& handshake = *built;
 
   std::vector<std::uint8_t> plaintext;
   plaintext.push_back(static_cast<std::uint8_t>(k_crypto_frame));
@@ -224,21 +236,29 @@ Result<std::vector<std::uint8_t>> build_fake_initial(std::string_view sni,
   header.insert(header.end(), {0, 0, 0, 1});                          // version 1
   header.push_back(static_cast<std::uint8_t>(dcid_len));
   header.insert(header.end(), dcid.begin(), dcid.end());
-  header.push_back(static_cast<std::uint8_t>(scid_len));
-  header.insert(header.end(), scid.begin(), scid.end());
-  header.push_back(0);  // token length
+  header.push_back(static_cast<std::uint8_t>(scid_len));  // no SCID in the first Initial
+  header.push_back(0);                                    // token length
 
-  // Length varint covers packet number + ciphertext + tag.
+  // Length varint covers packet number + ciphertext + tag. The varint size
+  // itself depends on the payload, so pad iteratively until the whole datagram
+  // reaches min_datagram exactly (real clients use 1200-byte Initials).
   const std::size_t min_total = std::max<std::size_t>(min_datagram, 1200);
-  std::size_t base = header.size() + pn_len + tag_len + plaintext.size();
-  if (base > min_total) {
+  std::size_t payload_len = 0;
+  for (int attempt = 0; attempt < 3; ++attempt) {
+    payload_len = pn_len + plaintext.size() + tag_len;
+    const std::size_t total = header.size() + quic_varint_size(payload_len) + payload_len;
+    if (total >= min_total) {
+      break;
+    }
+    plaintext.insert(plaintext.end(), min_total - total, 0x00);  // PADDING frames
+  }
+  payload_len = pn_len + plaintext.size() + tag_len;
+  if (header.size() + quic_varint_size(payload_len) + payload_len > min_total) {
     return fail(Err::runtime, "quic: ClientHello does not fit the Initial datagram");
   }
-  plaintext.insert(plaintext.end(), min_total - base, 0x00);  // PADDING frames
-  const std::size_t payload_len = pn_len + plaintext.size() + tag_len;
   append_varint(header, payload_len);
   const std::size_t pn_offset = header.size();
-  std::array<std::uint8_t, pn_len> pn = {0, 0, 0, 1};
+  std::array<std::uint8_t, pn_len> pn = {0, 1};
   rand::fill(std::span<std::uint8_t>(pn.data(), pn.size()));
   header.insert(header.end(), pn.begin(), pn.end());
 

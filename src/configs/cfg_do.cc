@@ -214,6 +214,8 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
       step.fake_ttl = static_cast<std::uint8_t>(*number);
     } else if (key == "sni") {
       step.sni = *value;
+    } else if (key == "alpn") {
+      step.alpn = *value;
     } else if (key == "source") {
       step.source = *value;
     } else if (key == "overlap") {
@@ -482,6 +484,9 @@ std::string serialize_do(const std::vector<Step>& steps) {
     }
     if (!step.source.empty()) {
       arguments.push_back("source=" + quote_value(step.source));
+    }
+    if (!step.alpn.empty()) {
+      arguments.push_back("alpn=" + quote_value(step.alpn));
     }
     if (step.dupsid) {
       arguments.push_back("dupsid");

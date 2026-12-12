@@ -14,6 +14,11 @@ struct ClientHelloBody {
   std::string sni;
   // Offset of the SNI host name from the body start.
   std::size_t sni_offset{0};
+  // First ALPN protocol (0x0010), e.g. "h3" for QUIC.
+  std::string alpn;
+  // QUIC transport parameters (0x0039) and TLS key_share (0x0033) presence.
+  bool transport_params{false};
+  bool key_share{false};
   bool ech{false};
 };
 

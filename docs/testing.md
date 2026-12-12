@@ -94,6 +94,7 @@ SOCKS-style proxy that rewrites the whole stream). Use split/seqovl instead.
 | quic_desync_bypass | quic_sni | quic_desync.toml | UDP sink receives the Initial |
 | quic_fakeonly_blocked | quic_sni | quic_fakeonly.toml | sink receives nothing (fake-only does not hide SNI) |
 | quic_block_udp443 | quic_block | quic_desync.toml | sink receives nothing |
+| quic_realistic_initial | quic_sni | quic_realistic.toml | DPI decrypts the fake Initial (SNI/ALPN/transport parameters), fake is dropped, sink receives exactly the real Initial |
 | quic_block_tcp_fallback | quic_block | multisplit.toml | TLS ok |
 | udp_fake_delivery | none | udp_fake.toml | real datagram arrives once, engine arms N udp-fake decoys (`fakes_armed`) |
 | netem_multisplit | none + 5% loss/10ms/reorder | multisplit.toml | TLS ok |

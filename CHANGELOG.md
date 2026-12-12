@@ -24,6 +24,9 @@
 - docs: новый README с двумя способами запуска, CLI и проверенными стратегиями
 - docs: справочник по конфигу и DSL в docs/configuration.md
 - install.sh: установка одной командой из GitHub со сборкой, конфигом, меню и запуском
+- QUIC: реалистичный fake Initial с ALPN h3, transport parameters и key_share
+- quic-desync: аргумент alpn и пример examples/ab/quic-realistic.toml
+- lab: сценарий quic_realistic_initial проверяет расшифровку fake, его дроп и доставку только реального Initial
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

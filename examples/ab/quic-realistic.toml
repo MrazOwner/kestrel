@@ -1,0 +1,21 @@
+# Experimental QUIC profile: realistic fake Initial with ALPN h3 and QUIC
+# transport parameters. Not part of examples/proven/all-best.toml: YouTube on
+# the tested provider works over untouched QUIC, so this profile is only for
+# providers that filter QUIC by SNI.
+#
+# The fake Initial is valid: DPI can decrypt it and see the real SNI/ALPN.
+# It carries a broken UDP checksum, so the server drops it; the real Initial
+# is IP-fragmented so a stateless DPI cannot read it either.
+schema_version = 2
+table = "kestrel"
+fail_open = true
+log_level = "info"
+
+[lists]
+youtube = ["youtube.com", "www.youtube.com", "googlevideo.com", "youtubei.googleapis.com"]
+
+[strategy.youtube_quic]
+lists = ["youtube"]
+l7 = "quic"
+dports = [443]
+do = "quic-desync(fake_ttl=30, repeats=2, at=abs:64, alpn=h3)"

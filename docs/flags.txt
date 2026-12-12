@@ -25,7 +25,7 @@ step:mss|done|6|mss=N|переписать/вставить MSS-опцию в SY
 step:dup|done|6|repeats=N|N копий: N-1 с TTL=1 (DPI видит, сервер нет), последняя нормальная|src/desync/desync_dup.cc
 step:tamper|done|7|at=...|порча байта UDP/TCP payload (DPI видит, сервер дропает)|src/engine/engine_steps.cc
 step:quic-block|done|7|—|дропать UDP/QUIC к матч-портам: клиент уходит на TCP|src/engine/engine_pipeline.cc
-step:quic-desync|done|7|fake_ttl, repeats, at, pattern, sni|крипто-валидный fake QUIC Initial (свой DCID, реальный ClientHello/SNI) + IP-фрагментация Initial|src/quic/quic_crypto.cc
+step:quic-desync|done|7|fake_ttl, repeats, at, pattern, sni, alpn|крипто-валидный реалистичный fake QUIC Initial (ALPN h3, transport parameters) + IP-фрагментация настоящего Initial|src/quic/quic_crypto.cc
 
 # --- защитные слои fake (Fooling) --------------------------------------------
 fool:ttl|done|4|ttl=1..32|hop-limit кламп (никогда не единственная защита)|src/desync/desync_ttl.cc
@@ -61,6 +61,8 @@ l7:stun-rtp|done|7|—|детект STUN (magic cookie) и RTP (version 2) дл�
 quic:crypto|done|7|SHA-256, HMAC, HKDF, AES-128-GCM|расшифровка Initial по RFC 9001 (ключи из DCID)|src/quic/quic_crypto.cc
 quic:initial-sni|done|7|—|SNI-матчинг QUIC по расшифрованному Initial (домены работают и для UDP)|src/quic/quic_crypto.cc
 quic:fake-initial|done|7|sni=host|крипто-валидный fake Initial с выбранным/реальным SNI|src/quic/quic_crypto.cc
+quic:alpn|done|7|alpn=h3|ALPN в реалистичном fake QUIC ClientHello|src/quic/quic_client_hello.cc
+quic:transport-params|done|7|—|QUIC transport parameters, key_share и GREASE в ClientHello|src/quic/quic_client_hello.cc
 quic:udplen|planned|7|len=bytes|выравнивание длины UDP-датаграмм (padding)|src/quic/quic_crypto.cc
 
 # --- классы DPI: выбор набора fooling по поведению провайдера ----------------

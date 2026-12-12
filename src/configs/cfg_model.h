@@ -70,6 +70,8 @@ struct Step {
   std::string pattern;
   // 'fake': SNI to put into the fake ClientHello (source=real-ch).
   std::string sni;
+  // 'quic-desync': ALPN of the realistic fake QUIC ClientHello (default h3).
+  std::string alpn;
   // 'fake': where the fake payload comes from: "blob" (template) or "real-ch".
   std::string source;
   // 'fake': keep the real SessionID instead of randomizing it.

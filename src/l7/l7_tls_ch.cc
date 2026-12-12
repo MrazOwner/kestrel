@@ -14,6 +14,9 @@ namespace {
 constexpr std::size_t k_min_body = 2 + 32 + 1 + 2 + 2 + 1 + 1;
 constexpr std::size_t k_session_id_max = 32;
 constexpr std::uint16_t k_ext_server_name = 0;
+constexpr std::uint16_t k_ext_alpn = 0x0010;
+constexpr std::uint16_t k_ext_key_share = 0x0033;
+constexpr std::uint16_t k_ext_transport_parameters = 0x0039;
 constexpr std::uint16_t k_ext_ech = 0xFE0D;
 
 bool parse_server_name(std::span<const std::uint8_t> extension, std::string& sni,
@@ -39,6 +42,30 @@ bool parse_server_name(std::span<const std::uint8_t> extension, std::string& sni
       name_offset = offset;
     }
     offset += name_length;
+  }
+  return offset == end;
+}
+
+bool parse_alpn(std::span<const std::uint8_t> extension, std::string& alpn) {
+  if (extension.size() < 3) {
+    return false;
+  }
+  const std::size_t list_length = bytes::load_be16(extension.data());
+  if (list_length + 2 > extension.size()) {
+    return false;
+  }
+  const std::size_t end = 2 + list_length;
+  std::size_t offset = 2;
+  while (offset + 1 <= end) {
+    const std::size_t length = extension[offset];
+    ++offset;
+    if (offset + length > end) {
+      return false;
+    }
+    if (alpn.empty()) {
+      alpn.assign(reinterpret_cast<const char*>(extension.data() + offset), length);
+    }
+    offset += length;
   }
   return offset == end;
 }
@@ -109,6 +136,14 @@ Result<ClientHelloBody> parse_client_hello_body(std::span<const std::uint8_t> bo
         return fail(Err::runtime, "tls: invalid server_name extension");
       }
       parsed.sni_offset = offset + name_offset;  // relative to body start
+    } else if (type == k_ext_alpn) {
+      if (!parse_alpn(extension, parsed.alpn)) {
+        return fail(Err::runtime, "tls: invalid ALPN extension");
+      }
+    } else if (type == k_ext_key_share) {
+      parsed.key_share = true;
+    } else if (type == k_ext_transport_parameters) {
+      parsed.transport_params = true;
     } else if (type == k_ext_ech) {
       parsed.ech = true;
     }

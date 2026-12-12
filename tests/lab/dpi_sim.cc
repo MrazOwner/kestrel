@@ -310,9 +310,14 @@ bool parse_blocked_quic(SimState& state, std::span<const std::uint8_t> datagram,
     log_event("udp fragment size=" + std::to_string(len));
     return false;  // stateless DPI cannot reassemble IP fragments
   }
-  const auto sni = kestrel::quic::extract_client_sni(datagram);
-  if (sni.has_value() && sni_blocked(*sni, state.cfg.block)) {
-    log_event("drop quic sni=" + *sni);
+  const auto hello = kestrel::quic::extract_client_hello(datagram);
+  if (!hello.has_value()) {
+    return false;
+  }
+  log_event("quic ch sni=" + hello->sni + " alpn=" + hello->alpn + " tp=" +
+            (hello->transport_params ? "1" : "0") + " ks=" + (hello->key_share ? "1" : "0"));
+  if (sni_blocked(hello->sni, state.cfg.block)) {
+    log_event("drop quic sni=" + hello->sni);
     return true;
   }
   return false;

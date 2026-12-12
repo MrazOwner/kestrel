@@ -169,6 +169,8 @@ src/packets/pkt_udp.cc|done||
 src/packets/pkt_udp.h|done||
 src/quic/quic.cc|done||
 src/quic/quic.h|done||
+src/quic/quic_client_hello.cc|done||
+src/quic/quic_client_hello.h|done||
 src/quic/quic_crypto.cc|done||
 src/quic/quic_crypto.h|done||
 src/split/split.cc|done||

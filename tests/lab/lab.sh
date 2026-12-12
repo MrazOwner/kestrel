@@ -381,6 +381,31 @@ scenario_tls() {  # name expect dpi cfg domain [min_emissions]
   record "$name" "$domain" "$expect" "$verdict" "$seconds" "$min_emissions"
 }
 
+scenario_quic_realistic() {  # name cfg domain
+  local name="$1" cfg="$2" domain="$3"
+  say "-> $name (realistic fake Initial + fragments)"
+  restart_services
+  sleep 0.15
+  start_sim quic_sni || { SKIP=$((SKIP + 1)); return; }
+  start_kestrel "$cfg" || { stop_sim; SKIP=$((SKIP + 1)); return; }
+  local sent; sent=$(quic_send "$domain")
+  sleep 0.6
+  local count; count=$(sink_recv_count)
+  local decrypted=0 dropped=0
+  if grep -q "quic ch .*alpn=h3.*tp=1.*ks=1" "$TMP_ROOT/sim.log" 2>/dev/null; then
+    decrypted=1
+  fi
+  if grep -q "drop quic sni=" "$TMP_ROOT/sim.log" 2>/dev/null; then
+    dropped=1
+  fi
+  cp "$TMP_ROOT/sim.log" "$RUN_DIR/logs/${name}-sim.log" 2>/dev/null || true
+  stop_kestrel
+  stop_sim
+  sleep 0.25
+  record "$name" "$domain" "recv=1,dpi=1,drop=1" \
+         "recv=${count},dpi=${decrypted},drop=${dropped}" "-"
+}
+
 scenario_quic() {  # name expect dpi cfg domain
   local name="$1" expect="$2" dpi="$3" cfg="$4" domain="$5"
   say "-> $name (dpi=$dpi, domain=$domain)"
@@ -429,6 +454,7 @@ run_quic_matrix() {
   scenario_quic "quic_desync_bypass"    recv quic_sni "$LAB_DIR/scenarios/quic_desync.toml"    "www.youtube.com"
   scenario_quic "quic_fakeonly_blocked" none quic_sni "$LAB_DIR/scenarios/quic_fakeonly.toml"  "www.youtube.com"
   scenario_quic "quic_block_udp443"     none quic_block "$LAB_DIR/scenarios/quic_desync.toml"  "www.youtube.com"
+  scenario_quic_realistic "quic_realistic_initial" "$LAB_DIR/scenarios/quic_realistic.toml" "www.youtube.com"
   scenario_tls  "quic_block_tcp_fallback" ok quic_block "$LAB_DIR/scenarios/multisplit.toml"   "www.youtube.com"
 }
 

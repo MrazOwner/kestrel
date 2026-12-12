@@ -287,7 +287,8 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
         for (unsigned copy = 0; copy < count; ++copy) {
           std::optional<std::vector<std::uint8_t>> fake;
           if (!fake_sni.empty()) {
-            auto built = quic::build_fake_initial(fake_sni);
+            const std::string_view alpn = step.alpn.empty() ? std::string_view("h3") : step.alpn;
+            auto built = quic::build_fake_initial(fake_sni, 1200, alpn);
             if (built.has_value()) {
               fake = std::move(*built);
             }

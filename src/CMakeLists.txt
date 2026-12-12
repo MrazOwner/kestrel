@@ -8,6 +8,7 @@ add_library(
   crypto/hkdf.cc
   crypto/aes_gcm.cc
   quic/quic.cc
+  quic/quic_client_hello.cc
   quic/quic_crypto.cc
   log/log_level.cc
   log/log_event.cc

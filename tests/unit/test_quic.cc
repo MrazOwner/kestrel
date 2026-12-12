@@ -120,6 +120,43 @@ TEST(quic_crypto_fake_initial_handles_short_and_long_sni) {
   }
 }
 
+TEST(quic_crypto_fake_initial_is_realistic_quic_client_hello) {
+  const auto fake = kestrel::quic::build_fake_initial("www.youtube.com");
+  CHECK(fake.has_value());
+  CHECK_EQ(fake->size(), std::size_t(1200));
+
+  const auto initial = kestrel::quic::parse_initial(*fake);
+  CHECK(initial.has_value());
+  CHECK_EQ(initial->version, std::uint32_t(1));
+  CHECK_EQ(initial->dcid.size(), std::size_t(8));
+  CHECK(initial->scid.empty());
+
+  const auto hello = kestrel::quic::extract_client_hello(*fake);
+  CHECK(hello.has_value());
+  CHECK_EQ(hello->sni, std::string("www.youtube.com"));
+  CHECK_EQ(hello->alpn, std::string("h3"));
+  CHECK(hello->transport_params);
+  CHECK(hello->key_share);
+  CHECK(!hello->ech);
+
+  // Reference structure of a real QUIC ClientHello: the handshake is a
+  // ClientHello (0x01) with a plausible body size, not a tiny stub.
+  const auto decrypted = kestrel::quic::decrypt_initial(*fake);
+  CHECK(decrypted.has_value());
+  CHECK(decrypted->size() >= 200);
+  const auto crypto = decrypted->at(0);
+  CHECK_EQ(crypto, std::uint8_t(0x06));
+}
+
+TEST(quic_crypto_fake_initial_honours_alpn) {
+  const auto fake = kestrel::quic::build_fake_initial("www.youtube.com", 1200, "h3-29");
+  CHECK(fake.has_value());
+  const auto hello = kestrel::quic::extract_client_hello(*fake);
+  CHECK(hello.has_value());
+  CHECK_EQ(hello->alpn, std::string("h3-29"));
+  CHECK(hello->transport_params);
+}
+
 TEST(quic_crypto_rejects_broken_initial) {
   const auto fake = kestrel::quic::build_fake_initial("broken.example");
   CHECK(fake.has_value());
