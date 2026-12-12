@@ -1,0 +1,15 @@
+# SoundCloud only: IP fragmentation at offset 32
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+log_level = "info"
+
+[lists]
+soundcloud = { file = "../lists/soundcloud.txt" }
+
+[strategy.soundcloud_tls]
+lists = ["soundcloud"]
+l7 = "tls"
+dports = [443]
+do = "ipfrag(abs:32)"
