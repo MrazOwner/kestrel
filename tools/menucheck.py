@@ -12,6 +12,7 @@ import fcntl
 import os
 import pty
 import select
+import signal
 import struct
 import sys
 import tempfile
@@ -48,11 +49,104 @@ def screen_checks(module):
     return errors
 
 
+def action_checks(module):
+    """Exercise the privileged action paths with sudo/systemctl stubbed out."""
+    errors = []
+    calls = []
+
+    class Proc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    app = module.App()
+
+    def fake_sudo(argv, input_text=None):
+        calls.append(list(argv))
+        return Proc()
+
+    app.sudo_ready = lambda: True
+    app.sudo_run = fake_sudo
+    app.has_unit = lambda: True
+    app.kestrel_status = lambda: None
+
+    configs = app.config_items()
+    proven = next((path for _, path, badge in configs if badge == "proven"), None)
+    if not proven:
+        return ["no proven config found for action test"]
+    prepared, files = app.prepare_config(proven)
+    text = open(prepared, encoding="utf-8").read()
+    if "../" in text or "/etc/kestrel/files/" not in text:
+        errors.append("prepare_config did not rewrite list/blob paths for /etc")
+    if not files:
+        errors.append("prepare_config did not collect referenced files")
+    # the config check in apply_config uses the real binary; stub it via _run
+    real_run = app._run
+
+    def fake_run(argv, timeout=6):
+        if argv and argv[0] == app.kestrel and len(argv) > 1:
+            return Proc()
+        return real_run(argv, timeout)
+
+    app._run = fake_run
+    app.apply_config(proven)
+    if app.state.get("config") != proven:
+        errors.append("apply_config did not store the active config")
+    for expected in (["install", "-D"], ["mkdir", "-p"], ["tee"], ["systemctl", "daemon-reload"],
+                     ["systemctl", "restart", "kestrel.service"]):
+        if not any(c[: len(expected)] == expected for c in calls):
+            errors.append(f"apply_config did not run {expected}")
+
+    calls.clear()
+    app.service_action("enable")
+    if not any(c[:3] == ["systemctl", "enable", "kestrel.service"] for c in calls):
+        errors.append("service_action enable did not run systemctl enable")
+
+    # start without an installed unit: clear message, no sudo prompt
+    app.has_unit = lambda: False
+    app.sudo_prompt = None
+    app.service_action("start")
+    if app.sudo_prompt is not None:
+        errors.append("start without a unit asked for a sudo password")
+    if "unit not installed" not in app.toast:
+        errors.append("start without a unit did not explain the install step")
+    app.has_unit = lambda: True
+
+    # password prompt: wrong first, then right
+    app.sudo_ready = lambda: False
+    answers = iter([False, True])
+    app.verify_sudo_password = lambda password: next(answers, False)
+    app.service_action("start")
+    if not app.sudo_prompt:
+        errors.append("sudo prompt was not shown when the password was needed")
+    app.handle_key("x")
+    app.handle_key("\r")
+    if app.sudo_prompt and "wrong password" not in app.sudo_prompt.get("error", ""):
+        errors.append("wrong password was not reported")
+    app.handle_key("\r")
+    if app.sudo_prompt is not None:
+        errors.append("sudo prompt did not close after the correct password")
+    if not any(c[:3] == ["systemctl", "start", "kestrel.service"] for c in calls):
+        errors.append("pending action did not run after the password")
+    return errors
+
+
 def pty_smoke():
     cols, rows = 120, 42
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     home = tempfile.mkdtemp(prefix="kestrel-menu-check-")
+    bin_dir = os.path.join(home, "bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    # stub sudo/systemctl so the interactive smoke test never touches the host
+    for name, body in (
+        ("sudo", "#!/bin/sh\nexit 1\n"),
+        ("systemctl", "#!/bin/sh\necho inactive\nexit 1\n"),
+    ):
+        path = os.path.join(bin_dir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        os.chmod(path, 0o755)
     pid = os.fork()
     if pid == 0:
         os.setsid()
@@ -62,7 +156,8 @@ def pty_smoke():
         env = dict(os.environ)
         env.pop("NO_COLOR", None)
         env.update(HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"),
-                   TERM="xterm-256color", COLORTERM="truecolor")
+                   TERM="xterm-256color", COLORTERM="truecolor",
+                   PATH=bin_dir + os.pathsep + env.get("PATH", ""))
         os.execvpe(sys.executable, [sys.executable, MENU], env)
     os.close(slave)
     captured = bytearray()
@@ -81,9 +176,28 @@ def pty_smoke():
                 captured.extend(data)
 
     pump(1.2)
-    for key in ("j", "j", "j", "j", "j", "\r", "\x1b[C", "\x1b[C", "\r", "\x1b", "q"):
+    for key in ("j", "j", "j", "j", "j", "\r", "\x1b[C", "\x1b[C", "\r", "\x1b",
+                "k", "\r", "i", "x", "\r", "\x1b", "\x1b",
+                "j", "\r", "\r", "\x1b", "\x1b",
+                "j", "\r", "\r", "\x1b",
+                "\r", "c", "\x1b",
+                "\r", "i", "\x1b", "\x1b",
+                "j", "\r", "\x1b[C", "\x1b[C", "\x1b",
+                "j", "\r", "\x1b",
+                "j", "\r", "\x1b",
+                "j", "\r", "r", "v", "v", "\x1b",
+                "q"):
         os.write(master, key.encode())
-        pump(0.15)
+        pump(0.2)
+    pump(0.4)
+    # resize while running: the TUI must not crash on SIGWINCH
+    fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+    if pid > 0:
+        os.kill(pid, signal.SIGWINCH)
+    pump(0.5)
+    os.write(master, b"j")
+    pump(0.3)
+    os.write(master, b"q")
     pump(0.8)
     try:
         os.close(master)
@@ -94,6 +208,8 @@ def pty_smoke():
     errors = []
     if "Traceback" in text:
         errors.append("traceback in interactive run")
+    if "action: install kestrel" not in text:
+        errors.append("sudo password prompt did not appear for the install action")
     if os.waitstatus_to_exitcode(status) not in (0, -9, -15):
         errors.append(f"exit status {os.waitstatus_to_exitcode(status)}")
     return errors
@@ -109,6 +225,7 @@ def main():
         app.apply_scheme("mint")
         if module.load_state().get("scheme") != "mint":
             errors.append("colour scheme was not persisted")
+    errors += action_checks(module)
     errors += pty_smoke()
     if errors:
         for err in errors:

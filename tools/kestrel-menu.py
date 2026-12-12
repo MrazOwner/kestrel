@@ -819,6 +819,10 @@ MAIN_ITEMS = [
 ]
 
 
+class NeedSudo(Exception):
+    pass
+
+
 # ---------------------------------------------------------------------------
 # Screens
 # ---------------------------------------------------------------------------
@@ -841,6 +845,8 @@ class App:
         self._dirty = True
         self.status_cache = (0.0, None)
         self.version_label = self.detect_version()
+        self.sudo_prompt = None
+        self.pending_privileged = None
         self.fake_progress = None
         self.fake_progress_start = 0.0
         self.art_full = False
@@ -923,66 +929,277 @@ class App:
                 return True
         return False
 
-    def _suspend(self):
-        self.term.kitty_clear()
-        self.term.leave()
-
-    def _resume(self):
-        self.term.enter()
-        self.kitty_sent = False
-        self._dirty = True
-
-    def ensure_sudo(self):
+    # -- sudo -----------------------------------------------------------------
+    def sudo_ready(self):
         if os.geteuid() == 0:
             return True
-        self._suspend()
-        print("\nkestrel-menu: this action needs root. Enter your sudo password below.\n")
-        try:
-            rc = subprocess.call(["sudo", "-v"])
-        except OSError:
-            rc = 1
-        self._resume()
-        if rc != 0:
-            self.notify("sudo failed", 3.0)
-        return rc == 0
+        proc = self._run(["sudo", "-n", "true"], timeout=4)
+        return proc is not None and proc.returncode == 0
 
-    def run_external(self, argv, pause=False):
-        self._suspend()
-        print("\n$ " + " ".join(argv) + "\n")
-        try:
-            rc = subprocess.call(argv)
-        except OSError as exc:
-            print(exc)
-            rc = 127
-        if pause:
-            try:
-                input("\nEnter to return to kestrel-menu...")
-            except EOFError:
-                pass
-        self._resume()
-        return rc
-
-    def privileged(self, argv, pause=False):
+    def sudo_run(self, argv, input_text=None):
+        """Run argv with sudo using the cached timestamp; never prompts itself."""
         if os.geteuid() != 0:
-            argv = ["sudo"] + list(argv)
-        return self.run_external(list(argv), pause=pause)
-
-    def write_root_file(self, path, content):
-        if os.geteuid() == 0:
-            try:
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                with open(path, "w", encoding="utf-8") as fh:
-                    fh.write(content)
-                return 0
-            except OSError:
-                return 1
+            argv = ["sudo", "-n"] + list(argv)
         try:
-            proc = subprocess.run(["sudo", "tee", path], input=content, text=True,
-                                  capture_output=True)
-            return proc.returncode
-        except OSError:
-            return 1
+            proc = subprocess.run(argv, capture_output=True, text=True,
+                                  input=input_text, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise NeedSudo(str(exc)) from exc
+        if proc.returncode != 0 and "password is required" in (proc.stderr or "").lower():
+            raise NeedSudo("password required")
+        return proc
 
+    def start_privileged(self, action, purpose):
+        """Run action() that calls sudo_run; ask for the password in-band if needed."""
+        if os.geteuid() != 0 and shutil.which("sudo") is None:
+            self.notify("sudo not found; run kestrel-menu as root", 4.0)
+            return
+        self.pending_privileged = {"action": action, "purpose": purpose}
+        if self.sudo_ready():
+            self.execute_pending()
+        else:
+            self.sudo_prompt = {"purpose": purpose, "value": "", "error": ""}
+
+    def execute_pending(self):
+        pending = self.pending_privileged
+        if not pending:
+            return
+        self.pending_privileged = None
+        try:
+            pending["action"]()
+        except NeedSudo:
+            self.pending_privileged = pending
+            self.sudo_prompt = {"purpose": pending["purpose"], "value": "", "error": ""}
+        except Exception as exc:  # keep the TUI alive on any action error
+            self.notify("action failed: " + str(exc)[:70], 4.0)
+
+    def verify_sudo_password(self, password):
+        try:
+            proc = subprocess.run(["sudo", "-S", "-v"], input=password + "\n",
+                                  capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return proc.returncode == 0
+
+    def submit_sudo_password(self):
+        if not self.sudo_prompt:
+            return
+        password = self.sudo_prompt["value"]
+        if self.verify_sudo_password(password):
+            self.sudo_prompt = None
+            self.execute_pending()
+        else:
+            self.sudo_prompt["value"] = ""
+            self.sudo_prompt["error"] = "wrong password, try again"
+
+    def cancel_sudo(self):
+        self.sudo_prompt = None
+        self.pending_privileged = None
+        self.notify("cancelled", 2.0)
+
+    def last_error(self, proc, limit=90):
+        if proc is None:
+            return "command failed"
+        text = ((proc.stderr or "") + "\n" + (proc.stdout or "")).strip().splitlines()
+        return text[-1][:limit] if text else f"exit code {proc.returncode}"
+
+    # -- configs and service --------------------------------------------------
+    def prepare_config(self, path):
+        """Rewrite list/blob paths to /etc/kestrel/files and return (path, files).
+
+        The repo configs reference ../lists and ../blobs relative to the config
+        file. The daemon runs with ProtectHome=yes, so absolute paths into the
+        repo would also be unreadable: everything referenced is copied into
+        /etc/kestrel/files and the config points there.
+        """
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError as exc:
+            raise RuntimeError(str(exc)) from exc
+        base = os.path.dirname(os.path.abspath(path))
+        files = {}
+
+        def install_path(value):
+            source = value if os.path.isabs(value) else os.path.normpath(os.path.join(base, value))
+            target = os.path.join("/etc/kestrel/files", os.path.basename(source))
+            files[target] = source
+            return target
+
+        text = re.sub(r'file\s*=\s*"([^"]+)"',
+                      lambda m: 'file = "' + install_path(m.group(1)) + '"', text)
+        text = re.sub(r'(blob\s*=\s*")([^"]+)(")',
+                      lambda m: m.group(1) + install_path(m.group(2)) + m.group(3), text)
+        text = re.sub(r'(blob\s*=\s*)([^",)\s]+)',
+                      lambda m: m.group(1) + install_path(m.group(2)), text)
+
+        import tempfile
+        handle = tempfile.NamedTemporaryFile("w", suffix=".toml", prefix="kestrel-menu-",
+                                             delete=False, encoding="utf-8")
+        handle.write(text)
+        handle.close()
+        return handle.name, files
+
+    def install_config_privileged(self, path, files=None):
+        self.sudo_run(["mkdir", "-p", "/etc/kestrel/files"])
+        for target, source in (files or {}).items():
+            self.sudo_run(["install", "-D", "-m", "0644", source, target])
+        self.sudo_run(["install", "-D", "-m", "0644", path, "/etc/kestrel/kestrel.toml"])
+        drop_dir = "/etc/systemd/system/kestrel.service.d"
+        self.sudo_run(["mkdir", "-p", drop_dir])
+        drop = "[Service]\nEnvironment=KESTREL_CONFIG=/etc/kestrel/kestrel.toml\n"
+        proc = self.sudo_run(["tee", os.path.join(drop_dir, "config.conf")], input_text=drop)
+        if proc.returncode != 0:
+            raise RuntimeError(self.last_error(proc))
+        self.sudo_run(["systemctl", "daemon-reload"])
+
+    def pick_default_config(self):
+        configured = self.state.get("config")
+        if configured and os.path.isfile(configured):
+            return configured
+        for name, path, badge in self.config_items():
+            if badge == "proven":
+                return path
+        items = self.config_items()
+        return items[0][1] if items else None
+
+    def ensure_config_installed(self):
+        drop_in = "/etc/systemd/system/kestrel.service.d/config.conf"
+        if os.path.isfile("/etc/kestrel/kestrel.toml") and os.path.isfile(drop_in):
+            return
+        path = self.pick_default_config()
+        if not path:
+            raise RuntimeError("no config found to install")
+        if not self.kestrel:
+            raise RuntimeError("kestrel binary not found")
+        check = self._run([self.kestrel, "config", "check", "--config", path])
+        if check is None or check.returncode != 0:
+            raise RuntimeError("config check failed: " + self.last_error(check))
+        prepared, files = self.prepare_config(path)
+        self.install_config_privileged(prepared, files)
+        self.state["config"] = path
+        save_state(self.state)
+
+    def apply_config(self, path):
+        if not os.path.isfile(path):
+            self.notify("config not found: " + path, 3.0)
+            return
+        if not self.kestrel:
+            self.notify("kestrel binary not found", 3.0)
+            return
+        check = self._run([self.kestrel, "config", "check", "--config", path])
+        if check is None or check.returncode != 0:
+            self.notify("config check failed: " + self.last_error(check), 4.0)
+            return
+
+        def action():
+            prepared, files = self.prepare_config(path)
+            self.install_config_privileged(prepared, files)
+            installed = "/etc/kestrel/kestrel.toml"
+            check = self._run([self.kestrel, "config", "check", "--config", installed])
+            if check is None or check.returncode != 0:
+                self.notify("config check failed after install: " + self.last_error(check), 5.0)
+                return
+            if self.has_unit():
+                proc = self.sudo_run(["systemctl", "restart", "kestrel.service"])
+                if proc.returncode != 0:
+                    self.notify("config set, restart failed: " + self.last_error(proc), 5.0)
+                    return
+            self.state["config"] = path
+            save_state(self.state)
+            self.status_cache = (0.0, None)
+            self.notify("config applied: " + os.path.basename(path), 3.5)
+
+        self.start_privileged(action, "apply config")
+
+    def service_action(self, command):
+        if command == "install":
+            script = os.path.abspath(os.path.join(SCRIPT_DIR, "..", "packaging", "install.sh"))
+            if not os.path.isfile(script):
+                self.notify("packaging/install.sh not found", 3.0)
+                return
+
+            def install_action():
+                self._suspend()
+                argv = [script] if os.geteuid() == 0 else ["sudo", script]
+                print("\n$ " + " ".join(argv) + "\n")
+                rc = subprocess.call(argv)
+                if rc == 0 and os.geteuid() != 0:
+                    subprocess.call(["sudo", "systemctl", "daemon-reload"])
+                    rc = subprocess.call(["sudo", "systemctl", "enable", "--now", "kestrel.service"])
+                self._resume()
+                self.notify("install: " + ("ok" if rc == 0 else f"failed ({rc})"), 4.0)
+
+            self.start_privileged(install_action, "install kestrel")
+            return
+
+        if command == "foreground":
+            if not self.kestrel:
+                self.notify("kestrel binary not found", 3.0)
+                return
+
+            def run_foreground():
+                argv = [self.kestrel, "run"]
+                if os.path.isfile("/etc/kestrel/kestrel.toml"):
+                    argv = [self.kestrel, "run", "--config", "/etc/kestrel/kestrel.toml"]
+                if os.geteuid() != 0:
+                    argv = ["sudo"] + argv
+                self._suspend()
+                print("\n$ " + " ".join(argv) + "\n")
+                try:
+                    subprocess.call(argv)
+                except OSError as exc:
+                    print(exc)
+                try:
+                    input("\nEnter to return to kestrel-menu...")
+                except EOFError:
+                    pass
+                self._resume()
+                self.status_cache = (0.0, None)
+                self.notify("foreground run finished", 3.0)
+
+            self.start_privileged(run_foreground, "run kestrel in foreground")
+            return
+
+        commands = {
+            "start": ["systemctl", "start", "kestrel.service"],
+            "stop": ["systemctl", "stop", "kestrel.service"],
+            "restart": ["systemctl", "restart", "kestrel.service"],
+            "enable": ["systemctl", "enable", "kestrel.service"],
+            "disable": ["systemctl", "disable", "kestrel.service"],
+        }
+        argv = commands.get(command)
+        if argv is None:
+            return
+        if command == "start" and not self.has_unit():
+            self.notify("unit not installed: press i to install", 4.0)
+            return
+
+        def run_action():
+            if command == "start":
+                if not self.has_unit():
+                    self.notify("unit not installed: press i to install", 4.0)
+                    return
+                self.ensure_config_installed()
+            proc = self.sudo_run(argv)
+            self.status_cache = (0.0, None)
+            if proc.returncode != 0:
+                self.notify(f"{command} failed: " + self.last_error(proc), 5.0)
+                return
+            if command == "start":
+                time.sleep(0.4)
+                if not self.kestrel_status():
+                    tail = self.journal_tail(4)
+                    note = "daemon not responding"
+                    if tail:
+                        note += ": " + tail.splitlines()[-1][:70]
+                    self.notify(note + " (Diagnostics)", 6.0)
+                    return
+            self.notify(f"{command}: ok", 3.0)
+
+        self.start_privileged(run_action, command + " kestrel")
+
+    # -- settings -------------------------------------------------------------
     def apply_scheme(self, name):
         self.scheme = name
         self.theme = Theme(name)
@@ -999,64 +1216,11 @@ class App:
             self.kitty_sent = False
         self.notify("graphics: " + mode)
 
-    def apply_config(self, path):
-        if not os.path.isfile(path):
-            self.notify("config not found: " + path, 3.0)
-            return
-        if not self.kestrel:
-            self.notify("kestrel binary not found", 3.0)
-            return
-        check = self._run([self.kestrel, "config", "check", "--config", path])
-        if check is None or check.returncode != 0:
-            tail = ""
-            if check is not None:
-                text = (check.stdout + check.stderr).strip().splitlines()
-                tail = text[-1] if text else ""
-            self.notify("config check failed: " + tail[:70], 4.0)
-            return
-        if not self.ensure_sudo():
-            return
-        rc = self.privileged(["install", "-D", "-m", "0644", path, "/etc/kestrel/kestrel.toml"])
-        if rc != 0:
-            self.notify("failed to install config", 3.0)
-            return
-        drop_dir = "/etc/systemd/system/kestrel.service.d"
-        self.privileged(["mkdir", "-p", drop_dir])
-        drop = "[Service]\nEnvironment=KESTREL_CONFIG=/etc/kestrel/kestrel.toml\n"
-        if self.write_root_file(os.path.join(drop_dir, "config.conf"), drop) != 0:
-            self.notify("failed to write systemd drop-in", 3.0)
-            return
-        self.privileged(["systemctl", "daemon-reload"])
-        if self.has_unit():
-            self.privileged(["systemctl", "restart", "kestrel.service"])
-        self.state["config"] = path
-        save_state(self.state)
-        self.notify("config applied: " + os.path.basename(path), 3.5)
-
-    def service_action(self, action):
-        if action == "install":
-            script = os.path.join(SCRIPT_DIR, "..", "packaging", "install.sh")
-            if not os.path.isfile(script):
-                self.notify("packaging/install.sh not found", 3.0)
-                return
-            self.privileged([os.path.abspath(script)], pause=True)
-            self.notify("install finished", 3.0)
-            return
-        if not self.ensure_sudo():
-            return
-        commands = {
-            "start": ["systemctl", "start", "kestrel.service"],
-            "stop": ["systemctl", "stop", "kestrel.service"],
-            "restart": ["systemctl", "restart", "kestrel.service"],
-            "enable": ["systemctl", "enable", "kestrel.service"],
-            "disable": ["systemctl", "disable", "kestrel.service"],
-        }
-        argv = commands.get(action)
-        if argv is None:
-            return
-        rc = self.privileged(argv)
-        self.status_cache = (0.0, None)
-        self.notify(f"{action}: " + ("ok" if rc == 0 else "failed"), 3.0)
+    def journal_tail(self, lines=8):
+        proc = self._run(["journalctl", "-u", "kestrel.service", "-n", str(lines), "--no-pager"], timeout=4)
+        if proc is None or proc.returncode != 0:
+            return ""
+        return proc.stdout.strip()
 
     def notify(self, text, seconds=2.2):
         self.toast = text
@@ -1196,10 +1360,20 @@ class App:
                     th.style("Update check: GET GitHub releases (future)", fg=th.c_text),
                     th.style("Never: configs, counters, hostnames, IDs", fg=th.c_muted)]
         if key == "diagnostics":
-            return [th.style("Diagnostics", fg=th.c_sub, bold=True),
-                    "doctor    caps ok · nft ok · nfqueue ok",
-                    "dump      last 40 decisions (mock)",
-                    "capture   /tmp/kestrel.pcapng (mock)"]
+            active, enabled = self.service_state()
+            data = self.kestrel_status()
+            lines = [th.style("Diagnostics", fg=th.c_sub, bold=True),
+                     "service   " + active + " · " + enabled,
+                     "daemon    " + ("running" if data else "not running"),
+                     ""]
+            tail = self.journal_tail(6)
+            if tail:
+                lines.append(th.style("journal (last lines)", fg=th.c_sub))
+                for line in tail.splitlines()[-5:]:
+                    lines.append(th.style(line[:78], fg=th.c_muted))
+            else:
+                lines.append(th.style("journal unavailable", fg=th.c_muted))
+            return lines
         if key == "about":
             return [th.style("kestrel-menu", fg=th.c_sub, bold=True),
                     "trial UI prototype · Python · no logic",
@@ -1273,12 +1447,30 @@ class App:
                             else th.style("not running", fg=th.c_danger)),
             "uptime    " + uptime,
             "",
-            th.style("s start · x stop · r restart", fg=th.c_muted),
+            th.style("s start · x stop · r restart · f run foreground", fg=th.c_muted),
             th.style("e enable · d disable · i install", fg=th.c_muted),
         ]
         return self.render_info("Service", lines, width, height)
 
     # -- settings screen ------------------------------------------------------
+    def render_sudo_prompt(self, width, height):
+        th = self.theme
+        prompt = self.sudo_prompt
+        bw = min(66, max(40, width - 8))
+        masked = "•" * len(prompt["value"])
+        lines = [
+            th.style("action: " + prompt["purpose"], fg=th.c_muted),
+            "",
+            "password  " + th.style(masked if masked else " ", fg=th.c_accent_hi, bold=True),
+            "",
+        ]
+        if prompt.get("error"):
+            lines.append(th.style(prompt["error"], fg=th.c_danger))
+        else:
+            lines.append(th.style("Enter confirm · Esc cancel", fg=th.c_muted))
+        box = frame(th, lines, bw, title="sudo", color=th.c_border_hi)
+        return [""] * max(0, (height - len(box)) // 2) + box
+
     def render_settings(self, width, height):
         th = self.theme
         bw = self.box_width(width)
@@ -1438,6 +1630,8 @@ class App:
     def render_body(self):
         width, height = self.term.cols, self.term.rows
         self.kitty_geo = None
+        if self.sudo_prompt:
+            return self.render_sudo_prompt(width, height)
         if self.screen == "main":
             return self.render_main(width, height)
         if self.screen == "configs":
@@ -1476,6 +1670,17 @@ class App:
     # -- input ----------------------------------------------------------------
     def handle_key(self, key):
         th = self.theme
+        if self.sudo_prompt:
+            if key in ("ESC",):
+                self.cancel_sudo()
+            elif key in ("ENTER", "\r", "\n"):
+                self.submit_sudo_password()
+            elif key in ("BACKSPACE", "\x7f", "\x08"):
+                self.sudo_prompt["value"] = self.sudo_prompt["value"][:-1]
+            elif len(key) == 1 and key.isprintable():
+                if len(self.sudo_prompt["value"]) < 128:
+                    self.sudo_prompt["value"] += key
+            return True
         if self.screen == "main":
             if key in ("DOWN", "j"):
                 self.cursor = (self.cursor + 1) % len(MAIN_ITEMS)
@@ -1518,9 +1723,10 @@ class App:
         elif self.screen == "service":
             if key == "ESC":
                 self.screen = "main"
-            elif key in ("s", "x", "r", "e", "d", "i"):
+            elif key in ("s", "x", "r", "e", "d", "i", "f"):
                 self.service_action({"s": "start", "x": "stop", "r": "restart",
-                                     "e": "enable", "d": "disable", "i": "install"}[key])
+                                     "e": "enable", "d": "disable", "i": "install",
+                                     "f": "foreground"}[key])
         elif self.screen == "settings":
             if key == "ESC":
                 self.screen = "main"

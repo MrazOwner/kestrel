@@ -21,6 +21,9 @@
 - kestrel-menu: случайный спрайт kestrel при запуске, r — другой спрайт
 - kestrel-menu: kitty graphics с запасным half-block
 - kestrel-menu: исправлено падение при смене цветовой схемы
+- kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
+- kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files
+- kestrel-menu: запуск демона в foreground с выбранным конфигом
 
 ## 0.25.0
 
