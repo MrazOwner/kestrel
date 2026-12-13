@@ -113,10 +113,9 @@ build-windows.log в корне репозитория.
 
   build\windows\kestrel.exe run --config путь\к\профилю.toml
 
-Если exe запускается отдельно от репозитория и рядом нет examples\lists,
-используйте самодостаточный конфиг (списки и UDP-блобы внутри):
-
-  kestrel.exe run --config examples\proven\all-best-inline.toml
+all-best.toml уже самодостаточный: списки и UDP-блобы внутри TOML, отдельные
+examples\lists и examples\blobs не нужны. all-best-inline.toml оставлен как
+идентичный запасной вариант.
 
 6. ПРОВЕРКА КОНФИГА И ДИАГНОСТИКА
 ----------------------------------

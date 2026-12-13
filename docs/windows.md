@@ -57,11 +57,9 @@ installed on first open, so administrator rights are required.
 
 `run-windows.bat` elevates itself through UAC and starts the proven profile.
 
-`all-best.toml` references `../lists` and `../blobs`, which resolve relative to
-the config file (both `/` and `\` separators are accepted). If you move the
-config without the example directories, use the self-contained
-`examples/proven/all-best-inline.toml` instead: its lists and UDP blobs are
-embedded inside the TOML.
+`all-best.toml` is self-contained: its lists and UDP blobs are embedded in the
+TOML, so the file can be copied alone without `examples/lists` or
+`examples/blobs`. `all-best-inline.toml` is kept as an identical alias.
 
 Stop with Ctrl+C. The backend accepts held packets on shutdown and prints
 counters.
