@@ -37,9 +37,8 @@ set every future change is compared against.
 
 YouTube + SoundCloud + Discord in one daemon:
 YouTube keeps the proven 2-segment midsld+disorder recipe, SoundCloud uses
-fake + multisplit(at=sld) + disorder, Discord keeps the 3-segment multisplit +
-voice/STUN udp-fake recipes, QUIC untouched. The file is self-contained:
-lists and UDP blobs are inline, so it can be copied alone to Windows or Linux.
+ipfrag(abs:64), Discord keeps the 3-segment multisplit + voice/STUN udp-fake
+recipes, QUIC untouched.
 Run:
 ```bash
 sudo ./build/release/kestrel run --config examples/proven/all-best.toml \
