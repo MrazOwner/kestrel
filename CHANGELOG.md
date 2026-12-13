@@ -38,6 +38,8 @@
 - ab: SoundCloud-кандидаты, включая перевод быстрого zapret-рецепта
 - all-best: SoundCloud переведён с ipfrag на fake + multisplit/disorder
 - run: необязательный --flush-conntrack очищает conntrack при выключении
+- QUIC: udplen для fake UDP-датаграмм и Initial; ClientHello ближе к Chrome
+- QUIC: application_settings, GREASE key share и расширенный список signature algorithms
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

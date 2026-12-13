@@ -214,6 +214,13 @@ Result<bool> validate(const Config& config) {
       if (!step.blob.empty() && step.kind != StepKind::udp_fake) {
         return fail(Err::config, where + ".blob: only used by 'udp-fake'");
       }
+      if (step.udp_len != 0 && step.kind != StepKind::quic_desync &&
+          step.kind != StepKind::udp_fake) {
+        return fail(Err::config, where + ".udplen: only used by 'quic-desync' and 'udp-fake'");
+      }
+      if (step.udp_len != 0 && (step.udp_len < 64 || step.udp_len > 1400)) {
+        return fail(Err::config, where + ".udplen: expected 64..1400 bytes");
+      }
       if (step.kind == StepKind::udp_fake && step.blob.empty() && step.pattern.empty()) {
         return fail(Err::config, where + ".blob or .pattern: required for 'udp-fake'");
       }

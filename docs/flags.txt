@@ -63,7 +63,7 @@ quic:initial-sni|done|7|—|SNI-матчинг QUIC по расшифрован�
 quic:fake-initial|done|7|sni=host|крипто-валидный fake Initial с выбранным/реальным SNI|src/quic/quic_crypto.cc
 quic:alpn|done|7|alpn=h3|ALPN в реалистичном fake QUIC ClientHello|src/quic/quic_client_hello.cc
 quic:transport-params|done|7|—|QUIC transport parameters, key_share и GREASE в ClientHello|src/quic/quic_client_hello.cc
-quic:udplen|planned|7|len=bytes|выравнивание длины UDP-датаграмм (padding)|src/quic/quic_crypto.cc
+quic:udplen|done|7|udplen=bytes|выравнивание длины fake UDP-датаграмм и QUIC Initial|src/engine/engine_steps.cc
 
 # --- классы DPI: выбор набора fooling по поведению провайдера ----------------
 dpi:checksum-aware|done|6|—|DPI валидирует чексумму: badsum заменяется md5sig|src/engine/engine_pipeline.cc

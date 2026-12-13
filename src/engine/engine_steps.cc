@@ -241,6 +241,11 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
           plan.reason = "udp-fake: empty blob";
           return false;
         }
+        if (step.udp_len != 0 && blob.size() < step.udp_len) {
+          const std::size_t old_size = blob.size();
+          blob.resize(step.udp_len);
+          rand::fill(std::span<std::uint8_t>(blob.data() + old_size, blob.size() - old_size));
+        }
         const unsigned count = step.repeats == 0 ? 1u : step.repeats;
         const std::uint8_t ttl =
             step.fake_ttl == 0 ? default_ttl : desync::resolve_fake_ttl(step.fake_ttl, default_ttl);
@@ -292,7 +297,8 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
           std::optional<std::vector<std::uint8_t>> fake;
           if (!fake_sni.empty()) {
             const std::string_view alpn = step.alpn.empty() ? std::string_view("h3") : step.alpn;
-            auto fake_built = quic::build_fake_initial(fake_sni, 1200, alpn);
+            const std::size_t fake_len = step.udp_len == 0 ? 1200 : step.udp_len;
+            auto fake_built = quic::build_fake_initial(fake_sni, fake_len, alpn);
             if (fake_built.has_value()) {
               fake = std::move(*fake_built);
             }

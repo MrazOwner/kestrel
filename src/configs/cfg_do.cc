@@ -217,6 +217,12 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
       step.sni = *value;
     } else if (key == "alpn") {
       step.alpn = *value;
+    } else if (key == "udplen") {
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number) {
+        return std::unexpected(number.error());
+      }
+      step.udp_len = static_cast<std::uint16_t>(*number);
     } else if (key == "source") {
       step.source = *value;
     } else if (key == "overlap") {
@@ -488,6 +494,9 @@ std::string serialize_do(const std::vector<Step>& steps) {
     }
     if (!step.alpn.empty()) {
       arguments.push_back("alpn=" + quote_value(step.alpn));
+    }
+    if (step.udp_len != 0) {
+      arguments.push_back("udplen=" + str::from_u64(step.udp_len));
     }
     if (step.dupsid) {
       arguments.push_back("dupsid");

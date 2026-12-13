@@ -148,6 +148,20 @@ TEST(quic_crypto_fake_initial_is_realistic_quic_client_hello) {
   CHECK_EQ(crypto, std::uint8_t(0x06));
 }
 
+TEST(quic_crypto_fake_initial_udplen_pads_the_datagram) {
+  const auto fake = kestrel::quic::build_fake_initial("www.youtube.com", 1300, "h3");
+  CHECK(fake.has_value());
+  CHECK_EQ(fake->size(), std::size_t(1300));
+  const auto initial = kestrel::quic::parse_initial(*fake);
+  CHECK(initial.has_value());
+  CHECK_EQ(initial->packet_len, std::size_t(1300));
+  const auto hello = kestrel::quic::extract_client_hello(*fake);
+  CHECK(hello.has_value());
+  CHECK_EQ(hello->sni, std::string("www.youtube.com"));
+  CHECK_EQ(hello->alpn, std::string("h3"));
+  CHECK(hello->transport_params);
+}
+
 TEST(quic_crypto_fake_initial_honours_alpn) {
   const auto fake = kestrel::quic::build_fake_initial("www.youtube.com", 1200, "h3-29");
   CHECK(fake.has_value());

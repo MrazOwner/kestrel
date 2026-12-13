@@ -213,7 +213,7 @@ Result<std::vector<std::uint8_t>> build_fake_initial(std::string_view sni, std::
                                                      std::string_view alpn) {
   constexpr std::size_t dcid_len = 8;
   constexpr std::size_t scid_len = 0;
-  constexpr std::size_t pn_len = 2;
+  constexpr std::size_t pn_len = 4;
   constexpr std::size_t tag_len = 16;
 
   std::array<std::uint8_t, dcid_len> dcid{};
@@ -258,7 +258,7 @@ Result<std::vector<std::uint8_t>> build_fake_initial(std::string_view sni, std::
   }
   append_varint(header, payload_len);
   const std::size_t pn_offset = header.size();
-  std::array<std::uint8_t, pn_len> pn = {0, 1};
+  std::array<std::uint8_t, pn_len> pn = {0, 0, 0, 1};
   rand::fill(std::span<std::uint8_t>(pn.data(), pn.size()));
   header.insert(header.end(), pn.begin(), pn.end());
 

@@ -72,6 +72,8 @@ struct Step {
   std::string sni;
   // 'quic-desync': ALPN of the realistic fake QUIC ClientHello (default h3).
   std::string alpn;
+  // 'quic-desync'/'udp-fake': pad fake UDP payload/datagram to this length.
+  std::uint16_t udp_len{0};
   // 'fake': where the fake payload comes from: "blob" (template) or "real-ch".
   std::string source;
   // 'fake': keep the real SessionID instead of randomizing it.

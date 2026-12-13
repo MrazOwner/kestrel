@@ -121,7 +121,7 @@ udp-fake(blob=../blobs/stun2.bin, repeats=6)
 | `disorder` | `at=POSITION` | отправляет хвост раньше головы |
 | `multisplit` | `at=POSITION`, `repeats=N` | первый разрез по позиции, остаток на N частей (2..8) |
 | `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern=HEX` | decoy-пакет перед реальными сегментами; несколько `fake` в цепочке отправляются подряд, `pattern` задаёт произвольный TLS-подобный payload |
-| `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX` | UDP: N fake-датаграмм с низким TTL, затем настоящая |
+| `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX`, `udplen=N` | UDP: N fake-датаграмм с низким TTL, затем настоящая; `udplen` выравнивает длину fake-датаграммы |
 | `ipfrag` | `abs:N` | IP-фрагментация пакета (TCP и UDP) |
 | `seqovl` | `overlap=N`, `pattern=HEX` | decoy-сегмент с seq ниже реального |
 | `ttl` | `N` или без аргумента | переписать hop limit реального пакета |
@@ -181,6 +181,7 @@ QUIC-стратегии работают по `l7 = "quic"` и порту 443/UD
 | `fake_ttl=N` | TTL fake-датаграмм |
 | `repeats=N` | сколько fake-копий отправить |
 | `at=abs:N` | позиция IP-фрагментации настоящего Initial |
+| `udplen=N` | длина fake Initial, 1200..1400 (по умолчанию 1200) |
 | `pattern=HEX` | payload для простого fake, если реалистичный не собрался |
 
 Fake Initial - настоящий QUIC v1 Initial: рандомные DCID/SCID, ключи из

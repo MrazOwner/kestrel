@@ -20,6 +20,7 @@ constexpr std::uint16_t k_ext_supported_versions = 0x002B;
 constexpr std::uint16_t k_ext_psk_key_exchange_modes = 0x002D;
 constexpr std::uint16_t k_ext_key_share = 0x0033;
 constexpr std::uint16_t k_ext_quic_transport_parameters = 0x0039;
+constexpr std::uint16_t k_ext_application_settings = 0x4469;
 constexpr std::uint16_t k_ext_grease = 0x1A1A;
 constexpr std::uint16_t k_grease_cipher = 0x0A0A;
 constexpr std::uint16_t k_tls_aes_128_gcm_sha256 = 0x1301;
@@ -29,8 +30,14 @@ constexpr std::uint16_t k_group_x25519 = 0x001D;
 constexpr std::uint16_t k_group_secp256r1 = 0x0017;
 constexpr std::uint16_t k_group_secp384r1 = 0x0018;
 constexpr std::uint16_t k_sig_rsa_pss_sha256 = 0x0804;
+constexpr std::uint16_t k_sig_rsa_pss_sha384 = 0x0805;
+constexpr std::uint16_t k_sig_rsa_pss_sha512 = 0x0806;
 constexpr std::uint16_t k_sig_ecdsa_sha256 = 0x0403;
+constexpr std::uint16_t k_sig_ecdsa_sha384 = 0x0503;
 constexpr std::uint16_t k_sig_ed25519 = 0x0807;
+constexpr std::uint16_t k_sig_rsa_pkcs1_sha256 = 0x0401;
+constexpr std::uint16_t k_sig_rsa_pkcs1_sha384 = 0x0501;
+constexpr std::uint16_t k_sig_rsa_pkcs1_sha512 = 0x0601;
 constexpr std::uint16_t k_tls13 = 0x0304;
 
 void append_u16(std::vector<std::uint8_t>& out, std::uint16_t value) {
@@ -92,20 +99,28 @@ std::vector<std::uint8_t> alpn_extension(std::string_view alpn) {
 
 std::vector<std::uint8_t> supported_groups_extension() {
   std::vector<std::uint8_t> data;
-  append_u16(data, 6);  // x25519, secp256r1, secp384r1
+  constexpr std::uint16_t k_grease_group = 0x2A2A;
+  append_u16(data, 10);  // GREASE, x25519, secp256r1, secp384r1, GREASE
+  append_u16(data, k_grease_group);
   append_u16(data, k_group_x25519);
   append_u16(data, k_group_secp256r1);
   append_u16(data, k_group_secp384r1);
+  append_u16(data, 0x4A4A);
   return data;
 }
 
 std::vector<std::uint8_t> signature_algorithms_extension() {
   std::vector<std::uint8_t> data;
-  append_u16(data, 8);
-  append_u16(data, k_sig_rsa_pss_sha256);
+  append_u16(data, 18);
   append_u16(data, k_sig_ecdsa_sha256);
+  append_u16(data, k_sig_rsa_pss_sha256);
+  append_u16(data, k_sig_rsa_pkcs1_sha256);
+  append_u16(data, k_sig_ecdsa_sha384);
+  append_u16(data, k_sig_rsa_pss_sha384);
+  append_u16(data, k_sig_rsa_pkcs1_sha384);
+  append_u16(data, k_sig_rsa_pss_sha512);
+  append_u16(data, k_sig_rsa_pkcs1_sha512);
   append_u16(data, k_sig_ed25519);
-  append_u16(data, 0x0401);  // rsa_pkcs1_sha256
   return data;
 }
 
@@ -120,8 +135,13 @@ std::vector<std::uint8_t> supported_versions_extension() {
 std::vector<std::uint8_t> key_share_extension() {
   std::array<std::uint8_t, 32> public_key{};
   rand::fill(public_key);
+  std::array<std::uint8_t, 1> grease_key{};
+  rand::fill(grease_key);
 
   std::vector<std::uint8_t> share;
+  append_u16(share, 0x2A2A);  // GREASE key share
+  append_u16(share, 1);
+  share.insert(share.end(), grease_key.begin(), grease_key.end());
   append_u16(share, k_group_x25519);
   append_u16(share, 32);
   share.insert(share.end(), public_key.begin(), public_key.end());
@@ -134,6 +154,20 @@ std::vector<std::uint8_t> key_share_extension() {
 
 std::vector<std::uint8_t> psk_key_exchange_modes_extension() {
   return {1, 1};  // list length 1, psk_dhe_ke
+}
+
+// HTTP/3 application settings (RFC 9297): an empty QPACK table and no dynamic
+// table, the values a Chrome-like client sends in its Initial.
+std::vector<std::uint8_t> application_settings_extension() {
+  std::vector<std::uint8_t> data;
+  const auto add = [&data](std::uint64_t id, std::uint64_t value) {
+    append_quic_varint(data, id);
+    append_quic_varint(data, value);
+  };
+  add(0x01, 0);  // SETTINGS_QPACK_MAX_TABLE_CAPACITY
+  add(0x06, 0);  // SETTINGS_MAX_FIELD_SECTION_SIZE
+  add(0x07, 0);  // SETTINGS_QPACK_BLOCKED_STREAMS
+  return data;
 }
 
 // RFC 9000 section 18.2 client transport parameters.
@@ -188,6 +222,7 @@ Result<std::vector<std::uint8_t>> build_client_hello(std::string_view sni,
   append_extension(extensions, k_ext_alpn, alpn_extension(options.alpn));
   append_extension(extensions, k_ext_supported_versions, supported_versions_extension());
   append_extension(extensions, k_ext_psk_key_exchange_modes, psk_key_exchange_modes_extension());
+  append_extension(extensions, k_ext_application_settings, application_settings_extension());
   append_extension(extensions, k_ext_quic_transport_parameters, transport_parameters_extension());
 
   std::vector<std::uint8_t> body;
