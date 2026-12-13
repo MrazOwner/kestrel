@@ -40,6 +40,8 @@
 - run: необязательный --flush-conntrack очищает conntrack при выключении
 - QUIC: udplen для fake UDP-датаграмм и Initial; ClientHello ближе к Chrome
 - QUIC: application_settings, GREASE key share и расширенный список signature algorithms
+- kestrel: команда test проверяет DNS/TCP/TLS для списка доменов через текущий профиль
+- kestrel-menu: экран Test с выбором профиля и списком доменов в ~/.config/kestrel-menu/domains.txt
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

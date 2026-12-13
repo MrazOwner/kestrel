@@ -21,7 +21,7 @@ struct CommandSpec {
   int (*run)(int, char**, const GlobalOpts&);
 };
 
-constexpr std::array<CommandSpec, 9> k_commands = {
+constexpr std::array<CommandSpec, 10> k_commands = {
     {{"run", "intercept and desync traffic", &run_run},
      {"config", "inspect and validate configuration", &run_config},
      {"doctor", "diagnose the environment", &run_doctor},
@@ -30,6 +30,7 @@ constexpr std::array<CommandSpec, 9> k_commands = {
      {"probe", "check the profile for a host without touching the network", &run_probe},
      {"status", "show live daemon status over the control socket", &run_status},
      {"dump", "print the most recent decisions from a running daemon", &run_dump},
+     {"test", "check DNS/TCP/TLS reachability for domains", &run_test},
      {"version", "print version information", &run_version}}};
 
 const CommandSpec* find_command(std::string_view name) {
@@ -66,6 +67,7 @@ void print_usage(std::FILE* out) {
       "  probe     check which strategy would be used for a host (offline)\n"
       "  status    show live daemon status (control socket)\n"
       "  dump      print recent decisions of a running daemon\n"
+      "  test      check DNS/TCP/TLS reachability for domains\n"
       "  version   print version information\n"
       "\n"
       "global options:\n"
@@ -203,6 +205,18 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "Prints the most recent engine decisions (reason, host, strategy) recorded\n"
         "by the running daemon. This is the same data as `kestrel explain`, but for\n"
         "live traffic instead of one supplied packet.\n",
+        out);
+    return;
+  }
+  if (command == "test") {
+    std::fputs(
+        "usage: kestrel test --host HOST | --list FILE [--json] [--timeout-ms N]\n"
+        "\n"
+        "Resolves each host, opens TCP/443 and sends a TLS ClientHello with the real\n"
+        "SNI. When kestrel run is active the traffic goes through it, so the result\n"
+        "shows whether the current profile actually helps. One host per line in the\n"
+        "list; '#' starts a comment. Exit code 0 only when every TLS handshake got a\n"
+        "server response.\n",
         out);
     return;
   }

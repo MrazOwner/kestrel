@@ -73,6 +73,17 @@ def kitty_transmit_data(data, image_id, chunk=4096):
 STATE_DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
                          "kestrel-menu")
 STATE_PATH = os.path.join(STATE_DIR, "state.json")
+TEST_DOMAINS_PATH = os.path.join(STATE_DIR, "domains.txt")
+DEFAULT_TEST_DOMAINS = [
+    "youtube.com",
+    "soundcloud.com",
+    "discord.com",
+    "roblox.com",
+    "thumbnails.roblox.com",
+    "tr.rbxcdn.com",
+    "github.com",
+    "google.com",
+]
 
 SCHEMES = {
     "amber":    {"accent": (232, 168, 74),  "hi": (250, 205, 120), "sel": (52, 44, 30)},
@@ -105,11 +116,12 @@ def save_state(state):
 
 def find_kestrel():
     """Locate the kestrel binary: env override, PATH, then repo builds."""
-    candidates = [os.environ.get("KESTREL_BIN"), shutil.which("kestrel")]
     repo = os.path.dirname(os.path.realpath(__file__))
-    candidates += [
+    candidates = [
+        os.environ.get("KESTREL_BIN"),
         os.path.join(repo, "..", "build", "release", "kestrel"),
         os.path.join(repo, "..", "build", "debug", "kestrel"),
+        shutil.which("kestrel"),
     ]
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -861,6 +873,7 @@ CHANGELOG = [
 MAIN_ITEMS = [
     ("status", "Status", "daemon, service, actions"),
     ("configs", "Configs", "proven / experimental / custom profiles"),
+    ("test", "Test", "DNS / TCP / TLS check through the active profile"),
     ("versions", "Versions & rollback", "download any version from v0.15.0"),
     ("update", "Update", "check, changelog, staged update"),
     ("settings", "Settings", "colour scheme, graphics"),
@@ -889,6 +902,13 @@ class App:
         self.cursor = 0
         self.ver_cursor = 0
         self.cfg_cursor = 0
+        self.test_stage = "config"
+        self.test_cfg_cursor = 0
+        self.test_config = None
+        self.test_domains = []
+        self.test_results = []
+        self.test_cursor = 0
+        self.test_error = ""
         self.set_cursor = 0
         self.toast = ""
         self.toast_until = 0.0
@@ -1189,7 +1209,7 @@ class App:
         save_state(self.state)
         return True
 
-    def apply_config(self, path):
+    def apply_config(self, path, on_done=None):
         if not os.path.isfile(path):
             self.notify("config not found: " + path, 3.0)
             return
@@ -1219,6 +1239,8 @@ class App:
             self.status_cache = (0.0, None)
             self.service_cache = (0.0, ("unknown", "unknown"))
             self.notify("config applied: " + os.path.basename(path), 3.5)
+            if on_done is not None:
+                on_done()
 
         self.start_privileged(action, "apply config")
 
@@ -1589,6 +1611,138 @@ class App:
                                   ("Esc", "back")], bw))
         return out
 
+    # -- test screen ----------------------------------------------------------
+    def ensure_test_domains(self):
+        os.makedirs(os.path.dirname(TEST_DOMAINS_PATH), exist_ok=True)
+        if not os.path.isfile(TEST_DOMAINS_PATH):
+            with open(TEST_DOMAINS_PATH, "w", encoding="utf-8") as fh:
+                fh.write("# domains checked by kestrel-menu Test\n")
+                for domain in DEFAULT_TEST_DOMAINS:
+                    fh.write(domain + "\n")
+
+    def load_test_domains(self):
+        self.ensure_test_domains()
+        domains = []
+        try:
+            with open(TEST_DOMAINS_PATH, "r", encoding="utf-8") as fh:
+                for line in fh:
+                    line = line.split("#", 1)[0].strip()
+                    if line:
+                        domains.append(line)
+        except OSError as exc:
+            self.test_error = str(exc)
+        self.test_domains = domains
+        if not domains:
+            self.test_error = "domain list is empty: " + TEST_DOMAINS_PATH
+        return domains
+
+    def enter_test_run(self):
+        self.load_test_domains()
+        self.test_results = []
+        self.test_cursor = 0
+        self.test_error = ""
+        self.test_stage = "run"
+        self._dirty = True
+
+    def edit_test_domains(self):
+        self.ensure_test_domains()
+        editor = os.environ.get("EDITOR") or shutil.which("nano") or shutil.which("vi")
+        if not editor:
+            self.notify("no editor found; edit " + TEST_DOMAINS_PATH, 4.0)
+            return
+        self._suspend()
+        try:
+            subprocess.call([editor, TEST_DOMAINS_PATH])
+        finally:
+            self._resume()
+        self.load_test_domains()
+        self.test_results = []
+        self.notify("domain list reloaded", 2.0)
+
+    def run_test_command(self, hosts):
+        if not self.kestrel:
+            self.notify("kestrel binary not found", 3.0)
+            return
+        args = [self.kestrel, "test", "--json", "--timeout-ms", "2500"]
+        if hosts:
+            for host in hosts:
+                args += ["--host", host]
+        else:
+            self.ensure_test_domains()
+            args += ["--list", TEST_DOMAINS_PATH]
+        proc = self._run(args, timeout=180)
+        if proc is None:
+            self.test_error = "test command timed out"
+            return
+        try:
+            data = json.loads(proc.stdout or "{}")
+            self.test_results = data.get("results", [])
+            self.test_error = ""
+        except (ValueError, TypeError) as exc:
+            self.test_error = "cannot parse kestrel test output: " + str(exc)
+            self.notify(self.test_error, 4.0)
+
+    def render_test(self, width, height):
+        th = self.theme
+        bw = self.box_width(width)
+        if self.test_stage == "config":
+            items = self.config_items()
+            if not items:
+                return self.render_info("Test", ["no configs found"], width, height)
+            self.test_cfg_cursor = min(self.test_cfg_cursor, len(items) - 1)
+            visible = max(4, height - 12)
+            start = max(0, min(self.test_cfg_cursor - visible // 2, len(items) - visible))
+            rows = []
+            for idx in range(start, min(len(items), start + visible)):
+                name, path, badge = items[idx]
+                selected = idx == self.test_cfg_cursor
+                mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+                badge_color = th.c_success if badge == "proven" else (th.c_warn if badge == "ab" else th.c_accent)
+                rows.append(mark + pad(name, 30) + " " + pill(th, badge, badge_color))
+            body = frame(th, rows, bw, title="test · choose profile", color=th.c_border_hi,
+                         right_badge=th.style(f"{len(items)} profiles", fg=th.c_muted))
+            out = [th.style("Test", fg=th.c_text, bold=True), ""] + body + [""]
+            out.append(key_hints(th, [("↑↓", "move"), ("Enter", "apply and test"),
+                                      ("Esc", "back")], bw))
+            return out
+
+        self.load_test_domains()
+        if not self.test_domains:
+            return self.render_info("Test", [self.test_error or "no domains"], width, height)
+        results = {str(item.get("host", "")): item for item in self.test_results}
+        self.test_cursor = min(self.test_cursor, len(self.test_domains) - 1)
+        visible = max(3, height - 14)
+        start = max(0, min(self.test_cursor - visible // 2, len(self.test_domains) - visible))
+        rows = []
+        for idx in range(start, min(len(self.test_domains), start + visible)):
+            host = self.test_domains[idx]
+            selected = idx == self.test_cursor
+            mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+            item = results.get(host)
+            if item is None:
+                status = th.style("not tested", fg=th.c_muted)
+                details = ""
+            else:
+                result = str(item.get("result", "error"))
+                color = th.c_success if result in ("ok", "ok-data") else (
+                    th.c_warn if result == "alert" else th.c_danger)
+                status = th.style(result, fg=color, bold=True)
+                tcp = item.get("tcp_ms", "-")
+                tls = item.get("tls_ms", "-")
+                details = th.style(f" tcp {tcp}ms tls {tls}ms", fg=th.c_muted)
+            rows.append(mark + pad(host, 30) + " " + status + details)
+        config_name = os.path.basename(self.test_config) if self.test_config else "-"
+        body = frame(th, rows, bw, title="test · " + config_name, color=th.c_border_hi,
+                     right_badge=th.style(f"{len(self.test_results)}/{len(self.test_domains)}", fg=th.c_muted))
+        out = [th.style("Test", fg=th.c_text, bold=True),
+               th.style("profiles: " + config_name + " · list: " + TEST_DOMAINS_PATH, fg=th.c_muted),
+               ""] + body + [""]
+        if self.test_error:
+            out.append(th.style(self.test_error[:bw - 4], fg=th.c_danger))
+        out.append(key_hints(th, [("a", "test all"), ("Enter", "test selected"),
+                                  ("e", "edit list"), ("c", "profile"), ("Esc", "back")], bw))
+        return out
+
     # -- status screen (merged overview + service) ----------------------------
     def render_status(self, width, height):
         th = self.theme
@@ -1855,6 +2009,8 @@ class App:
             return self.render_main(width, height)
         if self.screen == "configs":
             return self.render_configs(width, height)
+        if self.screen == "test":
+            return self.render_test(width, height)
         if self.screen == "versions":
             return self.render_versions(width, height)
         if self.screen == "update":
@@ -1909,11 +2065,15 @@ class App:
                 self.cursor = (self.cursor - 1) % len(MAIN_ITEMS)
             elif key in ("ENTER", "\r", "\n"):
                 section = MAIN_ITEMS[self.cursor][0]
-                if section in ("status", "configs", "versions", "update", "settings",
+                if section in ("status", "configs", "test", "versions", "update", "settings",
                                "diagnostics", "about"):
                     self.screen = section
                     if section == "diagnostics":
                         self.refresh_diagnostics()
+                    elif section == "test":
+                        self.test_stage = "config"
+                        self.test_cfg_cursor = self.cfg_cursor
+                        self.ensure_test_domains()
                 else:
                     self.notify("use the menu below; service actions live in Service")
             elif key == "q":
@@ -1928,6 +2088,33 @@ class App:
                 self.cfg_cursor = (self.cfg_cursor - 1) % len(items)
             elif key in ("ENTER", "\r", "\n") and items:
                 self.apply_config(items[self.cfg_cursor][1])
+        elif self.screen == "test":
+            if self.test_stage == "config":
+                items = self.config_items()
+                if key == "ESC":
+                    self.screen = "main"
+                elif key in ("DOWN", "j") and items:
+                    self.test_cfg_cursor = (self.test_cfg_cursor + 1) % len(items)
+                elif key in ("UP", "k") and items:
+                    self.test_cfg_cursor = (self.test_cfg_cursor - 1) % len(items)
+                elif key in ("ENTER", "\r", "\n") and items:
+                    self.test_config = items[self.test_cfg_cursor][1]
+                    self.apply_config(self.test_config, on_done=self.enter_test_run)
+            else:
+                if key == "ESC":
+                    self.test_stage = "config"
+                elif key in ("c",):
+                    self.test_stage = "config"
+                elif key in ("DOWN", "j") and self.test_domains:
+                    self.test_cursor = (self.test_cursor + 1) % len(self.test_domains)
+                elif key in ("UP", "k") and self.test_domains:
+                    self.test_cursor = (self.test_cursor - 1) % len(self.test_domains)
+                elif key == "a":
+                    self.run_test_command(None)
+                elif key in ("ENTER", "\r", "\n") and self.test_domains:
+                    self.run_test_command([self.test_domains[self.test_cursor]])
+                elif key == "e":
+                    self.edit_test_domains()
         elif self.screen == "versions":
             if key == "ESC":
                 self.screen = "main"

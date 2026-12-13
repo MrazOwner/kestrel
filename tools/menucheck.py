@@ -35,7 +35,7 @@ def load_module(home):
 
 def screen_checks(module):
     errors = []
-    for screen in ("main", "status", "configs", "settings", "diagnostics", "about", "privacy"):
+    for screen in ("main", "status", "configs", "test", "settings", "diagnostics", "about", "privacy"):
         for cols, rows in ((80, 24), (120, 42)):
             app = module.App()
             app.screen = screen
@@ -48,6 +48,14 @@ def screen_checks(module):
                 errors.append(f"{screen} {cols}x{rows}: width {max(widths)} > {cols}")
     app = module.App()
     app.term.cols, app.term.rows = 120, 42
+    app.test_stage = "run"
+    app.test_domains = ["youtube.com", "roblox.com"]
+    app.test_results = [{"host": "youtube.com", "dns": "ok", "result": "ok",
+                         "tcp_ms": 12, "tls_ms": 80}]
+    lines = app.render()
+    widths = [len(module.strip_ansi(line)) for line in lines]
+    if len(lines) > app.term.rows or max(widths) > app.term.cols:
+        errors.append("test run screen does not fit 120x42")
     app.anim_index = 0
     first = app.render()
     app.anim_index = 1 % len(app.anim_frames)
@@ -161,6 +169,38 @@ def action_checks(module):
         errors.append("sudo prompt did not close after the correct password")
     if not any(c[:3] == ["systemctl", "enable", "kestrel.service"] for c in calls):
         errors.append("pending action did not run after the password")
+
+    # Test screen: selecting a profile applies it and moves to the domain table.
+    app = module.App()
+    app.sudo_ready = lambda: True
+    app.sudo_run = lambda argv, input_text=None: Proc()
+    app.has_unit = lambda: True
+    app._run = lambda argv, timeout=6: Proc()
+    app.kestrel = "/bin/true"
+    test_cfg = os.path.join(tempfile.gettempdir(), "menu-test.toml")
+    with open(test_cfg, "w", encoding="utf-8") as fh:
+        fh.write("schema_version = 2\n")
+    app.config_items = lambda: [("test.toml", test_cfg, "proven")]
+    app.prepare_config = lambda path: (path, {})
+    app.enter_test_run = lambda: setattr(app, "test_stage", "run")
+    app.screen = "test"
+    app.test_stage = "config"
+    app.handle_key("\r")
+    if app.test_stage != "run":
+        errors.append("test screen did not switch to results after profile selection")
+
+    # Test command JSON parsing.
+    class TestProc:
+        returncode = 1
+        stdout = ('{"results":[{"host":"example.com","dns":"ok","result":"ok",'
+                  '"tcp_ms":10,"tls_ms":20}]}')
+        stderr = ""
+
+    app._run = lambda argv, timeout=6: TestProc()
+    app.test_domains = ["example.com"]
+    app.run_test_command(None)
+    if not app.test_results or app.test_results[0].get("result") != "ok":
+        errors.append("test command output was not parsed")
     return errors
 
 
@@ -246,6 +286,7 @@ def main():
         errors = screen_checks(module)
         module.STATE_DIR = os.path.join(home, "state")
         module.STATE_PATH = os.path.join(module.STATE_DIR, "state.json")
+        module.TEST_DOMAINS_PATH = os.path.join(module.STATE_DIR, "domains.txt")
         app = module.App()
         if len(app.anim_frames) < 2:
             errors.append("animation has fewer than two frames")
@@ -259,7 +300,7 @@ def main():
         app.apply_scheme("mint")
         if module.load_state().get("scheme") != "mint":
             errors.append("colour scheme was not persisted")
-    errors += action_checks(module)
+        errors += action_checks(module)
     errors += pty_smoke()
     if errors:
         for err in errors:

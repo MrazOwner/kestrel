@@ -1,6 +1,6 @@
 # kestrel-menu (TRIAL UI prototype)
 
-`kestrel-menu.py` is a visual prototype only. It never touches the network,
+`kestrel-menu.py` is a TUI for the local kestrel daemon. It never touches the network by itself,
 systemd, files or the kestrel daemon: every action is a mocked toast. It exists
 to lock the look & feel and navigation before any real logic is written.
 
@@ -12,7 +12,7 @@ half blocks, responsive block wordmark, key hints and a rollback/version picker.
 python3 tools/kestrel-menu.py            # interactive TUI (needs a tty)
 python3 tools/kestrel-menu.py --art      # logo + wordmark (colored)
 python3 tools/kestrel-menu.py --plain-art
-python3 tools/kestrel-menu.py --dump main|configs|versions|update|about
+python3 tools/kestrel-menu.py --dump main|configs|test|versions|update|about
 ```
 
 Screens:

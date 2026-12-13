@@ -122,12 +122,15 @@ kestrel-menu
 
 Он делает те же действия, что и терминал, но по пунктам меню: Status
 (установка, запуск, рестарт), Configs (выбор и применение профиля),
+Test (DNS/TCP/TLS-проверка доменов через выбранный профиль),
 Diagnostics (журнал с прокруткой), Settings (цветовая схема, графика).
 Пароль sudo спрашивается в собственном окне меню.
 
 Основные клавиши: `↑↓`/`j k` — движение, Enter — открыть или выполнить,
 Esc — назад, `q` — выход. В Status: `s` start, `x` stop, `r` restart,
-`e` enable, `d` disable, `i` install, `f` запуск в foreground.
+`e` enable, `d` disable, `i` install, `f` запуск в foreground. В Test:
+Enter — выбранный домен, `a` — все, `e` — редактировать список,
+`c` — выбрать профиль заново.
 
 ## Стратегии: что и для чего работает
 
@@ -217,6 +220,7 @@ kestrel config schema --json
 | `kestrel config schema [--json]` | описание схемы |
 | `kestrel probe --host HOST [--port N] [--ip IP] [--json]` | офлайн: какая стратегия и план выбраны |
 | `kestrel explain (--hex BYTES \| --packet FILE) [--json]` | разобрать один пакет и объяснить решение |
+| `kestrel test --host HOST \| --list FILE [--json]` | DNS/TCP/TLS-проверка доменов через текущий запущенный Kestrel |
 | `kestrel status [--json]` | состояние демона через control-сокет, без root |
 | `kestrel dump [--last N] [--json]` | последние решения демона |
 | `kestrel doctor [--json]` | проверка окружения: caps, nftables, nfqueue, буферы |

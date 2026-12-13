@@ -233,3 +233,4 @@ src/windows/win_divert.h|done||
 src/windows/win_common.h|done||
 src/nfqueue/conntrack.cc|done||
 src/nfqueue/conntrack.h|done||
+src/app/cmd_test.cc|done||

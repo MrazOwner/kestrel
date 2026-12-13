@@ -72,6 +72,7 @@ set(KESTREL_CORE_SOURCES
   app/cmd_version.cc
   app/cmd_explain.cc
   app/cmd_probe.cc
+  app/cmd_test.cc
 )
 
 if(WIN32)
