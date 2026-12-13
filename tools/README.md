@@ -1,6 +1,7 @@
 # kestrel-menu (TRIAL UI prototype)
 
-`kestrel-menu.py` is a TUI for the local kestrel daemon. It never touches the network by itself,
+`kestrel-menu.py` is a TUI for the local kestrel daemon. Test runs the kestrel
+test command, the menu itself never opens sockets by itself,
 systemd, files or the kestrel daemon: every action is a mocked toast. It exists
 to lock the look & feel and navigation before any real logic is written.
 

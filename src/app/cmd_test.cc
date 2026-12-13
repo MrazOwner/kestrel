@@ -1,6 +1,7 @@
 #include "app/commands.h"
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
@@ -17,6 +18,9 @@
 #include <vector>
 
 #include "app/cli_dispatch.h"
+#include "app/ctl.h"
+#include "configs/cfg_compile.h"
+#include "configs/cfg_toml.h"
 #include "util/rand.h"
 #include "util/result.h"
 #include "util/str.h"
@@ -30,6 +34,8 @@ constexpr int k_default_timeout_ms = 4000;
 struct TestOptions {
   std::vector<std::string> hosts;
   std::string list_path;
+  std::string config_path;
+  bool baseline{false};
   bool json{false};
   int timeout_ms{k_default_timeout_ms};
 };
@@ -49,6 +55,45 @@ long elapsed_ms(const std::chrono::steady_clock::time_point& start) {
   return static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                std::chrono::steady_clock::now() - start)
                                .count());
+}
+
+bool process_running() {
+  DIR* proc = ::opendir("/proc");
+  if (proc == nullptr) {
+    return false;
+  }
+  const pid_t self = ::getpid();
+  bool found = false;
+  while (dirent* entry = ::readdir(proc)) {
+    if (entry->d_name[0] < '0' || entry->d_name[0] > '9') {
+      continue;
+    }
+    const pid_t pid = static_cast<pid_t>(std::strtol(entry->d_name, nullptr, 10));
+    if (pid == self) {
+      continue;
+    }
+    const std::string path = std::string("/proc/") + entry->d_name + "/comm";
+    std::FILE* comm = std::fopen(path.c_str(), "r");
+    if (comm == nullptr) {
+      continue;
+    }
+    char name[64] = {};
+    if (std::fgets(name, sizeof(name), comm) != nullptr) {
+      std::string value(name);
+      while (!value.empty() && (value.back() == '\n' || value.back() == '\r')) {
+        value.pop_back();
+      }
+      if (value == "kestrel") {
+        found = true;
+      }
+    }
+    std::fclose(comm);
+    if (found) {
+      break;
+    }
+  }
+  ::closedir(proc);
+  return found;
 }
 
 std::string errno_text() {
@@ -280,8 +325,8 @@ HostResult test_host(const std::string& host, int timeout_ms) {
   return result;
 }
 
-void print_json(const std::vector<HostResult>& results) {
-  std::fputs("{\"results\":[", stdout);
+void print_json(const std::vector<HostResult>& results, const std::string& config_path) {
+  std::printf("{\"mode\":\"%s\",\"results\":[", config_path.empty() ? "baseline" : "kestrel");
   for (std::size_t index = 0; index < results.size(); ++index) {
     if (index != 0) {
       std::fputc(',', stdout);
@@ -324,6 +369,11 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
       options.json = true;
       continue;
     }
+    if (argument == "--baseline") {
+      options.config_path.clear();
+      options.baseline = true;
+      continue;
+    }
     const auto value = [&](std::string_view name) -> Result<std::string> {
       if (i + 1 >= argc) {
         return fail(Err::usage, std::string(name) + ": missing value");
@@ -345,6 +395,13 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
         return 1;
       }
       options.list_path = *parsed;
+    } else if (argument == "--config") {
+      const auto parsed = value(argument);
+      if (!parsed) {
+        std::fprintf(stderr, "kestrel: %s\n", parsed.error().message.c_str());
+        return 1;
+      }
+      options.config_path = *parsed;
     } else if (argument == "--timeout-ms") {
       const auto parsed = value(argument);
       if (!parsed) {
@@ -384,8 +441,51 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fclose(input);
   }
   if (options.hosts.empty()) {
-    std::fputs("usage: kestrel test --host HOST | --list FILE [--json] [--timeout-ms N]\n", stderr);
+    std::fputs(
+        "usage: kestrel test (--config FILE | --baseline) "
+        "(--host HOST | --list FILE) [--json] [--timeout-ms N]\n",
+        stderr);
     return 1;
+  }
+
+  const auto daemon_state = ctl_request(ctl_client_socket_path(), "status");
+  const bool daemon_running = daemon_state.has_value() || process_running();
+  if (!options.config_path.empty()) {
+    if (!daemon_running) {
+      std::fputs("kestrel: --config test needs a running kestrel; start the service first\n",
+                 stderr);
+      return 1;
+    }
+    const auto config = cfg::load_config_file(options.config_path);
+    if (!config) {
+      std::fprintf(stderr, "kestrel: %s\n", config.error().message.c_str());
+      return 1;
+    }
+    const auto compiled = cfg::compile(*config);
+    if (!compiled) {
+      std::fprintf(stderr, "kestrel: %s\n", compiled.error().message.c_str());
+      return 1;
+    }
+  } else if (!options.baseline) {
+    std::fputs(
+        "kestrel: choose --config FILE to test through kestrel, or --baseline "
+        "to test the direct network path\n",
+        stderr);
+    return 1;
+  }
+  if (options.baseline && daemon_running) {
+    std::fputs(
+        "kestrel: baseline test requires kestrel to be stopped; "
+        "use --config FILE to test through the daemon\n",
+        stderr);
+    return 1;
+  }
+  if (!options.json) {
+    if (options.baseline) {
+      std::puts("mode: baseline (direct network)");
+    } else {
+      std::printf("mode: config %s (through the running daemon)\n", options.config_path.c_str());
+    }
   }
 
   std::vector<HostResult> results;
@@ -394,7 +494,7 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
     results.push_back(test_host(host, options.timeout_ms));
   }
   if (options.json) {
-    print_json(results);
+    print_json(results, options.config_path);
   } else {
     print_text(results);
   }

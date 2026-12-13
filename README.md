@@ -220,7 +220,8 @@ kestrel config schema --json
 | `kestrel config schema [--json]` | описание схемы |
 | `kestrel probe --host HOST [--port N] [--ip IP] [--json]` | офлайн: какая стратегия и план выбраны |
 | `kestrel explain (--hex BYTES \| --packet FILE) [--json]` | разобрать один пакет и объяснить решение |
-| `kestrel test --host HOST \| --list FILE [--json]` | DNS/TCP/TLS-проверка доменов через текущий запущенный Kestrel |
+| `kestrel test --config FILE --host HOST \| --list FILE [--json]` | DNS/TCP/TLS-проверка через запущенный Kestrel с указанным профилем |
+| `kestrel test --baseline --host HOST \| --list FILE [--json]` | та же проверка напрямую, без Kestrel (служба должна быть остановлена) |
 | `kestrel status [--json]` | состояние демона через control-сокет, без root |
 | `kestrel dump [--last N] [--json]` | последние решения демона |
 | `kestrel doctor [--json]` | проверка окружения: caps, nftables, nfqueue, буферы |

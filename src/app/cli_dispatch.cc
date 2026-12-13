@@ -210,13 +210,13 @@ void print_command_help(std::FILE* out, std::string_view command) {
   }
   if (command == "test") {
     std::fputs(
-        "usage: kestrel test --host HOST | --list FILE [--json] [--timeout-ms N]\n"
+        "usage: kestrel test --config FILE --host HOST | --list FILE [--json] [--timeout-ms N]\n"
+        "       kestrel test --baseline --host HOST | --list FILE [--json] [--timeout-ms N]\n"
         "\n"
-        "Resolves each host, opens TCP/443 and sends a TLS ClientHello with the real\n"
-        "SNI. When kestrel run is active the traffic goes through it, so the result\n"
-        "shows whether the current profile actually helps. One host per line in the\n"
-        "list; '#' starts a comment. Exit code 0 only when every TLS handshake got a\n"
-        "server response.\n",
+        "--config FILE tests through the currently running Kestrel and validates FILE.\n"
+        "--baseline tests the direct network path and requires Kestrel to be stopped.\n"
+        "One host per line in the list; '#' starts a comment. Exit code 0 only when\n"
+        "every test got a server response.\n",
         out);
     return;
   }

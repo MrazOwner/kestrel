@@ -76,13 +76,26 @@ STATE_PATH = os.path.join(STATE_DIR, "state.json")
 TEST_DOMAINS_PATH = os.path.join(STATE_DIR, "domains.txt")
 DEFAULT_TEST_DOMAINS = [
     "youtube.com",
+    "www.youtube.com",
+    "googlevideo.com",
     "soundcloud.com",
+    "api-v2.soundcloud.com",
+    "sndcdn.com",
     "discord.com",
+    "gateway.discord.gg",
     "roblox.com",
+    "www.roblox.com",
+    "games.roblox.com",
     "thumbnails.roblox.com",
     "tr.rbxcdn.com",
     "github.com",
     "google.com",
+    "cloudflare.com",
+    "wikipedia.org",
+    "reddit.com",
+    "twitch.tv",
+    "x.com",
+    "instagram.com",
 ]
 
 SCHEMES = {
@@ -1614,11 +1627,30 @@ class App:
     # -- test screen ----------------------------------------------------------
     def ensure_test_domains(self):
         os.makedirs(os.path.dirname(TEST_DOMAINS_PATH), exist_ok=True)
+        header = "# domains checked by kestrel-menu Test"
         if not os.path.isfile(TEST_DOMAINS_PATH):
             with open(TEST_DOMAINS_PATH, "w", encoding="utf-8") as fh:
-                fh.write("# domains checked by kestrel-menu Test\n")
+                fh.write(header + "\n")
                 for domain in DEFAULT_TEST_DOMAINS:
                     fh.write(domain + "\n")
+            return
+        try:
+            with open(TEST_DOMAINS_PATH, "r", encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            return
+        if not lines or lines[0].strip() != header:
+            return  # user-managed file: never rewrite it
+        present = {line.split("#", 1)[0].strip() for line in lines}
+        missing = [domain for domain in DEFAULT_TEST_DOMAINS if domain not in present]
+        if not missing:
+            return
+        try:
+            with open(TEST_DOMAINS_PATH, "a", encoding="utf-8") as fh:
+                for domain in missing:
+                    fh.write(domain + "\n")
+        except OSError:
+            pass
 
     def load_test_domains(self):
         self.ensure_test_domains()
@@ -1659,11 +1691,33 @@ class App:
         self.test_results = []
         self.notify("domain list reloaded", 2.0)
 
+    def test_binary(self):
+        repo = os.path.dirname(SCRIPT_DIR)
+        candidates = [self.kestrel]
+        candidates += [
+            os.path.join(repo, "build", "debug", "kestrel"),
+            os.path.join(repo, "build", "release", "kestrel"),
+            shutil.which("kestrel"),
+        ]
+        for candidate in candidates:
+            if not candidate or not os.path.isfile(candidate):
+                continue
+            proc = self._run([candidate, "test", "--help"], timeout=4)
+            if proc is not None and proc.returncode == 0:
+                self.kestrel = candidate
+                return candidate
+        return self.kestrel
+
     def run_test_command(self, hosts):
-        if not self.kestrel:
+        binary = self.test_binary()
+        if not binary:
             self.notify("kestrel binary not found", 3.0)
             return
-        args = [self.kestrel, "test", "--json", "--timeout-ms", "2500"]
+        if not self.test_config:
+            self.notify("choose a config first", 3.0)
+            return
+        args = [binary, "test", "--config", self.test_config,
+                "--json", "--timeout-ms", "2500"]
         if hosts:
             for host in hosts:
                 args += ["--host", host]
