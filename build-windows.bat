@@ -5,10 +5,10 @@ set "ROOT=%CD%"
 set "LOG=%ROOT%\build-windows.log"
 
 rem WinDivert can be passed as the first argument. Otherwise the script looks
-rem in third_party\windivert, then src\windows\windivert.
+rem in src\windows\third_party\windivert, then src\windows\windivert.
 set "WINROOT="
 if not "%~1"=="" set "WINROOT=%~1"
-if not defined WINROOT if exist "%ROOT%\third_party\windivert\windivert.h" set "WINROOT=%ROOT%\third_party\windivert"
+if not defined WINROOT if exist "%ROOT%\src\windows\third_party\windivert\windivert.h" set "WINROOT=%ROOT%\src\windows\third_party\windivert"
 if not defined WINROOT if exist "%ROOT%\src\windows\windivert\windivert.h" set "WINROOT=%ROOT%\src\windows\windivert"
 if not defined WINROOT if exist "%ROOT%\windivert\windivert.h" set "WINROOT=%ROOT%\windivert"
 
@@ -114,13 +114,13 @@ echo Download WinDivert 2.2.2-A (x64) from:
 echo   https://github.com/basil00/WinDivert/releases
 echo   direct: https://github.com/basil00/WinDivert/releases/download/v2.2.2-A/WinDivert-2.2.2-A.zip
 echo.
-echo Put it in third_party\windivert so these files exist:
-echo   third_party\windivert\windivert.h
-echo   third_party\windivert\x64\WinDivert.lib
-echo   third_party\windivert\x64\WinDivert.dll
-echo   third_party\windivert\x64\WinDivert64.sys
+echo Put it in src\windows\third_party\windivert so these files exist:
+echo   src\windows\third_party\windivert\windivert.h
+echo   src\windows\third_party\windivert\x64\WinDivert.lib
+echo   src\windows\third_party\windivert\x64\WinDivert.dll
+echo   src\windows\third_party\windivert\x64\WinDivert64.sys
 echo.
-echo The folder third_party\windivert exists in the repository.
+echo The folder src\windows\third_party\windivert exists in the repository.
 echo src\windows\windivert is detected too.
 echo Or pass another path: build-windows.bat C:\tools\WinDivert-2.2.2-A
 pause

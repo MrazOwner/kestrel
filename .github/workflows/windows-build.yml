@@ -6,7 +6,7 @@ on:
     branches: [main]
     paths:
       - "src/**"
-      - "third_party/windivert/**"
+      - "src/windows/third_party/windivert/**"
       - "examples/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
@@ -25,7 +25,7 @@ jobs:
         shell: pwsh
         run: |
           cmake -S . -B build/windows `
-            -DKESTREL_WINDIVERT_ROOT="${{ github.workspace }}/third_party/windivert" 2>&1 |
+            -DKESTREL_WINDIVERT_ROOT="${{ github.workspace }}/src/windows/third_party/windivert" 2>&1 |
             Tee-Object -FilePath configure.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -63,9 +63,9 @@ jobs:
           }
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item $exe dist
-          Copy-Item "third_party/windivert/x64/WinDivert.dll" dist
-          Copy-Item "third_party/windivert/x64/WinDivert64.sys" dist
-          Copy-Item "third_party/windivert/LICENSE.txt" dist
+          Copy-Item "src/windows/third_party/windivert/x64/WinDivert.dll" dist
+          Copy-Item "src/windows/third_party/windivert/x64/WinDivert64.sys" dist
+          Copy-Item "src/windows/third_party/windivert/LICENSE.txt" dist
           Copy-Item -Recurse "examples" "dist/examples"
           Copy-Item "BUILD-WINDOWS.txt" dist
           Get-ChildItem dist | Format-Table Name, Length

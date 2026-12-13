@@ -43,7 +43,7 @@ def main() -> int:
     actual = {
         str(path.relative_to(root))
         for path in (root / "src").rglob("*")
-        if path.suffix in {".cc", ".h"}
+        if path.suffix in {".cc", ".h"} and "third_party" not in path.parts
     }
 
     for path in sorted(actual):

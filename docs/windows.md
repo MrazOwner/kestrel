@@ -26,7 +26,7 @@ same CLI and the same config files. There is nothing to enable at runtime.
 1. Download WinDivert 2.2.2-A (x64) from
    https://github.com/basil00/WinDivert/releases
    direct: https://github.com/basil00/WinDivert/releases/download/v2.2.2-A/WinDivert-2.2.2-A.zip
-2. Extract it into `third_party\windivert` (the folder already exists with a
+2. Extract it into `src\windows\third_party\windivert` (the folder already exists with a
    README) so that the layout is:
    `windivert.h`, `x64\WinDivert.lib`, `x64\WinDivert.dll`, `x64\WinDivert64.sys`.
 3. Run `build-windows.bat` from the repository root.
@@ -36,12 +36,12 @@ The script finds any installed Visual Studio or Build Tools version (2017,
 with the version-independent NMake generator, so it does not depend on CMake
 knowing a particular Visual Studio generator. Ninja is not required. A custom
 SDK path can be passed as the first argument:
-`build-windows.bat C:\tools\WinDivert-2.2.2-A`. The script also detects an SDK
-in `src\windows\windivert`, but `third_party\windivert` is the canonical path.
-The output is `build\windows\kestrel.exe` with WinDivert next to it.
+`build-windows.bat C:\tools\WinDivert-2.2.2-A`. The canonical SDK path is
+`src\windows\third_party\windivert`. The output is `build\windows\kestrel.exe`
+with WinDivert next to it.
 
 The full step-by-step Russian instructions are in `BUILD-WINDOWS.txt`.
-WinDivert files are no longer ignored by git, so `third_party/windivert` can be
+WinDivert files are no longer ignored by git, so `src/windows/third_party/windivert` can be
 committed together with the project if desired.
 
 ## Run with the proven profile

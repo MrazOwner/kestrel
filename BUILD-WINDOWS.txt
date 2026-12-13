@@ -7,12 +7,12 @@ Windows-версия использует WinDivert вместо nftables/NFQUEU
 
 0. КОРОТКО
 ----------
-Папка third_party уже есть в репозитории: third_party\windivert\README.txt.
-Скачайте WinDivert 2.2.2-A x64 и распакуйте его в third_party\windivert
+Папка third_party уже есть в репозитории: src\windows\third_party\windivert\README.txt.
+Скачайте WinDivert 2.2.2-A x64 и распакуйте его в src\windows\third_party\windivert
 (структура ниже), затем запустите build-windows.bat.
 
 WinDivert можно положить и в src\windows\windivert — скрипт проверяет и этот
-путь. Но канонический вариант — third_party\windivert.
+путь. Но канонический вариант — src\windows\third_party\windivert.
 
 Собрать всё самому можно на любой Windows с MSVC: Visual Studio или Build
 Tools любой версии (2017, 2019, 2022, 2026/18) с компонентом C++ и Windows
@@ -37,23 +37,25 @@ Linux-сборка Windows-бинарник не создаёт.
 
 2. КУДА ПОЛОЖИТЬ
 ----------------
-Папка third_party\windivert уже существует (там лежит README.txt).
+Папка src\windows\third_party\windivert уже существует (там лежит README.txt).
 Скопируйте в неё содержимое архива, чтобы получилось ровно так:
 
   kestrel\
-    third_party\
-      windivert\
-        windivert.h
-        x64\
-          WinDivert.lib
-          WinDivert.dll
-          WinDivert64.sys
+    src\
+      windows\
+        third_party\
+          windivert\
+            windivert.h
+            x64\
+              WinDivert.lib
+              WinDivert.dll
+              WinDivert64.sys
 
-То есть windivert.h лежит в корне third_party\windivert, а файлы x64 — в
-подпапке x64. Папка third_party\windivert теперь не игнорируется git: при
+То есть windivert.h лежит в корне src\windows\third_party\windivert, а файлы x64 — в
+подпапке x64. Папка src\windows\third_party\windivert теперь не игнорируется git: при
 желании можно закоммитить SDK целиком, чтобы друг не скачивал его отдельно:
 
-  git add third_party\windivert
+  git add src\windows\third_party\windivert
   git commit -m "third_party: add WinDivert 2.2.2-A"
   git push origin main
 
@@ -129,7 +131,7 @@ doctor должен показать:
 7. ЕСЛИ ЧТО-ТО НЕ РАБОТАЕТ
 ---------------------------
 "WinDivert not found at ..."
-  - проверьте структуру third_party\windivert: windivert.h и x64\WinDivert.lib;
+  - проверьте структуру src\windows\third_party\windivert: windivert.h и x64\WinDivert.lib;
   - либо передайте путь: build-windows.bat C:\tools\WinDivert-2.2.2-A.
 
 "WinDivertOpen failed" при запуске

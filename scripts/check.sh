@@ -13,7 +13,7 @@ step() {
 # `git ls-files` is important: brand-new files are untracked and would otherwise
 # escape formatting and the pre-commit gate.
 gather_sources() {
-  find src tests -type f \( -name '*.cc' -o -name '*.h' \) 2>/dev/null | sort
+  find src tests -path '*/third_party' -prune -o -type f \( -name '*.cc' -o -name '*.h' \) -print 2>/dev/null | sort
 }
 
 step "build (preset: debug)"

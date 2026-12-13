@@ -14,7 +14,7 @@ import os
 import sys
 
 SOURCE_SUFFIXES = (".cc", ".h", ".cpp", ".hpp")
-SKIP_DIR_NAMES = {"build", ".git"}
+SKIP_DIR_NAMES = {"build", ".git", "third_party"}
 SKIP_DIR_PREFIXES = ("cmake-build-",)
 SOFT_LIMIT = 900
 HARD_LIMIT = 1200

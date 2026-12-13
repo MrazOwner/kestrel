@@ -43,7 +43,7 @@
       "binaryDir": "${sourceDir}/build/windows",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "KESTREL_WINDIVERT_ROOT": "${sourceDir}/third_party/windivert"
+        "KESTREL_WINDIVERT_ROOT": "${sourceDir}/src/windows/third_party/windivert"
       },
       "generator": "NMake Makefiles"
     }
