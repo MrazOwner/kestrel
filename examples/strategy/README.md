@@ -11,9 +11,10 @@
 - `providers/<provider>/<target>.json` is a provider-specific overlay. It may
   contain `disabled` candidate ids, a `priority` object, and extra or overriding
   `candidates`. The base file is never deleted or changed by a provider overlay.
-- `providers/<provider>/<target>.results.json` is written by auto when
-  `--provider` is used (or `--results FILE`). It records baseline, current and
-  every candidate with success counts and median time.
+- `providers/<provider>/<base>.results.json` (for example
+  `soundcloud.results.json`) is written by auto when `--provider` is used (or
+  `--results FILE`). It records baseline, current and every candidate with
+  success counts and median time.
 
 Default database lookup checks `examples/strategy/<target>.json`, including a
 fallback for `_tls` targets (`soundcloud_tls` -> `soundcloud.json`). Provider
@@ -29,7 +30,9 @@ sudo kestrel auto --config examples/proven/all-best.toml \
 
 The provider overlay `providers/intersvyaz/soundcloud.json` contains the
 results of the first run: ipfrag/seqovl/light candidates disabled for this
-provider and split/disorder/multisplit candidates moved to the top. Other
+provider and split/disorder/multisplit candidates moved to the top. The
+SoundCloud base now also checks media/CDN hosts (cf-hls-media,
+cf-hls-opus-media, cloudfront edges) in addition to the five API hosts. Other
 providers can keep the full base untouched or add their own overlay.
 
 ## Measurement

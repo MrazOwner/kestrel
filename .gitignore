@@ -33,3 +33,6 @@ __pycache__/
 
 # Stray lab flow names like 443:10.99.0.1 are invalid on Windows
 /443:*
+
+# auto run output (generated locally)
+examples/strategy/providers/*/*.results.json

@@ -9,7 +9,12 @@
     "www.soundcloud.com",
     "api-v2.soundcloud.com",
     "a-v2.sndcdn.com",
-    "sndcdn.com"
+    "sndcdn.com",
+    "cf-hls-media.sndcdn.com",
+    "cf-hls-opus-media.sndcdn.com",
+    "d15wdfb2rw9n2y.cloudfront.net",
+    "d1hcxlifzhxzha.cloudfront.net",
+    "d1ws1c3tu8ejje.cloudfront.net"
   ],
   "test_type": "tls_handshake",
   "attempts": 3,

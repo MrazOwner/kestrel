@@ -789,8 +789,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
   }
   if (options.results.empty() && !options.provider.empty()) {
     const std::filesystem::path base = std::filesystem::path(options.db).parent_path();
-    options.results =
-        (base / "providers" / options.provider / (options.target + ".results.json")).string();
+    const std::string stem = std::filesystem::path(options.db).stem().string();
+    options.results = (base / "providers" / options.provider / (stem + ".results.json")).string();
   }
 
   std::FILE* config_file = std::fopen(options.config.c_str(), "rb");
@@ -1107,7 +1107,9 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
                   best->candidate.id.c_str(), best->measurement.attempts_ok,
                   best->measurement.attempts, best->measurement.median_ms);
     }
-    std::printf(",\"applied\":%s}\n", applied ? "true" : "false");
+    std::printf(",\"better\":%s,\"applied\":%s}\n",
+                (best != nullptr && better_than(best->measurement, current)) ? "true" : "false",
+                applied ? "true" : "false");
   } else {
     std::printf("baseline (no kestrel)\n");
     print_measurement_row("baseline", baseline, attempts);
@@ -1122,14 +1124,19 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       print_measurement_row(row.candidate.id, row.measurement, attempts);
     }
     if (best != nullptr) {
-      std::printf("\nbest: %s", best->candidate.id.c_str());
+      const bool beats_current = better_than(best->measurement, current);
+      std::printf("\nbest candidate: %s", best->candidate.id.c_str());
       if (apply) {
         std::printf(" (applied to %s, backup %s.bak)\n", options.config.c_str(),
                     options.config.c_str());
-      } else if (options.no_apply) {
-        std::printf(" (not applied: --no-apply)\n");
+      } else if (beats_current && options.no_apply) {
+        std::printf(" (would be applied; skipped by --no-apply)\n");
       } else {
-        std::printf(" (not better than the current strategy; config unchanged)\n");
+        std::printf(
+            " (not better than current: %d/%d vs %d/%d, %.0f ms vs %.0f ms; "
+            "config unchanged)\n",
+            best->measurement.attempts_ok, best->measurement.attempts, current.attempts_ok,
+            current.attempts, best->measurement.median_ms, current.median_ms);
       }
     } else {
       std::printf("\nno valid candidate\n");
