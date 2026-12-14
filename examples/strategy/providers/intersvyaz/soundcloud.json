@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "provider": "intersvyaz",
+  "target": "strategy.soundcloud_tls",
+  "notes": "Auto results on 2026-12-14: ipfrag/seqovl/light failed or were unstable; split/disorder and multisplit passed 5/5.",
+  "disabled": [
+    "sc-ipfrag16",
+    "sc-ipfrag32",
+    "sc-ipfrag64",
+    "sc-ipfrag96",
+    "sc-fake-multisplit-light",
+    "sc-seqovl"
+  ],
+  "priority": {
+    "sc-midsld-disorder": 140,
+    "sc-multisplit3-disorder": 135,
+    "sc-fake-multisplit": 130,
+    "sc-split-sni-disorder": 125,
+    "sc-fake-split": 120,
+    "sc-multisplit2-midsld": 115,
+    "sc-multisplit4-midsld": 112,
+    "sc-multisplit2-sld": 108,
+    "sc-multisplit4-sld": 106,
+    "sc-split-sld-disorder": 102,
+    "sc-split-endhost-disorder": 98,
+    "sc-fake-multisplit-midsld": 96,
+    "sc-fake-split-full": 94,
+    "sc-fake-split-sld": 92
+  }
+}

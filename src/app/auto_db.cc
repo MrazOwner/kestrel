@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <string>
 #include <utility>
 
@@ -94,6 +95,10 @@ std::optional<Database> load_database(const std::string& path, const std::string
           priority != nullptr && priority->type == Json::Type::number) {
         candidate.priority = priority->number;
       }
+      if (const Json* enabled = item.at("enabled");
+          enabled != nullptr && enabled->type == Json::Type::boolean && !enabled->boolean) {
+        continue;
+      }
       if (!candidate.id.empty() && !candidate.do_value.empty()) {
         database.candidates.push_back(std::move(candidate));
       }
@@ -111,18 +116,147 @@ std::optional<Database> load_database(const std::string& path, const std::string
 
 std::string find_default_db(const std::string& config, const std::string& target) {
   const std::filesystem::path config_path = std::filesystem::absolute(config);
-  const std::vector<std::filesystem::path> candidates = {
-      config_path.parent_path() / ".." / "strategy" / (target + ".json"),
-      config_path.parent_path() / "strategy" / (target + ".json"),
-      std::filesystem::current_path() / "examples" / "strategy" / (target + ".json"),
-  };
-  for (const auto& candidate : candidates) {
-    std::error_code ec;
-    if (std::filesystem::is_regular_file(candidate, ec)) {
-      return std::filesystem::weakly_canonical(candidate, ec).string();
+  std::vector<std::string> names = {target};
+  if (target.size() > 4 && target.compare(target.size() - 4, 4, "_tls") == 0) {
+    names.push_back(target.substr(0, target.size() - 4));
+  }
+  for (const std::string& name : names) {
+    const std::vector<std::filesystem::path> candidates = {
+        config_path.parent_path() / ".." / "strategy" / (name + ".json"),
+        config_path.parent_path() / "strategy" / (name + ".json"),
+        std::filesystem::current_path() / "examples" / "strategy" / (name + ".json"),
+    };
+    for (const auto& candidate : candidates) {
+      std::error_code ec;
+      if (std::filesystem::is_regular_file(candidate, ec)) {
+        return std::filesystem::weakly_canonical(candidate, ec).string();
+      }
     }
   }
   return {};
+}
+
+std::string provider_overlay_path(const std::string& db_path, const std::string& provider,
+                                  const std::string& target) {
+  std::error_code ec;
+  const std::filesystem::path base = std::filesystem::path(db_path).parent_path();
+  std::vector<std::string> names = {target, std::filesystem::path(db_path).stem().string()};
+  if (target.size() > 4 && target.compare(target.size() - 4, 4, "_tls") == 0) {
+    names.push_back(target.substr(0, target.size() - 4));
+  }
+  for (const std::string& name : names) {
+    const std::filesystem::path path = base / "providers" / provider / (name + ".json");
+    if (std::filesystem::is_regular_file(path, ec)) {
+      return std::filesystem::weakly_canonical(path, ec).string();
+    }
+  }
+  return {};
+}
+
+bool apply_overlay(Database& database, const std::string& path, const std::string& target,
+                   std::string& error) {
+  std::FILE* file = std::fopen(path.c_str(), "rb");
+  if (file == nullptr) {
+    error = "cannot open provider overlay " + path;
+    return false;
+  }
+  std::string text;
+  char buffer[4096];
+  for (;;) {
+    const std::size_t count = std::fread(buffer, 1, sizeof(buffer), file);
+    if (count == 0) break;
+    text.append(buffer, count);
+  }
+  std::fclose(file);
+
+  JsonReader reader(text);
+  auto root = reader.parse();
+  if (!root) {
+    error = "invalid JSON in " + path + ": " + reader.error();
+    return false;
+  }
+  if (const Json* value = root->at("target");
+      value != nullptr && value->type == Json::Type::string) {
+    if (normalize_target(value->string) != target) {
+      error = "overlay target does not match strategy." + target;
+      return false;
+    }
+  }
+  std::vector<std::string> disabled;
+  if (const Json* list = root->at("disabled"); list != nullptr && list->type == Json::Type::array) {
+    for (const Json& item : list->array) {
+      if (item.type == Json::Type::string) disabled.push_back(item.string);
+    }
+  }
+  std::map<std::string, double> priorities;
+  if (const Json* priority = root->at("priority");
+      priority != nullptr && priority->type == Json::Type::object) {
+    for (const auto& [id, value] : priority->object) {
+      if (value.type == Json::Type::number) priorities[id] = value.number;
+    }
+  }
+  struct Override {
+    Candidate candidate;
+    bool enabled{true};
+  };
+  std::map<std::string, Override> overrides;
+  if (const Json* candidates = root->at("candidates");
+      candidates != nullptr && candidates->type == Json::Type::array) {
+    for (const Json& item : candidates->array) {
+      if (item.type != Json::Type::object) continue;
+      Candidate candidate;
+      if (const Json* id = item.at("id"); id != nullptr && id->type == Json::Type::string) {
+        candidate.id = id->string;
+      }
+      if (const Json* do_value = item.at("do");
+          do_value != nullptr && do_value->type == Json::Type::string) {
+        candidate.do_value = do_value->string;
+      }
+      if (const Json* priority = item.at("priority");
+          priority != nullptr && priority->type == Json::Type::number) {
+        candidate.priority = priority->number;
+      }
+      if (candidate.id.empty()) continue;
+      Override entry;
+      entry.candidate = candidate;
+      if (const Json* enabled = item.at("enabled");
+          enabled != nullptr && enabled->type == Json::Type::boolean) {
+        entry.enabled = enabled->boolean;
+      }
+      overrides[candidate.id] = entry;
+    }
+  }
+  std::vector<Candidate> merged;
+  for (const Candidate& candidate : database.candidates) {
+    if (std::find(disabled.begin(), disabled.end(), candidate.id) != disabled.end()) {
+      continue;
+    }
+    auto it = overrides.find(candidate.id);
+    if (it != overrides.end()) {
+      if (!it->second.enabled) continue;
+      Candidate updated = candidate;
+      if (!it->second.candidate.do_value.empty()) updated.do_value = it->second.candidate.do_value;
+      if (it->second.candidate.priority != 0.0) updated.priority = it->second.candidate.priority;
+      merged.push_back(std::move(updated));
+      overrides.erase(it);
+    } else {
+      merged.push_back(candidate);
+    }
+  }
+  for (const auto& [id, entry] : overrides) {
+    if (entry.enabled && !entry.candidate.do_value.empty()) {
+      merged.push_back(entry.candidate);
+    }
+  }
+  for (Candidate& candidate : merged) {
+    auto it = priorities.find(candidate.id);
+    if (it != priorities.end()) candidate.priority = it->second;
+  }
+  std::stable_sort(merged.begin(), merged.end(), [](const Candidate& left, const Candidate& right) {
+    return left.priority > right.priority;
+  });
+  database.candidates = std::move(merged);
+  return true;
 }
 
 }  // namespace kestrel::app::autotool

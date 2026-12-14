@@ -225,15 +225,19 @@ void print_command_help(std::FILE* out, std::string_view command) {
   if (command == "auto") {
     std::fputs(
         "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE]\n"
+        "                    [--provider NAME] [--overlay FILE] [--results FILE] [--top N]\n"
         "                    [--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--json]\n"
         "\n"
         "Replaces only do = ... of the target strategy for each candidate from the\n"
         "database, runs a temporary Kestrel with that config, measures TLS handshakes\n"
         "for the database test hosts, and restores the daemon. Needs root and stops\n"
-        "kestrel.service for the duration. By default the best candidate is written\n"
-        "to --config (with a .bak backup) when it beats the current strategy;\n"
-        "--no-apply only reports, --dry-run validates candidates without running.\n"
-        "Currently supports test_type=tls_handshake.\n",
+        "kestrel.service for the duration. Candidates are staged: one quick attempt\n"
+        "first, remaining attempts only for candidates that passed. --provider loads\n"
+        "examples/strategy/providers/<name>/<target>.json (disabled list, priority\n"
+        "overrides, extra candidates) and writes results next to it. By default the\n"
+        "best candidate is written to --config (with a .bak backup) when it beats the\n"
+        "current strategy; --no-apply only reports, --dry-run validates without\n"
+        "running. Currently supports test_type=tls_handshake.\n",
         out);
     return;
   }

@@ -308,8 +308,15 @@ nftables/NFQUEUE используется WinDivert, запуск в foreground 
 ```
 sudo kestrel auto --config examples/proven/all-best.toml \
   --target strategy.soundcloud_tls \
-  --db examples/strategy/soundcloud.json
+  --provider intersvyaz --no-apply
 ```
+
+`--provider` подключает `examples/strategy/providers/<провайдер>/<target>.json`:
+список отключённых кандидатов, приоритеты и новые варианты для конкретного
+провайдера. Результаты пишутся в `*.results.json` рядом с overlay. Кандидаты
+проверяются ступенчато: быстрая первая попытка, остальные — только если она
+прошла. `--top N` ограничивает число кандидатов, `--results FILE` задаёт путь
+для результатов.
 
 ## Безопасность и ограничения
 

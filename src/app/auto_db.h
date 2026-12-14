@@ -27,5 +27,9 @@ std::string normalize_target(std::string target);
 std::optional<Database> load_database(const std::string& path, const std::string& target,
                                       std::string& error);
 std::string find_default_db(const std::string& config, const std::string& target);
+std::string provider_overlay_path(const std::string& db_path, const std::string& provider,
+                                  const std::string& target);
+bool apply_overlay(Database& database, const std::string& path, const std::string& target,
+                   std::string& error);
 
 }  // namespace kestrel::app::autotool
