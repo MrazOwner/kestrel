@@ -57,6 +57,19 @@ long elapsed_ms(const std::chrono::steady_clock::time_point& start) {
                                .count());
 }
 
+bool same_network_namespace(pid_t pid) {
+  char self[64] = {};
+  char other[64] = {};
+  const ssize_t self_len = ::readlink("/proc/self/ns/net", self, sizeof(self) - 1);
+  if (self_len <= 0) return true;
+  std::snprintf(other, sizeof(other), "/proc/%d/ns/net", static_cast<int>(pid));
+  char target[64] = {};
+  const ssize_t target_len = ::readlink(other, target, sizeof(target) - 1);
+  if (target_len <= 0) return true;
+  return self_len == target_len &&
+         std::memcmp(self, target, static_cast<std::size_t>(self_len)) == 0;
+}
+
 bool process_running() {
   DIR* proc = ::opendir("/proc");
   if (proc == nullptr) {
@@ -71,6 +84,9 @@ bool process_running() {
     }
     const pid_t pid = static_cast<pid_t>(std::strtol(entry->d_name, nullptr, 10));
     if (pid == self || pid == parent) {
+      continue;
+    }
+    if (!same_network_namespace(pid)) {
       continue;
     }
     const std::string path = std::string("/proc/") + entry->d_name + "/comm";

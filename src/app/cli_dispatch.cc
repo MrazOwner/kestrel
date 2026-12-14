@@ -237,7 +237,9 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "overrides, extra candidates) and writes results next to it. By default the\n"
         "best candidate is written to --config (with a .bak backup) when it beats the\n"
         "current strategy; --no-apply only reports, --dry-run validates without\n"
-        "running. Currently supports test_type=tls_handshake.\n",
+        "running, --no-service skips systemctl (for a separate network namespace).\n"
+        "To keep the host daemon running, use scripts/auto-isolated.sh instead.\n"
+        "Currently supports test_type=tls_handshake.\n",
         out);
     return;
   }

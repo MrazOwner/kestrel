@@ -238,3 +238,5 @@ src/app/cmd_auto.cc|done||
 src/app/auto_db.cc|done||
 src/app/auto_db.h|done||
 src/app/auto_json.h|done||
+src/app/auto_config.cc|done||
+src/app/auto_config.h|done||

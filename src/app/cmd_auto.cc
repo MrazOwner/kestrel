@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "app/auto_config.h"
 #include "app/auto_db.h"
 #include "app/cli_dispatch.h"
 #include "app/ctl.h"
@@ -137,6 +138,19 @@ ProcResult run_capture(const std::vector<std::string>& arguments) {
   return result;
 }
 
+bool same_network_namespace(pid_t pid) {
+  char self[64] = {};
+  char other[64] = {};
+  const ssize_t self_len = ::readlink("/proc/self/ns/net", self, sizeof(self) - 1);
+  if (self_len <= 0) return true;
+  std::snprintf(other, sizeof(other), "/proc/%d/ns/net", static_cast<int>(pid));
+  char target[64] = {};
+  const ssize_t target_len = ::readlink(other, target, sizeof(target) - 1);
+  if (target_len <= 0) return true;
+  return self_len == target_len &&
+         std::memcmp(self, target, static_cast<std::size_t>(self_len)) == 0;
+}
+
 bool process_running() {
   DIR* proc = ::opendir("/proc");
   if (proc == nullptr) {
@@ -150,6 +164,9 @@ bool process_running() {
     }
     const pid_t pid = static_cast<pid_t>(std::strtol(entry->d_name, nullptr, 10));
     if (pid == self) {
+      continue;
+    }
+    if (!same_network_namespace(pid)) {
       continue;
     }
     const std::string path = std::string("/proc/") + entry->d_name + "/comm";
@@ -256,169 +273,8 @@ void stop_daemon(pid_t pid) {
 // Config editing
 // ---------------------------------------------------------------------------
 
-bool get_target_do(const std::string& text, const std::string& target, std::string& out,
-                   std::string& error) {
-  const std::string header = "[strategy." + target + "]";
-  std::vector<std::string> lines;
-  std::string line;
-  for (const char c : text) {
-    if (c == '\n') {
-      lines.push_back(line);
-      line.clear();
-    } else {
-      line.push_back(c);
-    }
-  }
-  if (!line.empty()) lines.push_back(line);
-  std::size_t section = lines.size();
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    if (std::string(str::trim(lines[i])) == header) {
-      section = i;
-      break;
-    }
-  }
-  if (section == lines.size()) {
-    error = "target " + header + " is not found in the config";
-    return false;
-  }
-  for (std::size_t i = section + 1; i < lines.size(); ++i) {
-    const std::string trimmed(str::trim(lines[i]));
-    if (!trimmed.empty() && trimmed.front() == '[') break;
-    const std::size_t eq = trimmed.find('=');
-    if (eq == std::string::npos) continue;
-    if (std::string(str::trim(trimmed.substr(0, eq))) != "do") continue;
-    const std::size_t quote = trimmed.find('"', eq);
-    if (quote == std::string::npos) {
-      error = "target " + header + " has no quoted do value";
-      return false;
-    }
-    std::size_t end = quote + 1;
-    for (; end < trimmed.size(); ++end) {
-      if (trimmed[end] == '"' && trimmed[end - 1] != '\\') break;
-    }
-    if (end >= trimmed.size()) {
-      error = "target " + header + " has an unterminated do value";
-      return false;
-    }
-    out = trimmed.substr(quote + 1, end - quote - 1);
-    return true;
-  }
-  error = "target " + header + " has no do line";
-  return false;
-}
-
-std::string toml_escape(std::string_view value) {
-  std::string out;
-  for (const char c : value) {
-    if (c == '\\' || c == '"') {
-      out.push_back('\\');
-    }
-    out.push_back(c);
-  }
-  return out;
-}
-
-bool replace_target_do(std::string& text, const std::string& target, const std::string& new_do,
-                       std::string& error) {
-  const std::string header = "[strategy." + target + "]";
-  std::vector<std::string> lines;
-  std::string line;
-  for (const char c : text) {
-    if (c == '\n') {
-      lines.push_back(line);
-      line.clear();
-    } else {
-      line.push_back(c);
-    }
-  }
-  if (!line.empty()) {
-    lines.push_back(line);
-  }
-  std::size_t section = lines.size();
-  for (std::size_t i = 0; i < lines.size(); ++i) {
-    const std::string trimmed(str::trim(lines[i]));
-    if (trimmed == header) {
-      section = i;
-      break;
-    }
-  }
-  if (section == lines.size()) {
-    error = "target " + header + " is not found in the config";
-    return false;
-  }
-  for (std::size_t i = section + 1; i < lines.size(); ++i) {
-    const std::string trimmed(str::trim(lines[i]));
-    if (!trimmed.empty() && trimmed.front() == '[') {
-      break;
-    }
-    if (trimmed.rfind("do", 0) != 0) {
-      continue;
-    }
-    std::size_t pos = trimmed.find('=');
-    if (pos == std::string::npos) {
-      continue;
-    }
-    const std::string key(str::trim(trimmed.substr(0, pos)));
-    if (key != "do") {
-      continue;
-    }
-    pos = trimmed.find('"', pos);
-    if (pos == std::string::npos) {
-      error = "target " + header + " has no quoted do value";
-      return false;
-    }
-    std::size_t end = pos + 1;
-    bool escaped = false;
-    for (; end < trimmed.size(); ++end) {
-      const char c = trimmed[end];
-      if (c == '"' && !escaped) {
-        break;
-      }
-      escaped = c == '\\' && !escaped;
-      if (c != '\\') {
-        escaped = false;
-      }
-    }
-    if (end >= trimmed.size()) {
-      error = "target " + header + " has an unterminated do value";
-      return false;
-    }
-    const std::size_t indent = lines[i].find_first_not_of(" \t");
-    const std::string prefix = indent == std::string::npos ? "" : lines[i].substr(0, indent);
-    lines[i] = prefix + "do = \"" + toml_escape(new_do) + "\"";
-    std::string updated;
-    for (const std::string& entry : lines) {
-      updated += entry;
-      updated.push_back('\n');
-    }
-    text = std::move(updated);
-    return true;
-  }
-  error = "target " + header + " has no do line";
-  return false;
-}
-
-bool write_file(const std::string& path, const std::string& text, std::string& error) {
-  const std::string temp = path + ".tmp";
-  std::FILE* file = std::fopen(temp.c_str(), "wb");
-  if (file == nullptr) {
-    error = "cannot write " + temp;
-    return false;
-  }
-  std::fwrite(text.data(), 1, text.size(), file);
-  std::fclose(file);
-  if (std::rename(temp.c_str(), path.c_str()) != 0) {
-    error = "cannot replace " + path;
-    return false;
-  }
-  return true;
-}
-
 // ---------------------------------------------------------------------------
-// Strategy database and measurements
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
-// Strategy database and measurements
+// Measurements
 // ---------------------------------------------------------------------------
 struct Measurement {
   int attempts{0};
@@ -443,6 +299,7 @@ struct Options {
   bool json{false};
   bool dry_run{false};
   bool no_apply{false};
+  bool no_service{false};
   int top{0};
 };
 
@@ -680,6 +537,10 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       options.no_apply = true;
       continue;
     }
+    if (argument == "--no-service") {
+      options.no_service = true;
+      continue;
+    }
     const auto value = [&](std::string_view name) -> std::optional<std::string> {
       if (i + 1 >= argc) {
         std::fprintf(stderr, "kestrel: %s: missing value\n", std::string(name).c_str());
@@ -748,7 +609,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fputs(
         "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE] "
         "[--provider NAME] [--overlay FILE] [--results FILE] [--top N] "
-        "[--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--json]\n",
+        "[--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--no-service]\n"
+        "                    [--json]\n",
         stderr);
     return 1;
   }
@@ -877,7 +739,7 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
                stderr);
     return 2;
   }
-  const bool service_was_active = service_active();
+  const bool service_was_active = !options.no_service && service_active();
   if (service_was_active) {
     service_stop();
     ::usleep(300'000);
