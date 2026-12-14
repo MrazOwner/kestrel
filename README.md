@@ -222,6 +222,7 @@ kestrel config schema --json
 | `kestrel explain (--hex BYTES \| --packet FILE) [--json]` | разобрать один пакет и объяснить решение |
 | `kestrel test --config FILE --host HOST \| --list FILE [--json]` | DNS/TCP/TLS-проверка через запущенный Kestrel с указанным профилем |
 | `kestrel test --baseline --host HOST \| --list FILE [--json]` | та же проверка напрямую, без Kestrel (служба должна быть остановлена) |
+| `kestrel auto --config FILE --target strategy.NAME [--db FILE]` | перебор кандидатов для одной стратегии по JSON-базе, с backup и откатом |
 | `kestrel status [--json]` | состояние демона через control-сокет, без root |
 | `kestrel dump [--last N] [--json]` | последние решения демона |
 | `kestrel doctor [--json]` | проверка окружения: caps, nftables, nfqueue, буферы |
@@ -295,6 +296,20 @@ nftables/NFQUEUE используется WinDivert, запуск в foreground 
 при сборке, не в рантайме. Подробности, сборка и ограничения:
 [docs/windows.md](docs/windows.md), пошаговая сборка —
 [BUILD-WINDOWS.txt](BUILD-WINDOWS.txt).
+
+### Автоподбор стратегии
+
+`kestrel auto` перебирает кандидатов из `examples/strategy/*.json` для одной
+`strategy.*`, не меняя остальные стратегии. Нужен root, на время теста служба
+останавливается. По умолчанию лучший кандидат записывается в конфиг с backup
+`.bak`, если он лучше текущего; `--no-apply` только показывает таблицу,
+`--dry-run` проверяет базы без запуска.
+
+```
+sudo kestrel auto --config examples/proven/all-best.toml \
+  --target strategy.soundcloud_tls \
+  --db examples/strategy/soundcloud.json
+```
 
 ## Безопасность и ограничения
 

@@ -84,6 +84,18 @@ int run_doctor(int argc, char** argv, const GlobalOpts& /*global*/) {
   return admin && windivert != nullptr ? 0 : 2;
 }
 
+int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view argument = argv[i];
+    if (argument == "--help" || argument == "-h") {
+      print_command_help(stdout, "auto");
+      return 0;
+    }
+  }
+  std::fputs("auto: not implemented on Windows yet\n", stdout);
+  return 75;
+}
+
 int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
   for (int i = 1; i < argc; ++i) {
     const std::string_view argument = argv[i];

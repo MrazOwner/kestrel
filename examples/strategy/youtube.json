@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "target": "strategy.youtube_tls",
+  "lists": [
+    "youtube",
+    "googlevideo",
+    "youtube_user"
+  ],
+  "test_hosts": [
+    "www.youtube.com",
+    "youtube.com",
+    "m.youtube.com",
+    "youtu.be",
+    "googlevideo.com",
+    "ytimg.com"
+  ],
+  "test_type": "tls_handshake",
+  "attempts": 3,
+  "timeout_ms": 4000,
+  "candidates": [
+    {
+      "id": "yt-midsld-disorder",
+      "do": "split(at=midsld) -> disorder(at=midsld)",
+      "priority": 100,
+      "tags": ["proven", "kestrel"],
+      "notes": "Current proven (youtube-best.toml)"
+    },
+    {
+      "id": "yt-multisplit3-disorder",
+      "do": "multisplit(at=midsld, repeats=3) -> disorder",
+      "priority": 90,
+      "tags": ["stable", "discord-proven"]
+    },
+    {
+      "id": "yt-multisplit3-disorder-sld",
+      "do": "multisplit(at=sld, repeats=3) -> disorder(at=sld)",
+      "priority": 85,
+      "tags": ["stable"]
+    },
+    {
+      "id": "yt-fake-multisplit",
+      "do": "fake(ttl=8, fool=badsum+badseq+ts, repeats=6) -> multisplit(at=midsld, repeats=3) -> disorder",
+      "priority": 75,
+      "tags": ["fake", "zapret-like"]
+    },
+    {
+      "id": "yt-fake-multisplit-heavy",
+      "do": "fake(ttl=8, fool=badsum+badseq+badack+ts+ipid, repeats=8) -> multisplit(at=midsld, repeats=3) -> disorder",
+      "priority": 70,
+      "tags": ["fake", "zapret-like"]
+    },
+    {
+      "id": "yt-split-sni-disorder",
+      "do": "split(at=sni) -> disorder(at=sni)",
+      "priority": 60,
+      "tags": ["generic"]
+    },
+    {
+      "id": "yt-split-sni-mid",
+      "do": "split(at=sni_mid) -> disorder(at=sni_mid)",
+      "priority": 55,
+      "tags": ["generic"]
+    },
+    {
+      "id": "yt-ipfrag64",
+      "do": "ipfrag(abs:64)",
+      "priority": 50,
+      "tags": ["ipfrag"]
+    },
+    {
+      "id": "yt-ipfrag32",
+      "do": "ipfrag(abs:32)",
+      "priority": 45,
+      "tags": ["ipfrag"]
+    },
+    {
+      "id": "yt-fake-split",
+      "do": "fake(ttl=8, fool=badsum+badseq, repeats=6) -> split(at=midsld) -> disorder",
+      "priority": 40,
+      "tags": ["fake", "experimental"]
+    },
+    {
+      "id": "yt-seqovl",
+      "do": "fake(ttl=8, fool=badsum+badseq, repeats=4) -> seqovl(overlap=12) -> split(at=midsld)",
+      "priority": 35,
+      "tags": ["experimental"]
+    },
+    {
+      "id": "yt-fake-disorder",
+      "do": "fake(ttl=8, fool=badsum+ts, repeats=6) -> disorder(at=midsld)",
+      "priority": 30,
+      "tags": ["experimental"]
+    }
+  ]
+}

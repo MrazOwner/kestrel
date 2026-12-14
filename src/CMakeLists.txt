@@ -73,6 +73,8 @@ set(KESTREL_CORE_SOURCES
   app/cmd_explain.cc
   app/cmd_probe.cc
   app/cmd_test.cc
+  app/cmd_auto.cc
+  app/auto_db.cc
 )
 
 if(WIN32)

@@ -1,0 +1,962 @@
+#include "app/commands.h"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "app/auto_db.h"
+#include "app/cli_dispatch.h"
+#include "app/ctl.h"
+#include "configs/cfg_compile.h"
+#include "configs/cfg_toml.h"
+#include "util/result.h"
+#include "util/str.h"
+
+namespace kestrel::app {
+
+namespace {
+
+using namespace autotool;
+
+volatile sig_atomic_t g_stop = 0;
+
+void on_signal(int) {
+  g_stop = 1;
+}
+
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Process helpers
+// ---------------------------------------------------------------------------
+struct ProcResult {
+  int exit_code{127};
+  std::string out;
+  std::string err;
+};
+
+std::string self_exe() {
+  char path[4096] = {};
+  const ssize_t length = ::readlink("/proc/self/exe", path, sizeof(path) - 1);
+  if (length <= 0) {
+    return "kestrel";
+  }
+  path[length] = '\0';
+  return path;
+}
+
+std::string tail_lines(const std::string& text, std::size_t count) {
+  std::vector<std::string> lines;
+  std::string current;
+  for (const char c : text) {
+    if (c == '\n') {
+      if (!current.empty()) {
+        lines.push_back(current);
+      }
+      current.clear();
+    } else {
+      current.push_back(c);
+    }
+  }
+  if (!current.empty()) {
+    lines.push_back(current);
+  }
+  std::string out;
+  const std::size_t start = lines.size() > count ? lines.size() - count : 0;
+  for (std::size_t i = start; i < lines.size(); ++i) {
+    out += lines[i];
+    out.push_back('\n');
+  }
+  return out;
+}
+
+ProcResult run_capture(const std::vector<std::string>& arguments) {
+  ProcResult result;
+  int out_pipe[2] = {-1, -1};
+  int err_pipe[2] = {-1, -1};
+  if (::pipe(out_pipe) != 0 || ::pipe(err_pipe) != 0) {
+    result.err = "pipe failed";
+    return result;
+  }
+  const pid_t pid = ::fork();
+  if (pid < 0) {
+    result.err = "fork failed";
+    return result;
+  }
+  if (pid == 0) {
+    ::dup2(out_pipe[1], STDOUT_FILENO);
+    ::dup2(err_pipe[1], STDERR_FILENO);
+    for (const int fd : {out_pipe[0], out_pipe[1], err_pipe[0], err_pipe[1]}) {
+      ::close(fd);
+    }
+    std::vector<char*> argv;
+    argv.reserve(arguments.size() + 1);
+    for (const std::string& argument : arguments) {
+      argv.push_back(const_cast<char*>(argument.c_str()));
+    }
+    argv.push_back(nullptr);
+    ::execv(argv[0], argv.data());
+    _exit(127);
+  }
+  ::close(out_pipe[1]);
+  ::close(err_pipe[1]);
+  auto read_all = [](int fd, std::string& out) {
+    char buffer[4096];
+    for (;;) {
+      const ssize_t count = ::read(fd, buffer, sizeof(buffer));
+      if (count <= 0) {
+        break;
+      }
+      out.append(buffer, static_cast<std::size_t>(count));
+    }
+    ::close(fd);
+  };
+  read_all(out_pipe[0], result.out);
+  read_all(err_pipe[0], result.err);
+  int status = 0;
+  if (::waitpid(pid, &status, 0) > 0 && WIFEXITED(status)) {
+    result.exit_code = WEXITSTATUS(status);
+  }
+  return result;
+}
+
+bool process_running() {
+  DIR* proc = ::opendir("/proc");
+  if (proc == nullptr) {
+    return false;
+  }
+  const pid_t self = ::getpid();
+  bool found = false;
+  while (dirent* entry = ::readdir(proc)) {
+    if (entry->d_name[0] < '0' || entry->d_name[0] > '9') {
+      continue;
+    }
+    const pid_t pid = static_cast<pid_t>(std::strtol(entry->d_name, nullptr, 10));
+    if (pid == self) {
+      continue;
+    }
+    const std::string path = std::string("/proc/") + entry->d_name + "/comm";
+    std::FILE* comm = std::fopen(path.c_str(), "r");
+    if (comm == nullptr) {
+      continue;
+    }
+    char name[64] = {};
+    if (std::fgets(name, sizeof(name), comm) != nullptr) {
+      std::string value(name);
+      while (!value.empty() && (value.back() == '\n' || value.back() == '\r')) {
+        value.pop_back();
+      }
+      if (value == "kestrel") {
+        found = true;
+      }
+    }
+    std::fclose(comm);
+    if (found) {
+      break;
+    }
+  }
+  ::closedir(proc);
+  return found;
+}
+
+bool service_active() {
+  return std::system("systemctl is-active --quiet kestrel.service >/dev/null 2>&1") == 0;
+}
+
+void service_stop() {
+  static_cast<void>(std::system("systemctl stop kestrel.service >/dev/null 2>&1"));
+}
+
+void service_start() {
+  static_cast<void>(std::system("systemctl start kestrel.service >/dev/null 2>&1"));
+}
+
+bool daemon_ready() {
+  return ctl_request(ctl_client_socket_path(), "status").has_value();
+}
+
+pid_t start_daemon(const std::string& config_path, const std::string& log_path,
+                   std::string& error) {
+  const pid_t pid = ::fork();
+  if (pid < 0) {
+    error = "fork failed";
+    return -1;
+  }
+  if (pid == 0) {
+    const int log_fd = ::open(log_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (log_fd >= 0) {
+      ::dup2(log_fd, STDOUT_FILENO);
+      ::dup2(log_fd, STDERR_FILENO);
+      ::close(log_fd);
+    }
+    const std::string exe = self_exe();
+    ::execl(exe.c_str(), "kestrel", "run", "--config", config_path.c_str(), "--log-level", "warn",
+            static_cast<char*>(nullptr));
+    _exit(127);
+  }
+  for (int attempt = 0; attempt < 80; ++attempt) {
+    if (g_stop != 0) {
+      error = "interrupted";
+      break;
+    }
+    int status = 0;
+    if (::waitpid(pid, &status, WNOHANG) == pid) {
+      error = "kestrel exited during startup";
+      break;
+    }
+    if (daemon_ready()) {
+      return pid;
+    }
+    ::usleep(100'000);
+  }
+  if (error.empty()) {
+    error = "kestrel did not become ready";
+  }
+  ::kill(pid, SIGTERM);
+  ::waitpid(pid, nullptr, 0);
+  return -1;
+}
+
+void stop_daemon(pid_t pid) {
+  if (pid <= 0) {
+    return;
+  }
+  ::kill(pid, SIGTERM);
+  for (int attempt = 0; attempt < 40; ++attempt) {
+    int status = 0;
+    if (::waitpid(pid, &status, WNOHANG) == pid) {
+      ::usleep(150'000);
+      return;
+    }
+    ::usleep(100'000);
+  }
+  ::kill(pid, SIGKILL);
+  ::waitpid(pid, nullptr, 0);
+  ::usleep(150'000);
+}
+
+// ---------------------------------------------------------------------------
+// Config editing
+// ---------------------------------------------------------------------------
+
+std::string toml_escape(std::string_view value) {
+  std::string out;
+  for (const char c : value) {
+    if (c == '\\' || c == '"') {
+      out.push_back('\\');
+    }
+    out.push_back(c);
+  }
+  return out;
+}
+
+bool replace_target_do(std::string& text, const std::string& target, const std::string& new_do,
+                       std::string& error) {
+  const std::string header = "[strategy." + target + "]";
+  std::vector<std::string> lines;
+  std::string line;
+  for (const char c : text) {
+    if (c == '\n') {
+      lines.push_back(line);
+      line.clear();
+    } else {
+      line.push_back(c);
+    }
+  }
+  if (!line.empty()) {
+    lines.push_back(line);
+  }
+  std::size_t section = lines.size();
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const std::string trimmed(str::trim(lines[i]));
+    if (trimmed == header) {
+      section = i;
+      break;
+    }
+  }
+  if (section == lines.size()) {
+    error = "target " + header + " is not found in the config";
+    return false;
+  }
+  for (std::size_t i = section + 1; i < lines.size(); ++i) {
+    const std::string trimmed(str::trim(lines[i]));
+    if (!trimmed.empty() && trimmed.front() == '[') {
+      break;
+    }
+    if (trimmed.rfind("do", 0) != 0) {
+      continue;
+    }
+    std::size_t pos = trimmed.find('=');
+    if (pos == std::string::npos) {
+      continue;
+    }
+    const std::string key(str::trim(trimmed.substr(0, pos)));
+    if (key != "do") {
+      continue;
+    }
+    pos = trimmed.find('"', pos);
+    if (pos == std::string::npos) {
+      error = "target " + header + " has no quoted do value";
+      return false;
+    }
+    std::size_t end = pos + 1;
+    bool escaped = false;
+    for (; end < trimmed.size(); ++end) {
+      const char c = trimmed[end];
+      if (c == '"' && !escaped) {
+        break;
+      }
+      escaped = c == '\\' && !escaped;
+      if (c != '\\') {
+        escaped = false;
+      }
+    }
+    if (end >= trimmed.size()) {
+      error = "target " + header + " has an unterminated do value";
+      return false;
+    }
+    const std::size_t indent = lines[i].find_first_not_of(" \t");
+    const std::string prefix = indent == std::string::npos ? "" : lines[i].substr(0, indent);
+    lines[i] = prefix + "do = \"" + toml_escape(new_do) + "\"";
+    std::string updated;
+    for (const std::string& entry : lines) {
+      updated += entry;
+      updated.push_back('\n');
+    }
+    text = std::move(updated);
+    return true;
+  }
+  error = "target " + header + " has no do line";
+  return false;
+}
+
+bool write_file(const std::string& path, const std::string& text, std::string& error) {
+  const std::string temp = path + ".tmp";
+  std::FILE* file = std::fopen(temp.c_str(), "wb");
+  if (file == nullptr) {
+    error = "cannot write " + temp;
+    return false;
+  }
+  std::fwrite(text.data(), 1, text.size(), file);
+  std::fclose(file);
+  if (std::rename(temp.c_str(), path.c_str()) != 0) {
+    error = "cannot replace " + path;
+    return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Strategy database and measurements
+// ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Strategy database and measurements
+// ---------------------------------------------------------------------------
+struct Measurement {
+  int attempts{0};
+  int attempts_ok{0};
+  int hosts_ok{0};
+  std::vector<std::string> failed_hosts;
+  double median_ms{-1.0};
+  std::string error;
+};
+
+struct Options {
+  std::string config;
+  std::string target;
+  std::string db;
+  std::string self;
+  int attempts{0};
+  int timeout_ms{0};
+  bool json{false};
+  bool dry_run{false};
+  bool no_apply{false};
+};
+
+struct TestRun {
+  std::vector<std::map<std::string, std::pair<std::string, double>>> attempts;
+  std::string error;
+};
+
+TestRun run_tests(const Options& options, const std::string& hosts_file, int attempts,
+                  bool baseline) {
+  TestRun run;
+  for (int attempt = 0; attempt < attempts; ++attempt) {
+    if (g_stop != 0) {
+      run.error = "interrupted";
+      break;
+    }
+    std::vector<std::string> args = {options.self, "test"};
+    if (baseline) {
+      args.push_back("--baseline");
+    } else {
+      args.push_back("--config");
+      args.push_back(options.config);
+    }
+    args.push_back("--list");
+    args.push_back(hosts_file);
+    args.push_back("--json");
+    args.push_back("--timeout-ms");
+    args.push_back(std::to_string(options.timeout_ms));
+    const ProcResult proc = run_capture(args);
+    JsonReader reader(proc.out);
+    auto root = reader.parse();
+    if (!root) {
+      run.error = "cannot parse test output: " + reader.error();
+      if (!proc.err.empty()) {
+        run.error += " (" + tail_lines(proc.err, 2) + ")";
+      }
+      break;
+    }
+    const Json* results = root->at("results");
+    if (results == nullptr || results->type != Json::Type::array) {
+      run.error = "test output has no results array";
+      break;
+    }
+    std::map<std::string, std::pair<std::string, double>> host_results;
+    for (const Json& item : results->array) {
+      if (item.type != Json::Type::object) {
+        continue;
+      }
+      const Json* host = item.at("host");
+      const Json* result = item.at("result");
+      const Json* tls = item.at("tls_ms");
+      if (host == nullptr || result == nullptr || host->type != Json::Type::string ||
+          result->type != Json::Type::string) {
+        continue;
+      }
+      const double ms = tls != nullptr && tls->type == Json::Type::number ? tls->number : -1.0;
+      host_results[host->string] = {result->string, ms};
+    }
+    if (host_results.empty()) {
+      run.error = "test returned no host results";
+      break;
+    }
+    run.attempts.push_back(std::move(host_results));
+  }
+  return run;
+}
+
+Measurement summarize(const TestRun& run, const std::vector<std::string>& hosts) {
+  Measurement measurement;
+  measurement.attempts = static_cast<int>(run.attempts.size());
+  if (!run.error.empty()) {
+    measurement.error = run.error;
+  }
+  std::vector<double> medians;
+  std::map<std::string, int> ok_by_host;
+  for (const auto& attempt : run.attempts) {
+    bool all_ok = true;
+    std::vector<double> times;
+    for (const std::string& host : hosts) {
+      const auto it = attempt.find(host);
+      if (it == attempt.end()) {
+        all_ok = false;
+        continue;
+      }
+      const bool ok = it->second.first == "ok" || it->second.first == "ok-data";
+      if (ok) {
+        ++ok_by_host[host];
+        if (it->second.second >= 0) {
+          times.push_back(it->second.second);
+        }
+      } else {
+        all_ok = false;
+      }
+    }
+    if (all_ok) {
+      ++measurement.attempts_ok;
+      if (!times.empty()) {
+        std::sort(times.begin(), times.end());
+        medians.push_back(times[times.size() / 2]);
+      }
+    }
+  }
+  for (const std::string& host : hosts) {
+    if (ok_by_host[host] > 0) {
+      ++measurement.hosts_ok;
+    } else {
+      measurement.failed_hosts.push_back(host);
+    }
+  }
+  if (!medians.empty()) {
+    std::sort(medians.begin(), medians.end());
+    measurement.median_ms = medians[medians.size() / 2];
+  }
+  return measurement;
+}
+
+void print_measurement_row(const std::string& name, const Measurement& m, int attempts) {
+  std::printf("%-34s %d/%d  %d/%zu  ", name.c_str(), m.attempts_ok, attempts, m.hosts_ok,
+              m.failed_hosts.size() + static_cast<std::size_t>(m.hosts_ok));
+  if (m.median_ms >= 0) {
+    std::printf("%7.0f ms", m.median_ms);
+  } else {
+    std::printf("%10s", "-");
+  }
+  if (!m.error.empty()) {
+    std::printf("  %s", m.error.c_str());
+  }
+  if (!m.failed_hosts.empty()) {
+    std::printf("  failed:");
+    for (const std::string& host : m.failed_hosts) {
+      std::printf(" %s", host.c_str());
+    }
+  }
+  std::printf("\n");
+}
+
+bool better_than(const Measurement& candidate, const Measurement& current) {
+  if (candidate.attempts_ok != current.attempts_ok) {
+    return candidate.attempts_ok > current.attempts_ok;
+  }
+  if (candidate.hosts_ok != current.hosts_ok) {
+    return candidate.hosts_ok > current.hosts_ok;
+  }
+  if (candidate.median_ms < 0) {
+    return false;
+  }
+  if (current.median_ms < 0) {
+    return true;
+  }
+  return candidate.median_ms + 5.0 < current.median_ms;
+}
+
+}  // namespace
+
+int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
+  Options options;
+  options.self = self_exe();
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view argument = argv[i];
+    if (argument == "--help" || argument == "-h") {
+      print_command_help(stdout, "auto");
+      return 0;
+    }
+    if (argument == "--json") {
+      options.json = true;
+      continue;
+    }
+    if (argument == "--dry-run") {
+      options.dry_run = true;
+      continue;
+    }
+    if (argument == "--no-apply") {
+      options.no_apply = true;
+      continue;
+    }
+    const auto value = [&](std::string_view name) -> std::optional<std::string> {
+      if (i + 1 >= argc) {
+        std::fprintf(stderr, "kestrel: %s: missing value\n", std::string(name).c_str());
+        return std::nullopt;
+      }
+      ++i;
+      return std::string(argv[i]);
+    };
+    if (argument == "--config") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      options.config = *parsed;
+    } else if (argument == "--target") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      options.target = *parsed;
+    } else if (argument == "--db") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      options.db = *parsed;
+    } else if (argument == "--attempts") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      const auto number = str::parse_u64(*parsed);
+      if (!number.has_value() || *number < 1 || *number > 20) {
+        std::fputs("kestrel: --attempts: expected 1..20\n", stderr);
+        return 1;
+      }
+      options.attempts = static_cast<int>(*number);
+    } else if (argument == "--timeout-ms") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      const auto number = str::parse_u64(*parsed);
+      if (!number.has_value() || *number < 100 || *number > 30'000) {
+        std::fputs("kestrel: --timeout-ms: expected 100..30000\n", stderr);
+        return 1;
+      }
+      options.timeout_ms = static_cast<int>(*number);
+    } else {
+      std::fprintf(stderr, "kestrel: unknown auto option '%s'\n", std::string(argument).c_str());
+      return 1;
+    }
+  }
+  if (options.config.empty() || options.target.empty()) {
+    std::fputs(
+        "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE] "
+        "[--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--json]\n",
+        stderr);
+    return 1;
+  }
+  options.target = normalize_target(options.target);
+  if (options.db.empty()) {
+    options.db = find_default_db(options.config, options.target);
+  }
+  if (options.db.empty()) {
+    std::fputs("kestrel: cannot find strategy database; pass --db FILE\n", stderr);
+    return 1;
+  }
+
+  std::string error;
+  const auto database = load_database(options.db, options.target, error);
+  if (!database) {
+    std::fprintf(stderr, "kestrel: %s\n", error.c_str());
+    return 1;
+  }
+  const int attempts = options.attempts != 0 ? options.attempts : database->attempts;
+  if (options.timeout_ms == 0) {
+    options.timeout_ms = database->timeout_ms;
+  }
+
+  std::FILE* config_file = std::fopen(options.config.c_str(), "rb");
+  if (config_file == nullptr) {
+    std::fprintf(stderr, "kestrel: cannot open config '%s'\n", options.config.c_str());
+    return 1;
+  }
+  std::string original_config;
+  char buffer[4096];
+  for (;;) {
+    const std::size_t count = std::fread(buffer, 1, sizeof(buffer), config_file);
+    if (count == 0) break;
+    original_config.append(buffer, count);
+  }
+  std::fclose(config_file);
+  {
+    const auto parsed = cfg::load_config_file(options.config);
+    if (!parsed) {
+      std::fprintf(stderr, "kestrel: %s\n", parsed.error().message.c_str());
+      return 1;
+    }
+  }
+
+  std::string config_dir = std::filesystem::path(options.config).parent_path().string();
+  if (config_dir.empty()) {
+    config_dir = ".";
+  }
+  const std::string suffix = ".kestrel-auto-" + std::to_string(::getpid());
+  const std::string temp_config = config_dir + "/." +
+                                  std::filesystem::path(options.config).filename().string() +
+                                  suffix + ".toml";
+  const std::string hosts_file = "/tmp/kestrel-auto-" + std::to_string(::getpid()) + "-hosts.txt";
+  const std::string log_path = "/tmp/kestrel-auto-" + std::to_string(::getpid()) + ".log";
+
+  auto cleanup_files = [&]() {
+    std::error_code ec;
+    std::filesystem::remove(temp_config, ec);
+    std::filesystem::remove(hosts_file, ec);
+    std::filesystem::remove(log_path, ec);
+  };
+
+  // Dry run: validate every candidate config without touching the daemon.
+  if (options.dry_run) {
+    std::printf("database: %s\ntarget: strategy.%s\ntest: %s, hosts=%zu, attempts=%d\n",
+                options.db.c_str(), options.target.c_str(), database->test_type.c_str(),
+                database->test_hosts.size(), attempts);
+    for (const Candidate& candidate : database->candidates) {
+      std::string edited = original_config;
+      std::string edit_error;
+      bool valid = replace_target_do(edited, options.target, candidate.do_value, edit_error);
+      if (valid && !write_file(temp_config, edited, edit_error)) {
+        valid = false;
+      }
+      if (valid) {
+        const auto parsed = cfg::load_config_file(temp_config);
+        if (!parsed) {
+          valid = false;
+          edit_error = parsed.error().message;
+        } else {
+          const auto compiled = cfg::compile(*parsed);
+          if (!compiled) {
+            valid = false;
+            edit_error = compiled.error().message;
+          }
+        }
+      }
+      std::printf("  %-32s %s%s\n", candidate.id.c_str(),
+                  valid ? "ok" : "INVALID: ", valid ? "" : edit_error.c_str());
+    }
+    cleanup_files();
+    return 0;
+  }
+
+  if (::geteuid() != 0) {
+    std::fputs("kestrel: auto needs root (nftables, NFQUEUE, raw sockets); run with sudo\n",
+               stderr);
+    return 2;
+  }
+  const bool service_was_active = service_active();
+  if (service_was_active) {
+    service_stop();
+    ::usleep(300'000);
+  }
+  if (process_running()) {
+    if (service_was_active) {
+      service_start();
+    }
+    std::fputs("kestrel: another kestrel daemon is running; stop it before auto\n", stderr);
+    return 1;
+  }
+  for (const std::string& host : database->test_hosts) {
+    if (host.find_first_of(" \t\r\n") != std::string::npos) {
+      std::fprintf(stderr, "kestrel: invalid test host '%s'\n", host.c_str());
+      return 1;
+    }
+  }
+  {
+    std::FILE* hosts = std::fopen(hosts_file.c_str(), "wb");
+    if (hosts == nullptr) {
+      std::fputs("kestrel: cannot write temporary host list\n", stderr);
+      return 1;
+    }
+    for (const std::string& host : database->test_hosts) {
+      std::fprintf(hosts, "%s\n", host.c_str());
+    }
+    std::fclose(hosts);
+  }
+
+  ::signal(SIGINT, on_signal);
+  ::signal(SIGTERM, on_signal);
+
+  bool success = true;
+  pid_t daemon_pid = -1;
+  auto restore = [&]() {
+    if (daemon_pid > 0) {
+      stop_daemon(daemon_pid);
+      daemon_pid = -1;
+    }
+    if (service_was_active) {
+      service_start();
+    }
+    cleanup_files();
+  };
+
+  // Baseline: direct path without Kestrel.
+  TestRun baseline_run = run_tests(options, hosts_file, attempts, true);
+  if (baseline_run.error == "interrupted" || g_stop != 0) {
+    restore();
+    return 130;
+  }
+  const Measurement baseline = summarize(baseline_run, database->test_hosts);
+
+  // Current target strategy as the reference.
+  if (!write_file(temp_config, original_config, error)) {
+    std::fprintf(stderr, "kestrel: %s\n", error.c_str());
+    restore();
+    return 1;
+  }
+  std::string start_error;
+  daemon_pid = start_daemon(temp_config, log_path, start_error);
+  if (daemon_pid < 0) {
+    std::fprintf(stderr, "kestrel: cannot start kestrel for the current strategy: %s\n%s",
+                 start_error.c_str(),
+                 tail_lines(
+                     [&]() {
+                       std::FILE* file = std::fopen(log_path.c_str(), "rb");
+                       std::string log;
+                       if (file != nullptr) {
+                         char chunk[4096];
+                         for (;;) {
+                           const std::size_t n = std::fread(chunk, 1, sizeof(chunk), file);
+                           if (n == 0) break;
+                           log.append(chunk, n);
+                         }
+                         std::fclose(file);
+                       }
+                       return log;
+                     }(),
+                     5)
+                     .c_str());
+    restore();
+    return 1;
+  }
+  TestRun current_run = run_tests(options, hosts_file, attempts, false);
+  stop_daemon(daemon_pid);
+  daemon_pid = -1;
+  if (g_stop != 0) {
+    restore();
+    return 130;
+  }
+  const Measurement current = summarize(current_run, database->test_hosts);
+
+  struct Row {
+    Candidate candidate;
+    Measurement measurement;
+    bool valid{true};
+    std::string reason;
+  };
+  std::vector<Row> rows;
+  for (const Candidate& candidate : database->candidates) {
+    if (g_stop != 0) break;
+    Row row;
+    row.candidate = candidate;
+    std::string edited = original_config;
+    std::string edit_error;
+    if (!replace_target_do(edited, options.target, candidate.do_value, edit_error) ||
+        !write_file(temp_config, edited, edit_error)) {
+      row.valid = false;
+      row.reason = edit_error;
+      rows.push_back(std::move(row));
+      continue;
+    }
+    {
+      const auto parsed = cfg::load_config_file(temp_config);
+      if (!parsed) {
+        row.valid = false;
+        row.reason = parsed.error().message;
+        rows.push_back(std::move(row));
+        continue;
+      }
+      const auto compiled = cfg::compile(*parsed);
+      if (!compiled) {
+        row.valid = false;
+        row.reason = compiled.error().message;
+        rows.push_back(std::move(row));
+        continue;
+      }
+    }
+    // Every test host must match the target strategy, otherwise the test
+    // would measure a different strategy.
+    std::string mismatch;
+    for (const std::string& host : database->test_hosts) {
+      const ProcResult probe =
+          run_capture({options.self, "probe", "--config", temp_config, "--host", host});
+      const std::string output = probe.out + "\n" + probe.err;
+      const std::size_t position = output.find("strategy=");
+      std::string selected;
+      if (position != std::string::npos) {
+        const std::size_t begin = position + std::strlen("strategy=");
+        const std::size_t end = output.find_first_of(" \n", begin);
+        selected = output.substr(begin, end == std::string::npos ? end : end - begin);
+      }
+      if (!selected.empty() && selected != "strategy." + options.target &&
+          selected != options.target) {
+        mismatch = host + " selects " + selected;
+        break;
+      }
+    }
+    if (!mismatch.empty()) {
+      row.valid = false;
+      row.reason = mismatch;
+      rows.push_back(std::move(row));
+      continue;
+    }
+    daemon_pid = start_daemon(temp_config, log_path, start_error);
+    if (daemon_pid < 0) {
+      row.valid = false;
+      row.reason = "daemon: " + start_error;
+      rows.push_back(std::move(row));
+      continue;
+    }
+    TestRun run = run_tests(options, hosts_file, attempts, false);
+    stop_daemon(daemon_pid);
+    daemon_pid = -1;
+    row.measurement = summarize(run, database->test_hosts);
+    rows.push_back(std::move(row));
+  }
+
+  if (g_stop != 0) {
+    restore();
+    return 130;
+  }
+
+  // Choose the best valid candidate.
+  const Row* best = nullptr;
+  for (const Row& row : rows) {
+    if (!row.valid || row.measurement.error == "interrupted" || row.measurement.attempts_ok == 0) {
+      continue;
+    }
+    if (best == nullptr || better_than(row.measurement, best->measurement)) {
+      best = &row;
+    }
+  }
+  const bool apply =
+      !options.no_apply && best != nullptr && better_than(best->measurement, current);
+  bool applied = false;
+  if (apply) {
+    const std::string backup = options.config + ".bak";
+    if (!write_file(backup, original_config, error)) {
+      std::fprintf(stderr, "kestrel: cannot write backup: %s\n", error.c_str());
+      success = false;
+    } else {
+      std::string edited = original_config;
+      if (!replace_target_do(edited, options.target, best->candidate.do_value, error) ||
+          !write_file(options.config, edited, error)) {
+        std::fprintf(stderr, "kestrel: cannot apply candidate: %s\n", error.c_str());
+        success = false;
+      } else {
+        applied = true;
+      }
+    }
+  }
+
+  if (options.json) {
+    std::printf(
+        "{\"mode\":\"auto\",\"target\":\"strategy.%s\",\"baseline\":{\"ok\":%d,\"attempts\":%d},"
+        "\"current\":{\"ok\":%d,\"attempts\":%d},\"best\":",
+        options.target.c_str(), baseline.attempts_ok, baseline.attempts, current.attempts_ok,
+        current.attempts);
+    if (best == nullptr) {
+      std::fputs("null", stdout);
+    } else {
+      std::printf("{\"id\":\"%s\",\"ok\":%d,\"attempts\":%d,\"median_ms\":%.0f}",
+                  best->candidate.id.c_str(), best->measurement.attempts_ok,
+                  best->measurement.attempts, best->measurement.median_ms);
+    }
+    std::printf(",\"applied\":%s}\n", applied ? "true" : "false");
+  } else {
+    std::printf("baseline (no kestrel)\n");
+    print_measurement_row("baseline", baseline, attempts);
+    std::printf("\ncurrent strategy.%s\n", options.target.c_str());
+    print_measurement_row("current", current, attempts);
+    std::printf("\ncandidates (%d attempts, %zu hosts)\n", attempts, database->test_hosts.size());
+    for (const Row& row : rows) {
+      if (!row.valid) {
+        std::printf("%-34s invalid: %s\n", row.candidate.id.c_str(), row.reason.c_str());
+        continue;
+      }
+      print_measurement_row(row.candidate.id, row.measurement, attempts);
+    }
+    if (best != nullptr) {
+      std::printf("\nbest: %s", best->candidate.id.c_str());
+      if (apply) {
+        std::printf(" (applied to %s, backup %s.bak)\n", options.config.c_str(),
+                    options.config.c_str());
+      } else if (options.no_apply) {
+        std::printf(" (not applied: --no-apply)\n");
+      } else {
+        std::printf(" (not better than the current strategy; config unchanged)\n");
+      }
+    } else {
+      std::printf("\nno valid candidate\n");
+    }
+  }
+
+  restore();
+  return success ? 0 : 1;
+}
+
+}  // namespace kestrel::app

@@ -42,6 +42,7 @@
 - QUIC: application_settings, GREASE key share и расширенный список signature algorithms
 - kestrel: test требует --config (через запущенный Kestrel) или --baseline (напрямую)
 - kestrel-menu: экран Test с выбором профиля и расширенным списком доменов в ~/.config/kestrel-menu/domains.txt
+- auto: перебор кандидатов для одной strategy.* с замером TLS, backup и откатом
 - kestrel-menu: исправлено падение при смене цветовой схемы
 - kestrel-menu: свой диалог ввода sudo-пароля вместо выхода из интерфейса
 - kestrel-menu: при установке конфига списки и блобы копируются в /etc/kestrel/files

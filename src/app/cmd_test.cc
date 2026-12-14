@@ -63,13 +63,14 @@ bool process_running() {
     return false;
   }
   const pid_t self = ::getpid();
+  const pid_t parent = ::getppid();
   bool found = false;
   while (dirent* entry = ::readdir(proc)) {
     if (entry->d_name[0] < '0' || entry->d_name[0] > '9') {
       continue;
     }
     const pid_t pid = static_cast<pid_t>(std::strtol(entry->d_name, nullptr, 10));
-    if (pid == self) {
+    if (pid == self || pid == parent) {
       continue;
     }
     const std::string path = std::string("/proc/") + entry->d_name + "/comm";

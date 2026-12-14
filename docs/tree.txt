@@ -234,3 +234,7 @@ src/windows/win_common.h|done||
 src/nfqueue/conntrack.cc|done||
 src/nfqueue/conntrack.h|done||
 src/app/cmd_test.cc|done||
+src/app/cmd_auto.cc|done||
+src/app/auto_db.cc|done||
+src/app/auto_db.h|done||
+src/app/auto_json.h|done||

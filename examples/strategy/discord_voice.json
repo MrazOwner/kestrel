@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "target": "strategy.discord_voice",
+  "lists": [
+    "discord_nets",
+    "discord-ips"
+  ],
+  "test_hosts": [
+    "discord.com"
+  ],
+  "test_type": "udp_stun",
+  "attempts": 3,
+  "timeout_ms": 3000,
+  "candidates": [
+    {
+      "id": "dv-udp-fake6",
+      "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=6)",
+      "priority": 100,
+      "tags": ["proven", "kestrel"],
+      "notes": "Current proven"
+    },
+    {
+      "id": "dv-udp-fake4",
+      "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=4)",
+      "priority": 85,
+      "tags": ["lighter"]
+    },
+    {
+      "id": "dv-udp-fake8",
+      "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=8)",
+      "priority": 80,
+      "tags": ["heavier"]
+    },
+    {
+      "id": "dv-ipfrag64",
+      "do": "ipfrag(abs:64)",
+      "priority": 60,
+      "tags": ["ipfrag"]
+    },
+    {
+      "id": "dv-ipfrag32",
+      "do": "ipfrag(abs:32)",
+      "priority": 50,
+      "tags": ["ipfrag"]
+    }
+  ]
+}

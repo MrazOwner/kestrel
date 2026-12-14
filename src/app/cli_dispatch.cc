@@ -21,7 +21,7 @@ struct CommandSpec {
   int (*run)(int, char**, const GlobalOpts&);
 };
 
-constexpr std::array<CommandSpec, 10> k_commands = {
+constexpr std::array<CommandSpec, 11> k_commands = {
     {{"run", "intercept and desync traffic", &run_run},
      {"config", "inspect and validate configuration", &run_config},
      {"doctor", "diagnose the environment", &run_doctor},
@@ -31,6 +31,7 @@ constexpr std::array<CommandSpec, 10> k_commands = {
      {"status", "show live daemon status over the control socket", &run_status},
      {"dump", "print the most recent decisions from a running daemon", &run_dump},
      {"test", "check DNS/TCP/TLS reachability for domains", &run_test},
+     {"auto", "search the best do value for one strategy", &run_auto},
      {"version", "print version information", &run_version}}};
 
 const CommandSpec* find_command(std::string_view name) {
@@ -68,6 +69,7 @@ void print_usage(std::FILE* out) {
       "  status    show live daemon status (control socket)\n"
       "  dump      print recent decisions of a running daemon\n"
       "  test      check DNS/TCP/TLS reachability for domains\n"
+      "  auto      search candidate do values for one strategy\n"
       "  version   print version information\n"
       "\n"
       "global options:\n"
@@ -217,6 +219,21 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "--baseline tests the direct network path and requires Kestrel to be stopped.\n"
         "One host per line in the list; '#' starts a comment. Exit code 0 only when\n"
         "every test got a server response.\n",
+        out);
+    return;
+  }
+  if (command == "auto") {
+    std::fputs(
+        "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE]\n"
+        "                    [--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--json]\n"
+        "\n"
+        "Replaces only do = ... of the target strategy for each candidate from the\n"
+        "database, runs a temporary Kestrel with that config, measures TLS handshakes\n"
+        "for the database test hosts, and restores the daemon. Needs root and stops\n"
+        "kestrel.service for the duration. By default the best candidate is written\n"
+        "to --config (with a .bak backup) when it beats the current strategy;\n"
+        "--no-apply only reports, --dry-run validates candidates without running.\n"
+        "Currently supports test_type=tls_handshake.\n",
         out);
     return;
   }

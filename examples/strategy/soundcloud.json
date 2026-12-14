@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "target": "strategy.soundcloud_tls",
+  "lists": [
+    "soundcloud"
+  ],
+  "test_hosts": [
+    "soundcloud.com",
+    "www.soundcloud.com",
+    "api-v2.soundcloud.com",
+    "a-v2.sndcdn.com",
+    "sndcdn.com"
+  ],
+  "test_type": "tls_handshake",
+  "attempts": 3,
+  "timeout_ms": 4000,
+  "candidates": [
+    {
+      "id": "sc-ipfrag64",
+      "do": "ipfrag(abs:64)",
+      "priority": 100,
+      "tags": ["proven", "kestrel"],
+      "notes": "Current proven (soundcloud-best.toml)"
+    },
+    {
+      "id": "sc-ipfrag32",
+      "do": "ipfrag(abs:32)",
+      "priority": 90,
+      "tags": ["ipfrag"]
+    },
+    {
+      "id": "sc-ipfrag96",
+      "do": "ipfrag(abs:96)",
+      "priority": 85,
+      "tags": ["ipfrag"]
+    },
+    {
+      "id": "sc-ipfrag16",
+      "do": "ipfrag(abs:16)",
+      "priority": 70,
+      "tags": ["ipfrag", "aggressive"]
+    },
+    {
+      "id": "sc-fake-multisplit",
+      "do": "fake(ttl=8, fool=badsum+badseq+badack+ts+ipid, repeats=8) -> multisplit(at=sld, repeats=3) -> disorder(at=sld)",
+      "priority": 80,
+      "tags": ["fake", "zapret-like"]
+    },
+    {
+      "id": "sc-fake-multisplit-light",
+      "do": "fake(ttl=8, fool=badsum+badseq+ts, repeats=6) -> multisplit(at=midsld, repeats=3) -> disorder",
+      "priority": 75,
+      "tags": ["fake"]
+    },
+    {
+      "id": "sc-midsld-disorder",
+      "do": "split(at=midsld) -> disorder(at=midsld)",
+      "priority": 65,
+      "tags": ["generic", "stable"]
+    },
+    {
+      "id": "sc-multisplit3-disorder",
+      "do": "multisplit(at=midsld, repeats=3) -> disorder",
+      "priority": 60,
+      "tags": ["stable"]
+    },
+    {
+      "id": "sc-split-sni-disorder",
+      "do": "split(at=sni) -> disorder(at=sni)",
+      "priority": 50,
+      "tags": ["generic"]
+    },
+    {
+      "id": "sc-fake-split",
+      "do": "fake(ttl=8, fool=badsum+badseq, repeats=6) -> split(at=midsld) -> disorder",
+      "priority": 45,
+      "tags": ["fake", "experimental"]
+    },
+    {
+      "id": "sc-seqovl",
+      "do": "fake(ttl=8, fool=badsum+badseq, repeats=4) -> seqovl(overlap=12) -> split(at=midsld)",
+      "priority": 40,
+      "tags": ["experimental"]
+    }
+  ]
+}
