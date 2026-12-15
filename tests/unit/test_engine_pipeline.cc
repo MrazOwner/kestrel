@@ -556,6 +556,46 @@ TEST(pipeline_udp_tamper_corrupts_one_byte) {
   CHECK(tampered->payload()[8] != view->payload()[8]);
 }
 
+TEST(pipeline_udp_fake_first_only_emits_once) {
+  const auto config = quic_config("udp-fake(pattern=0011223344556677, repeats=2, first)");
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+
+  CHECK(pipeline.on_packet(*view, 610, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);
+  CHECK_EQ(plans[0].fakes, 2u);
+  CHECK_EQ(pipeline.flow_count(), 1u);
+
+  // The same 5-tuple must pass untouched afterwards.
+  CHECK(pipeline.on_packet(*view, 611, /*egress=*/true) == kestrel::engine::Verdict::accept);
+  CHECK(pipeline.take_plans().empty());
+  CHECK_EQ(pipeline.flow_count(), 1u);
+  CHECK_EQ(pipeline.stats().fakes_armed, 2u);
+}
+
+TEST(pipeline_udp_fake_without_first_runs_every_datagram) {
+  const auto config = quic_config("udp-fake(pattern=0011223344556677, repeats=2)");
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+
+  CHECK(pipeline.on_packet(*view, 620, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  CHECK_EQ(pipeline.take_plans()[0].emissions.size(), 3u);
+  CHECK(pipeline.on_packet(*view, 621, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  CHECK_EQ(pipeline.take_plans()[0].emissions.size(), 3u);
+  CHECK_EQ(pipeline.flow_count(), 0u);
+  CHECK_EQ(pipeline.stats().fakes_armed, 4u);
+}
+
 TEST(pipeline_rewrites_mss_on_syn) {
   kestrel::cfg::Config config = kestrel::cfg::make_default();
   config.strategies.clear();

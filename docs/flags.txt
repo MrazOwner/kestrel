@@ -54,7 +54,7 @@ split:multi|done|5|split x N, disorder|несколько разрезов по 
 split:positions|done|5|sni, sni_mid, host_mid, sld, midsld, endhost, abs:N, ±N|позиции разрезов (sld/midsld/endhost из best.conf)|src/split/split_offsets.cc
 disorder:reverse|done|5|—|disorder без позиции = отправить сегменты в обратном порядке|src/split/split_tcp.cc
 
-step:udp-fake|done|7|blob, repeats, pattern, ttl|N fake UDP-датаграмм (blob из файла, низкий TTL) + повтор настоящей: STUN/RTP voice|src/engine/engine_steps.cc
+step:udp-fake|done|7|blob, repeats, pattern, ttl, first|N fake UDP-датаграмм (blob из файла, низкий TTL) + повтор настоящей: STUN/RTP voice; first = только первый пакет потока|src/engine/engine_steps.cc
 l7:stun-rtp|done|7|—|детект STUN (magic cookie) и RTP (version 2) для UDP-стратегий|src/l7/l7_udp.cc
 
 # --- QUIC crypto-слой --------------------------------------------------------

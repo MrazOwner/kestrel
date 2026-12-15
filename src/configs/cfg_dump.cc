@@ -245,6 +245,7 @@ std::string schema_json() {
     "overlap": "u16, 1..1024 (seqovl)",
     "pattern": "hex payload (seqovl prefix, fake/oob byte, udp-fake fallback)",
     "blob": "file path with a captured fake datagram (udp-fake)",
+    "first": "udp-fake: emit decoys only for the first datagram of a UDP flow",
     "repeats": "u8, 0..16 (fake/dup copies)",
     "sni": "fake SNI override (source=real-ch, stage 2)",
     "source": "blob | real-ch",

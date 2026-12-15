@@ -23,6 +23,33 @@
       "notes": "Current proven"
     },
     {
+      "id": "st-udp-fake6-first",
+      "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6, first)",
+      "priority": 99,
+      "tags": [
+        "first"
+      ],
+      "notes": "Fakes only on the first datagram of the flow"
+    },
+    {
+      "id": "st-udp-fake6-ttl6-first",
+      "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6, ttl=6, first)",
+      "priority": 97,
+      "tags": [
+        "first",
+        "ttl"
+      ]
+    },
+    {
+      "id": "st-udp-fake4-first",
+      "do": "udp-fake(blob=../blobs/stun2.bin, repeats=4, first)",
+      "priority": 96,
+      "tags": [
+        "first",
+        "lighter"
+      ]
+    },
+    {
       "id": "st-udp-fake6-ttl4",
       "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6, ttl=4)",
       "priority": 95,

@@ -277,6 +277,8 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
       }
     } else if (key == "dupsid") {
       step.dupsid = *value != "false";
+    } else if (key == "first") {
+      step.first = *value != "false";
     } else {
       error = DoError{key_offset, "unknown argument '" + std::string(key) + "'"};
       return fail(Err::config, error.message);
@@ -284,9 +286,13 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
     return {};
   }
 
-  // Bare flag: dupsid.
+  // Bare flags: dupsid, first.
   if (key == "dupsid") {
     step.dupsid = true;
+    return {};
+  }
+  if (key == "first") {
+    step.first = true;
     return {};
   }
   // Positional shorthand: split(sni+1), ttl(4), dup(3), seqovl(8).
@@ -500,6 +506,9 @@ std::string serialize_do(const std::vector<Step>& steps) {
     }
     if (step.dupsid) {
       arguments.push_back("dupsid");
+    }
+    if (step.first) {
+      arguments.push_back("first");
     }
     if (step.kind == StepKind::seqovl) {
       arguments.push_back("overlap=" + str::from_u64(step.overlap));

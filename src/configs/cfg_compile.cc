@@ -214,6 +214,9 @@ Result<bool> validate(const Config& config) {
       if (!step.blob.empty() && step.kind != StepKind::udp_fake) {
         return fail(Err::config, where + ".blob: only used by 'udp-fake'");
       }
+      if (step.first && step.kind != StepKind::udp_fake) {
+        return fail(Err::config, where + ".first: only used by 'udp-fake'");
+      }
       if (step.udp_len != 0 && step.kind != StepKind::quic_desync &&
           step.kind != StepKind::udp_fake) {
         return fail(Err::config, where + ".udplen: only used by 'quic-desync' and 'udp-fake'");

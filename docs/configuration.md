@@ -113,6 +113,7 @@ multisplit(at=midsld, repeats=3) -> disorder
 fake(ttl=8, fool=badsum+badseq) -> split(at=sni)
 ipfrag(abs:64)
 udp-fake(blob=../blobs/stun2.bin, repeats=6)
+udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 ```
 
 | Шаг | Аргументы | Что делает |
@@ -121,7 +122,7 @@ udp-fake(blob=../blobs/stun2.bin, repeats=6)
 | `disorder` | `at=POSITION` | отправляет хвост раньше головы |
 | `multisplit` | `at=POSITION`, `repeats=N` | первый разрез по позиции, остаток на N частей (2..8) |
 | `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern=HEX` | decoy-пакет перед реальными сегментами; несколько `fake` в цепочке отправляются подряд, `pattern` задаёт произвольный TLS-подобный payload |
-| `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX`, `udplen=N` | UDP: N fake-датаграмм с низким TTL, затем настоящая; `udplen` выравнивает длину fake-датаграммы |
+| `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX`, `udplen=N`, `first` | UDP: N fake-датаграмм с низким TTL, затем настоящая; `udplen` выравнивает длину fake-датаграммы; `first` включает fake только на первом пакете UDP-потока, остальные пакеты идут без изменений |
 | `ipfrag` | `abs:N` | IP-фрагментация пакета (TCP и UDP) |
 | `seqovl` | `overlap=N`, `pattern=HEX` | decoy-сегмент с seq ниже реального |
 | `ttl` | `N` или без аргумента | переписать hop limit реального пакета |

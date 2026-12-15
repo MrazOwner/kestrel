@@ -240,8 +240,37 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         }
       }
     }
+    // udp-fake(first): decoys are emitted only for the first datagram of a
+    // UDP flow. Other steps (ipfrag, tamper, ...) still apply to every packet.
+    const bool first_only = std::any_of(steps.begin(), steps.end(), [](const cfg::Step& step) {
+      return step.kind == cfg::StepKind::udp_fake && step.first;
+    });
+    const auto flow_key = pkt::flow_key(view);
+    const std::uint64_t now_ms = time::monotonic_ms();
+    bool flow_seen = false;
+    if (first_only && flow_key.has_value()) {
+      if (FlowState* existing = flows_.find(*flow_key)) {
+        existing->last_activity_ms = now_ms;
+        flow_seen = true;
+        steps.erase(std::remove_if(steps.begin(), steps.end(),
+                                   [](const cfg::Step& step) {
+                                     return step.kind == cfg::StepKind::udp_fake && step.first;
+                                   }),
+                    steps.end());
+        if (steps.empty()) {
+          return Verdict::accept;
+        }
+      }
+    }
     PendingPlan plan;
     if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
+      if (first_only && !flow_seen && flow_key.has_value()) {
+        bool created = false;
+        FlowState& flow = flows_.find_or_create(*flow_key, now_ms, created);
+        flow.stage = FlowStage::done;
+        flow.strategy_index = strategy->index;
+        flow.desync_active = false;
+      }
       plan.drop_ids.push_back(id);
       stats_.fakes_armed += plan.fakes;
       ++stats_.split_plans;

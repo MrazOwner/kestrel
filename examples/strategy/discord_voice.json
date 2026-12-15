@@ -21,6 +21,33 @@
       "notes": "Current proven"
     },
     {
+      "id": "dv-udp-fake4-first",
+      "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)",
+      "priority": 99,
+      "tags": [
+        "first",
+        "lighter"
+      ],
+      "notes": "Fakes only on the first datagram of the flow"
+    },
+    {
+      "id": "dv-udp-fake6-ttl6-first",
+      "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=6, ttl=6, first)",
+      "priority": 97,
+      "tags": [
+        "first",
+        "ttl"
+      ]
+    },
+    {
+      "id": "dv-udp-fake6-first",
+      "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=6, first)",
+      "priority": 96,
+      "tags": [
+        "first"
+      ]
+    },
+    {
       "id": "dv-udp-fake6-ttl4",
       "do": "udp-fake(blob=../blobs/active_discord.bin, repeats=6, ttl=4)",
       "priority": 95,
@@ -28,6 +55,15 @@
         "ttl"
       ],
       "notes": "Fakes expire earlier"
+    },
+    {
+      "id": "dv-stun-fake6-first",
+      "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6, first)",
+      "priority": 94,
+      "tags": [
+        "first",
+        "stun-fake"
+      ]
     },
     {
       "id": "dv-udp-fake6-ttl6",

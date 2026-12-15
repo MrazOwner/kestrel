@@ -78,6 +78,8 @@ struct Step {
   std::string source;
   // 'fake': keep the real SessionID instead of randomizing it.
   bool dupsid{false};
+  // 'udp-fake': emit decoys only for the first datagram of a UDP flow.
+  bool first{false};
   // 'fake': delay before the real segments (microseconds), padding inside the
   // fake ClientHello, and explicit TCP flags to set/clear on the fake.
   std::uint32_t delay_us{0};
