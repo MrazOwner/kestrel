@@ -49,7 +49,7 @@ do = "multisplit(at=midsld, repeats=3) -> disorder"
 lists = ["discord_nets"]
 l7 = "udp"
 dports = ["19294-19344", "50000-50100"]
-do = "udp-fake(blob=../blobs/active_discord.bin, repeats=6)"
+do = "udp-fake(blob=../blobs/active_discord.bin, repeats=4)"
 
 [strategy.discord_stun]
 lists = ["discord_nets"]
