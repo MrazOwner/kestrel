@@ -13,6 +13,7 @@
   делается, когда набирается что-то значимое.
 
 ## Unreleased
+- all-best: voice guard перевзводит fake до 20 раз на поток с cooldown 3 с
 
 ## 0.27.0
 - voice guard: перевзвод udp-fake(first), если исходящий UDP идёт, а входящий затих

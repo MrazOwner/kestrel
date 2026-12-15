@@ -14,6 +14,8 @@ table = "kestrel"
 fail_open = true
 fake_ttl = 8
 voice_guard = true
+voice_guard_cooldown_ms = 3000
+voice_guard_max_rearms = 20
 log_level = "info"
 
 [lists]
