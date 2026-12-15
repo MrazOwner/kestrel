@@ -13,6 +13,10 @@
   делается, когда набирается что-то значимое.
 
 ## Unreleased
+
+## 0.27.1
+- all-best: Discord voice возвращён на udp-fake repeats=6 ttl=6 на каждом пакете
+- voice guard и режим first оставлены как экспериментальные опции
 - all-best: voice guard перевзводит fake до 20 раз на поток с cooldown 3 с
 
 ## 0.27.0

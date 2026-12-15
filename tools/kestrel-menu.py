@@ -975,7 +975,8 @@ def key_hints(theme, hints, width):
 # ---------------------------------------------------------------------------
 
 VERSIONS = [
-    ("v0.27.0", "2026-12-15", "HEAD", "current", "voice guard + first"),
+    ("v0.27.1", "2026-12-15", "HEAD", "current", "stable voice recipe"),
+    ("v0.27.0", "2026-12-15", "22e45e1", "stable", "voice guard + first"),
     ("v0.26.0", "2026-12-15", "378b815", "stable", "auto + menu + updates"),
     ("v0.25.0", "2026-12-12", "f97eb9b", "stable", "discord voice fake"),
     ("v0.24.0", "2026-12-12", "3747b5c", "stable", "multisplit"),
@@ -1130,7 +1131,7 @@ class App:
                 first = proc.stdout.strip().splitlines()[0].split()
                 if len(first) >= 2 and version_tuple(first[1]):
                     return "v" + first[1].lstrip("v")
-        return "v0.27.0"
+        return "v0.27.1"
 
     def _run(self, argv, timeout=6):
         try:

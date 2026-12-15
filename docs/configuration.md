@@ -154,6 +154,9 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 ## Voice guard (rtc_watchdog)
 
 Включается ключом `voice_guard = true` и работает вместе с `udp-fake(..., first)`.
+Это экспериментальная опция: в `all-best` сейчас используется проверенный
+long-run рецепт `udp-fake(active_discord, repeats=6, ttl=6)` на каждом пакете,
+без `first` и без voice_guard.
 Для каждого UDP-потока, где сработала стратегия с `first`, движок хранит
 время последнего исходящего и входящего пакета. Если исходящие пакеты
 продолжают идти, а входящих нет дольше `voice_guard_silence_ms` (и уже
