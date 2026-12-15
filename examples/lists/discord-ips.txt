@@ -1,7 +1,7 @@
 # Example destination IP/CIDR list for Discord/Cloudflare.
 162.159.128.0/18
 162.158.0.0/15
-104.16.0.0/13
+104.16.0.0/12
 172.64.0.0/13
 # Discord voice servers on Google Cloud (Finland and other regions).
 34.0.0.0/15

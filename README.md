@@ -341,7 +341,9 @@ sudo ./build/release/kestrel auto --config examples/proven/all-best.toml \
 (или его можно передать через `--rtc-endpoint IP:PORT`) и шлёт 74-байтные
 Discord IP Discovery запросы. Для `discord_stun` проверка идёт через STUN на
 `stun.cloudflare.com:443`. Кандидаты для голоса теперь включают разные TTL,
-repeats, STUN-подобный fake и ipfrag.
+repeats, STUN-подобный fake и ipfrag. Если кандидат не быстрее текущего, но
+нужен для долгой проверки (например, TTL 6 против всплесков раз в 5-10 минут),
+его можно применить принудительно: `--apply-id dv-udp-fake6-ttl6`.
 
 `--provider` подключает `examples/strategy/providers/<провайдер>/<target>.json`:
 список отключённых кандидатов, приоритеты и новые варианты для конкретного

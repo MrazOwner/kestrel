@@ -246,7 +246,9 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "running. If the host Kestrel is running (service or foreground), auto\n"
         "automatically runs itself in a temporary network namespace, keeping the\n"
         "host daemon untouched. --isolated forces that mode, --stop-service keeps\n"
-        "the old stop/start behavior. Supports test_type=tls_handshake and udp_rtc.\n"
+        "the old stop/start behavior. --apply-id ID writes that candidate even when\n"
+        "it does not beat the current one (useful for long-run RTC tests).\n"
+        "Supports test_type=tls_handshake and udp_rtc.\n"
         "RTC databases use --kind stun (STUN over UDP/443) or discovery (Discord IP\n"
         "Discovery); the active Discord voice endpoint is detected from the running\n"
         "call, or pass --rtc-endpoint IP:PORT explicitly.\n",

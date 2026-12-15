@@ -295,6 +295,7 @@ struct Options {
   std::string overlay;
   std::string provider;
   std::string results;
+  std::string apply_id;
   std::vector<std::string> rtc_endpoints;
   std::string self;
   int attempts{0};
@@ -487,19 +488,6 @@ void print_measurement_row(const std::string& name, const Measurement& m, int /*
   std::printf("\n");
 }
 
-std::string json_escape(std::string_view value) {
-  std::string out;
-  for (const char c : value) {
-    if (c == '"' || c == '\\') out.push_back('\\');
-    if (c == '\n') {
-      out += "\\n";
-    } else {
-      out.push_back(c);
-    }
-  }
-  return out;
-}
-
 double success_rate(const Measurement& measurement) {
   return measurement.attempts == 0 ? 0.0
                                    : static_cast<double>(measurement.attempts_ok) /
@@ -624,6 +612,10 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       const auto parsed = value(argument);
       if (!parsed) return 1;
       options.results = *parsed;
+    } else if (argument == "--apply-id") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      options.apply_id = *parsed;
     } else if (argument == "--rtc-endpoint") {
       const auto parsed = value(argument);
       if (!parsed) return 1;
@@ -664,8 +656,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fputs(
         "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE] "
         "[--provider NAME] [--overlay FILE] [--results FILE] [--top N] "
-        "[--rtc-endpoint HOST:PORT] [--attempts N] [--timeout-ms N] [--dry-run]\n"
-        "                    [--no-apply] [--isolated] [--stop-service] [--json]\n",
+        "[--rtc-endpoint HOST:PORT] [--apply-id ID] [--attempts N] [--timeout-ms N]\n"
+        "                    [--dry-run] [--no-apply] [--isolated] [--stop-service] [--json]\n",
         stderr);
     return 1;
   }
@@ -1059,8 +1051,31 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       best = &row;
     }
   }
+  bool forced = false;
+  if (!options.apply_id.empty()) {
+    best = nullptr;
+    for (const Row& row : rows) {
+      if (row.candidate.id == options.apply_id) {
+        best = &row;
+        break;
+      }
+    }
+    if (best == nullptr) {
+      std::fprintf(stderr, "kestrel: --apply-id: candidate '%s' is not in the database\n",
+                   options.apply_id.c_str());
+      restore();
+      return 1;
+    }
+    if (!best->valid || best->measurement.attempts_ok == 0) {
+      std::fprintf(stderr, "kestrel: --apply-id: candidate '%s' did not pass any attempt\n",
+                   options.apply_id.c_str());
+      restore();
+      return 1;
+    }
+    forced = true;
+  }
   const bool apply =
-      !options.no_apply && best != nullptr && better_than(best->measurement, current);
+      !options.no_apply && best != nullptr && (forced || better_than(best->measurement, current));
   bool applied = false;
   if (apply) {
     const std::string backup = options.config + ".bak";
@@ -1112,8 +1127,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       const bool beats_current = better_than(best->measurement, current);
       std::printf("\nbest candidate: %s", best->candidate.id.c_str());
       if (apply) {
-        std::printf(" (applied to %s, backup %s.bak)\n", options.config.c_str(),
-                    options.config.c_str());
+        std::printf(" (%s to %s, backup %s.bak)\n", forced ? "applied by --apply-id" : "applied",
+                    options.config.c_str(), options.config.c_str());
       } else if (beats_current && options.no_apply) {
         std::printf(" (would be applied; skipped by --no-apply)\n");
       } else {

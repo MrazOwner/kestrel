@@ -134,4 +134,17 @@ std::string detect_active_rtc_endpoint() {
   return detect_active_rtc_endpoint_impl();
 }
 
+std::string json_escape(std::string_view value) {
+  std::string out;
+  for (const char c : value) {
+    if (c == '"' || c == '\\') out.push_back('\\');
+    if (c == '\n') {
+      out += "\\n";
+    } else {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
 }  // namespace kestrel::app::autotool

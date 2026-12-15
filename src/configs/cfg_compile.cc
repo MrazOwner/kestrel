@@ -299,9 +299,22 @@ Result<NetRange> parse_net(std::string_view token) {
   return fail(Err::config, "list entry '" + std::string(token) + "': invalid IP address");
 }
 
-void mask_into(std::array<std::uint8_t, 16>& address, std::uint8_t prefix) {
+void mask_into(std::array<std::uint8_t, 16>& address, std::uint8_t prefix, bool ipv6) {
   const std::size_t full = prefix / 8u;
   const std::size_t bits = prefix % 8u;
+  if (!ipv6) {
+    // IPv4 addresses are stored in the last four bytes (MatchInput layout).
+    for (std::size_t j = 0; j < 4; ++j) {
+      const std::size_t i = 12 + j;
+      if (j > full) {
+        address[i] = 0;
+      } else if (j == full && bits != 0) {
+        const auto mask = static_cast<std::uint8_t>(0xFFu << (8u - bits));
+        address[i] = static_cast<std::uint8_t>(address[i] & mask);
+      }
+    }
+    return;
+  }
   for (std::size_t i = 0; i < 16; ++i) {
     if (i > full) {
       address[i] = 0;
@@ -314,7 +327,7 @@ void mask_into(std::array<std::uint8_t, 16>& address, std::uint8_t prefix) {
 
 Result<void> merge_net(std::vector<PrefixGroup>& groups, const NetRange& net) {
   std::array<std::uint8_t, 16> masked = net.address;
-  mask_into(masked, net.prefix);
+  mask_into(masked, net.prefix, net.ipv6);
   for (PrefixGroup& group : groups) {
     if (group.prefix == net.prefix && group.ipv6 == net.ipv6) {
       group.masked.push_back(masked);
