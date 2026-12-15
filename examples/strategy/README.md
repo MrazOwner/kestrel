@@ -31,9 +31,11 @@ sudo kestrel auto --config examples/proven/all-best.toml \
 The provider overlay `providers/intersvyaz/soundcloud.json` contains the
 results of the first run: ipfrag/seqovl/light candidates disabled for this
 provider and split/disorder/multisplit candidates moved to the top. The
-SoundCloud base now also checks media/CDN hosts (cf-hls-media,
-cf-hls-opus-media, cloudfront edges) in addition to the five API hosts. Other
-providers can keep the full base untouched or add their own overlay.
+SoundCloud base also checks media/CDN hosts: cf-hls-media, cloudfront edges,
+playback.media-streaming.soundcloud.cloud and assets.web.soundcloud.cloud.
+The stale cf-hls-opus-media host no longer resolves and was removed; auto
+skips unresolvable TLS test hosts with a warning. Other providers can keep the
+full base untouched or add their own overlay.
 
 ## Measurement
 
