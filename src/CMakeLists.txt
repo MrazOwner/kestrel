@@ -76,6 +76,7 @@ set(KESTREL_CORE_SOURCES
   app/cmd_auto.cc
   app/auto_config.cc
   app/auto_db.cc
+  app/auto_rtc.cc
 )
 
 if(WIN32)

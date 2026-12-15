@@ -16,7 +16,8 @@ struct Candidate {
 
 struct Database {
   std::string target;
-  std::string test_type;
+  std::string test_type{"tls_handshake"};
+  std::string probe_kind{"stun"};
   std::vector<std::string> test_hosts;
   int attempts{3};
   int timeout_ms{4000};

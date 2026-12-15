@@ -45,7 +45,7 @@ do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_m
 [strategy.discord_tls]
 lists = ["discord", "discord_voice_hosts"]
 l7 = "tls"
-dports = [443]
+dports = [443, 2053, 2083, 2087, 2096, 8443]
 dpi = "checksum-aware"
 do = "split(at=sni) -> split(at=sni+4) -> split(at=sni_mid) -> disorder(at=sni_mid)"
 

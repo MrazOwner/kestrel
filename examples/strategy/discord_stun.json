@@ -6,35 +6,73 @@
     "discord-ips"
   ],
   "test_hosts": [
-    "discord.com"
+    "stun.cloudflare.com:443"
   ],
-  "test_type": "udp_stun",
-  "attempts": 3,
-  "timeout_ms": 3000,
+  "test_type": "udp_rtc",
+  "attempts": 5,
+  "timeout_ms": 2000,
   "candidates": [
     {
       "id": "st-udp-fake6",
       "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6)",
       "priority": 100,
-      "tags": ["proven", "kestrel"]
+      "tags": [
+        "proven",
+        "kestrel"
+      ],
+      "notes": "Current proven"
+    },
+    {
+      "id": "st-udp-fake6-ttl4",
+      "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6, ttl=4)",
+      "priority": 95,
+      "tags": [
+        "ttl"
+      ],
+      "notes": "Lower TTL so fakes die before the server"
+    },
+    {
+      "id": "st-udp-fake6-ttl6",
+      "do": "udp-fake(blob=../blobs/stun2.bin, repeats=6, ttl=6)",
+      "priority": 90,
+      "tags": [
+        "ttl"
+      ],
+      "notes": "Medium TTL"
     },
     {
       "id": "st-udp-fake4",
       "do": "udp-fake(blob=../blobs/stun2.bin, repeats=4)",
       "priority": 85,
-      "tags": ["lighter"]
+      "tags": [
+        "lighter"
+      ]
     },
     {
       "id": "st-udp-fake8",
       "do": "udp-fake(blob=../blobs/stun2.bin, repeats=8)",
       "priority": 80,
-      "tags": ["heavier"]
+      "tags": [
+        "heavier"
+      ]
     },
     {
       "id": "st-ipfrag64",
       "do": "ipfrag(abs:64)",
       "priority": 60,
-      "tags": ["ipfrag"]
+      "tags": [
+        "ipfrag"
+      ]
+    },
+    {
+      "id": "st-ipfrag32",
+      "do": "ipfrag(abs:32)",
+      "priority": 50,
+      "tags": [
+        "ipfrag"
+      ]
     }
-  ]
+  ],
+  "probe_kind": "stun",
+  "notes": "STUN over UDP/443 to Cloudflare; 162.159.207.0 is inside discord_nets (162.158.0.0/15)."
 }

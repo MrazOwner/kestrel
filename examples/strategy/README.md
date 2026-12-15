@@ -37,10 +37,22 @@ providers can keep the full base untouched or add their own overlay.
 
 ## Measurement
 
-Currently only `test_type: tls_handshake` is supported. Autotests send a TLS
-ClientHello directly or through a temporary Kestrel and record DNS, TCP and
-TLS response times. `udp_stun` and voice databases are rejected until UDP test
-types are implemented.
+Two `test_type` values are supported:
+
+- `tls_handshake`: send a TLS ClientHello directly or through a temporary
+  Kestrel and record DNS, TCP and TLS response times. `test_hosts` are domains.
+- `udp_rtc`: send UDP probes and measure RTT/loss. `probe_kind` is `stun`
+  (STUN Binding request, e.g. `stun.cloudflare.com:443`) or `discovery`
+  (74-byte Discord IP Discovery request). `test_hosts` are `HOST:PORT`
+  endpoints; for `discord_voice` it may be empty, because auto detects the
+  active voice endpoint from the running call or accepts
+  `--rtc-endpoint IP:PORT` on the command line.
+
+For voice testing, join a call first and keep it running. Auto reads
+`/proc/net/udp` and conntrack (root) to find the active Discord voice
+endpoint, then runs the candidate sweep in the isolated network namespace so
+the host Kestrel and call stay untouched. Each attempt sends one probe per
+endpoint; candidates are staged and compared by success rate and median RTT.
 
 Candidates are staged: one attempt with a short timeout first; the remaining
 attempts run only when every test host passed. Baseline and current strategy

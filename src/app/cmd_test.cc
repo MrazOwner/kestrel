@@ -6,6 +6,7 @@
 #include <netdb.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include <array>
@@ -33,11 +34,15 @@ constexpr int k_default_timeout_ms = 4000;
 
 struct TestOptions {
   std::vector<std::string> hosts;
+  std::vector<std::string> endpoints;
   std::string list_path;
   std::string config_path;
+  std::string probe_kind{"stun"};
+  bool udp{false};
   bool baseline{false};
   bool json{false};
   int timeout_ms{k_default_timeout_ms};
+  int probes{1};
 };
 
 struct HostResult {
@@ -342,6 +347,181 @@ HostResult test_host(const std::string& host, int timeout_ms) {
   return result;
 }
 
+bool parse_endpoint(std::string_view text, std::string& host, std::uint16_t& port) {
+  const std::size_t colon = text.rfind(':');
+  if (colon == std::string_view::npos || colon == 0 || colon + 1 >= text.size()) {
+    return false;
+  }
+  const auto number = str::parse_u64(text.substr(colon + 1));
+  if (!number.has_value() || *number == 0 || *number > 65535) {
+    return false;
+  }
+  host = std::string(text.substr(0, colon));
+  port = static_cast<std::uint16_t>(*number);
+  return true;
+}
+
+HostResult test_udp_endpoint(const std::string& endpoint, const std::string& kind, int timeout_ms,
+                             int probes) {
+  HostResult result;
+  result.host = endpoint;
+  result.dns = "ok";
+  result.tcp_ms = 0;
+  std::string host;
+  std::uint16_t port = 0;
+  if (!parse_endpoint(endpoint, host, port)) {
+    result.result = "usage";
+    result.detail = "endpoint must be HOST:PORT";
+    result.dns = "error";
+    return result;
+  }
+  addrinfo hints{};
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_DGRAM;
+  addrinfo* addresses = nullptr;
+  if (::getaddrinfo(host.c_str(), std::to_string(port).c_str(), &hints, &addresses) != 0 ||
+      addresses == nullptr) {
+    result.result = "dns";
+    result.dns = "error";
+    result.detail = "cannot resolve " + host;
+    return result;
+  }
+  int sock = -1;
+  for (addrinfo* entry = addresses; entry != nullptr; entry = entry->ai_next) {
+    if (entry->ai_family != AF_INET && entry->ai_family != AF_INET6) {
+      continue;
+    }
+    sock = ::socket(entry->ai_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (sock < 0) {
+      continue;
+    }
+    if (::connect(sock, entry->ai_addr, entry->ai_addrlen) == 0) {
+      char text[INET6_ADDRSTRLEN] = {};
+      if (entry->ai_family == AF_INET) {
+        const auto* address = reinterpret_cast<const sockaddr_in*>(entry->ai_addr);
+        ::inet_ntop(AF_INET, &address->sin_addr, text, sizeof(text));
+      } else {
+        const auto* address = reinterpret_cast<const sockaddr_in6*>(entry->ai_addr);
+        ::inet_ntop(AF_INET6, &address->sin6_addr, text, sizeof(text));
+      }
+      result.address = text;
+      break;
+    }
+    ::close(sock);
+    sock = -1;
+  }
+  ::freeaddrinfo(addresses);
+  if (sock < 0) {
+    result.result = "udp";
+    result.detail = "cannot create UDP socket";
+    return result;
+  }
+
+  std::vector<std::uint8_t> request;
+  std::vector<std::uint8_t> txid;
+  std::uint32_t ssrc = 0;
+  if (kind == "stun") {
+    request.resize(20);
+    request[0] = 0x00;
+    request[1] = 0x01;
+    request[2] = 0x00;
+    request[3] = 0x00;
+    request[4] = 0x21;
+    request[5] = 0x12;
+    request[6] = 0xA4;
+    request[7] = 0x42;
+    txid.resize(12);
+    rand::fill(txid);
+    std::memcpy(request.data() + 8, txid.data(), txid.size());
+  } else if (kind == "discovery" || kind == "discord") {
+    request.assign(74, 0);
+    request[0] = 0x00;
+    request[1] = 0x01;
+    request[2] = 0x00;
+    request[3] = 0x46;
+    ssrc = rand::u32();
+    request[4] = static_cast<std::uint8_t>((ssrc >> 24) & 0xFFu);
+    request[5] = static_cast<std::uint8_t>((ssrc >> 16) & 0xFFu);
+    request[6] = static_cast<std::uint8_t>((ssrc >> 8) & 0xFFu);
+    request[7] = static_cast<std::uint8_t>(ssrc & 0xFFu);
+  } else {
+    ::close(sock);
+    result.result = "usage";
+    result.detail = "unknown probe kind";
+    return result;
+  }
+
+  std::vector<long> rtts;
+  int replies = 0;
+  std::string last_error;
+  for (int attempt = 0; attempt < probes; ++attempt) {
+    const auto start = std::chrono::steady_clock::now();
+    const ssize_t sent = ::send(sock, request.data(), request.size(), 0);
+    if (sent != static_cast<ssize_t>(request.size())) {
+      last_error = "send: " + errno_text();
+      break;
+    }
+    bool matched = false;
+    for (;;) {
+      const auto now = std::chrono::steady_clock::now();
+      const long elapsed = static_cast<long>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count());
+      const int remaining = timeout_ms - static_cast<int>(elapsed);
+      if (remaining <= 0 || !wait_fd(sock, POLLIN, remaining)) {
+        last_error = "no matching response within timeout";
+        break;
+      }
+      std::vector<std::uint8_t> response(2048);
+      const ssize_t received = ::recv(sock, response.data(), response.size(), 0);
+      if (received <= 0) {
+        last_error = "recv: " + errno_text();
+        break;
+      }
+      const std::size_t size = static_cast<std::size_t>(received);
+      bool valid = false;
+      if (kind == "stun") {
+        valid = size >= 20 && response[0] == 0x01 && response[1] == 0x01 && response[4] == 0x21 &&
+                response[5] == 0x12 && response[6] == 0xA4 && response[7] == 0x42 &&
+                std::memcmp(response.data() + 8, txid.data(), 12) == 0;
+      } else {
+        valid = size >= 74 && response[0] == 0x00 && response[1] == 0x02 &&
+                std::memcmp(response.data() + 4, request.data() + 4, 4) == 0;
+      }
+      if (!valid) {
+        // Kestrel's own fake datagram (or the server's reply to it) can arrive
+        // first; ignore it and keep waiting for our transaction.
+        continue;
+      }
+      matched = true;
+      break;
+    }
+    if (!matched) {
+      continue;
+    }
+    ++replies;
+    rtts.push_back(elapsed_ms(start));
+  }
+  ::close(sock);
+  if (rtts.empty()) {
+    result.result = "timeout";
+    result.detail = last_error.empty() ? "no response" : last_error;
+    result.tls_ms = -1;
+    return result;
+  }
+  std::sort(rtts.begin(), rtts.end());
+  result.tls_ms = rtts[rtts.size() / 2];
+  if (replies < probes) {
+    result.result = "loss";
+    result.detail = "replies " + std::to_string(replies) + "/" + std::to_string(probes) + " (" +
+                    last_error + ")";
+    return result;
+  }
+  result.result = "ok";
+  result.detail = (kind == "stun" ? "STUN reply " : "Discord IP Discovery reply ") +
+                  std::to_string(replies) + "/" + std::to_string(probes);
+  return result;
+}
+
 void print_json(const std::vector<HostResult>& results, const std::string& config_path) {
   std::printf("{\"mode\":\"%s\",\"results\":[", config_path.empty() ? "baseline" : "kestrel");
   for (std::size_t index = 0; index < results.size(); ++index) {
@@ -391,6 +571,10 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
       options.baseline = true;
       continue;
     }
+    if (argument == "--udp") {
+      options.udp = true;
+      continue;
+    }
     const auto value = [&](std::string_view name) -> Result<std::string> {
       if (i + 1 >= argc) {
         return fail(Err::usage, std::string(name) + ": missing value");
@@ -419,6 +603,32 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
         return 1;
       }
       options.config_path = *parsed;
+    } else if (argument == "--endpoint") {
+      const auto parsed = value(argument);
+      if (!parsed) {
+        std::fprintf(stderr, "kestrel: %s\n", parsed.error().message.c_str());
+        return 1;
+      }
+      options.endpoints.push_back(*parsed);
+    } else if (argument == "--kind") {
+      const auto parsed = value(argument);
+      if (!parsed) {
+        std::fprintf(stderr, "kestrel: %s\n", parsed.error().message.c_str());
+        return 1;
+      }
+      options.probe_kind = *parsed;
+    } else if (argument == "--probes") {
+      const auto parsed = value(argument);
+      if (!parsed) {
+        std::fprintf(stderr, "kestrel: %s\n", parsed.error().message.c_str());
+        return 1;
+      }
+      const auto number = str::parse_u64(*parsed);
+      if (!number.has_value() || *number < 1 || *number > 10) {
+        std::fprintf(stderr, "kestrel: --probes: expected 1..10\n");
+        return 1;
+      }
+      options.probes = static_cast<int>(*number);
     } else if (argument == "--timeout-ms") {
       const auto parsed = value(argument);
       if (!parsed) {
@@ -457,7 +667,24 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
     }
     std::fclose(input);
   }
-  if (options.hosts.empty()) {
+  if (options.udp) {
+    for (const std::string& host : options.hosts) {
+      options.endpoints.push_back(host);
+    }
+    if (options.endpoints.empty()) {
+      std::fputs(
+          "usage: kestrel test --udp (--config FILE | --baseline) "
+          "(--endpoint HOST:PORT ... | --list FILE) [--kind stun|discovery] "
+          "[--probes N] [--json] [--timeout-ms N]\n",
+          stderr);
+      return 1;
+    }
+    if (options.probe_kind != "stun" && options.probe_kind != "discovery" &&
+        options.probe_kind != "discord") {
+      std::fprintf(stderr, "kestrel: --kind: expected stun or discovery\n");
+      return 1;
+    }
+  } else if (options.hosts.empty()) {
     std::fputs(
         "usage: kestrel test (--config FILE | --baseline) "
         "(--host HOST | --list FILE) [--json] [--timeout-ms N]\n",
@@ -506,9 +733,17 @@ int run_test(int argc, char** argv, const GlobalOpts& /*global*/) {
   }
 
   std::vector<HostResult> results;
-  results.reserve(options.hosts.size());
-  for (const std::string& host : options.hosts) {
-    results.push_back(test_host(host, options.timeout_ms));
+  if (options.udp) {
+    results.reserve(options.endpoints.size());
+    for (const std::string& endpoint : options.endpoints) {
+      results.push_back(
+          test_udp_endpoint(endpoint, options.probe_kind, options.timeout_ms, options.probes));
+    }
+  } else {
+    results.reserve(options.hosts.size());
+    for (const std::string& host : options.hosts) {
+      results.push_back(test_host(host, options.timeout_ms));
+    }
   }
   if (options.json) {
     print_json(results, options.config_path);

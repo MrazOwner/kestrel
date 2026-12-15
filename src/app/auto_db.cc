@@ -53,8 +53,17 @@ std::optional<Database> load_database(const std::string& path, const std::string
       value != nullptr && value->type == Json::Type::string) {
     database.test_type = value->string;
   }
-  if (database.test_type != "tls_handshake") {
-    error = "auto currently supports test_type=tls_handshake, got '" + database.test_type + "'";
+  if (database.test_type != "tls_handshake" && database.test_type != "udp_rtc") {
+    error = "auto supports test_type=tls_handshake or udp_rtc, got '" + database.test_type + "'";
+    return std::nullopt;
+  }
+  if (const Json* value = root->at("probe_kind");
+      value != nullptr && value->type == Json::Type::string) {
+    database.probe_kind = value->string;
+  }
+  if (database.test_type == "udp_rtc" && database.probe_kind != "stun" &&
+      database.probe_kind != "discovery" && database.probe_kind != "discord") {
+    error = "udp_rtc probe_kind must be stun or discovery";
     return std::nullopt;
   }
   if (const Json* hosts = root->at("test_hosts");
@@ -65,7 +74,7 @@ std::optional<Database> load_database(const std::string& path, const std::string
       }
     }
   }
-  if (database.test_hosts.empty()) {
+  if (database.test_type == "tls_handshake" && database.test_hosts.empty()) {
     error = "database has no test_hosts";
     return std::nullopt;
   }

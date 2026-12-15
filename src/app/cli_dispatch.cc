@@ -214,9 +214,13 @@ void print_command_help(std::FILE* out, std::string_view command) {
     std::fputs(
         "usage: kestrel test --config FILE --host HOST | --list FILE [--json] [--timeout-ms N]\n"
         "       kestrel test --baseline --host HOST | --list FILE [--json] [--timeout-ms N]\n"
+        "       kestrel test --udp (--config FILE | --baseline) --kind stun|discovery\n"
+        "                    --endpoint HOST:PORT [--endpoint ...] [--probes N] [--json]\n"
         "\n"
         "--config FILE tests through the currently running Kestrel and validates FILE.\n"
         "--baseline tests the direct network path and requires Kestrel to be stopped.\n"
+        "TCP mode sends a TLS ClientHello. --udp sends STUN Binding requests (--kind stun)\n"
+        "or 74-byte Discord IP Discovery requests (--kind discovery) and reports RTT.\n"
         "One host per line in the list; '#' starts a comment. Exit code 0 only when\n"
         "every test got a server response.\n",
         out);
@@ -242,7 +246,10 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "running. If the host Kestrel is running (service or foreground), auto\n"
         "automatically runs itself in a temporary network namespace, keeping the\n"
         "host daemon untouched. --isolated forces that mode, --stop-service keeps\n"
-        "the old stop/start behavior. Currently supports test_type=tls_handshake.\n",
+        "the old stop/start behavior. Supports test_type=tls_handshake and udp_rtc.\n"
+        "RTC databases use --kind stun (STUN over UDP/443) or discovery (Discord IP\n"
+        "Discovery); the active Discord voice endpoint is detected from the running\n"
+        "call, or pass --rtc-endpoint IP:PORT explicitly.\n",
         out);
     return;
   }

@@ -227,7 +227,7 @@ Discord, TLS и голос:
 [strategy.discord_tls]
 lists = ["discord"]
 l7 = "tls"
-dports = [443]
+dports = [443, 2053, 2083, 2087, 2096, 8443]
 do = "multisplit(at=midsld, repeats=3) -> disorder"
 
 [strategy.discord_voice]

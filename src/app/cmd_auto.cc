@@ -11,6 +11,7 @@
 #include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -24,6 +25,7 @@
 
 #include "app/auto_config.h"
 #include "app/auto_db.h"
+#include "app/auto_rtc.h"
 #include "app/cli_dispatch.h"
 #include "app/ctl.h"
 #include "configs/cfg_compile.h"
@@ -293,6 +295,7 @@ struct Options {
   std::string overlay;
   std::string provider;
   std::string results;
+  std::vector<std::string> rtc_endpoints;
   std::string self;
   int attempts{0};
   int timeout_ms{0};
@@ -310,8 +313,8 @@ struct TestRun {
   std::string error;
 };
 
-TestRun run_tests(const Options& options, const std::string& hosts_file, int attempts,
-                  bool baseline, int timeout_override = 0) {
+TestRun run_tests(const Options& options, const Database& database, const std::string& hosts_file,
+                  int attempts, bool baseline, int timeout_override = 0) {
   TestRun run;
   for (int attempt = 0; attempt < attempts; ++attempt) {
     if (g_stop != 0) {
@@ -325,8 +328,18 @@ TestRun run_tests(const Options& options, const std::string& hosts_file, int att
       args.push_back("--config");
       args.push_back(options.config);
     }
-    args.push_back("--list");
-    args.push_back(hosts_file);
+    if (database.test_type == "udp_rtc") {
+      args.push_back("--udp");
+      args.push_back("--kind");
+      args.push_back(database.probe_kind);
+      for (const std::string& endpoint : database.test_hosts) {
+        args.push_back("--endpoint");
+        args.push_back(endpoint);
+      }
+    } else {
+      args.push_back("--list");
+      args.push_back(hosts_file);
+    }
     args.push_back("--json");
     args.push_back("--timeout-ms");
     args.push_back(std::to_string(timeout_override > 0 ? timeout_override : options.timeout_ms));
@@ -384,12 +397,13 @@ bool hosts_all_ok(const TestRun& run, const std::vector<std::string>& hosts) {
   return true;
 }
 
-TestRun run_candidate_tests(const Options& options, const std::string& hosts_file,
-                            const std::vector<std::string>& hosts, int attempts) {
+TestRun run_candidate_tests(const Options& options, const Database& database,
+                            const std::string& hosts_file, const std::vector<std::string>& hosts,
+                            int attempts) {
   const int quick_timeout = std::min(options.timeout_ms, 1500);
-  TestRun total = run_tests(options, hosts_file, 1, false, quick_timeout);
+  TestRun total = run_tests(options, database, hosts_file, 1, false, quick_timeout);
   if (attempts > 1 && hosts_all_ok(total, hosts)) {
-    TestRun rest = run_tests(options, hosts_file, attempts - 1, false);
+    TestRun rest = run_tests(options, database, hosts_file, attempts - 1, false);
     if (total.error.empty() && !rest.error.empty()) {
       total.error = rest.error;
     }
@@ -610,6 +624,10 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       const auto parsed = value(argument);
       if (!parsed) return 1;
       options.results = *parsed;
+    } else if (argument == "--rtc-endpoint") {
+      const auto parsed = value(argument);
+      if (!parsed) return 1;
+      options.rtc_endpoints.push_back(*parsed);
     } else if (argument == "--top") {
       const auto parsed = value(argument);
       if (!parsed) return 1;
@@ -646,8 +664,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fputs(
         "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE] "
         "[--provider NAME] [--overlay FILE] [--results FILE] [--top N] "
-        "[--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--isolated]\n"
-        "                    [--stop-service] [--json]\n",
+        "[--rtc-endpoint HOST:PORT] [--attempts N] [--timeout-ms N] [--dry-run]\n"
+        "                    [--no-apply] [--isolated] [--stop-service] [--json]\n",
         stderr);
     return 1;
   }
@@ -780,6 +798,29 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fputs("kestrel: use either --isolated or --stop-service, not both\n", stderr);
     return 1;
   }
+  if (!options.rtc_endpoints.empty()) {
+    if (database->test_type != "udp_rtc") {
+      std::fputs("kestrel: --rtc-endpoint is only valid for udp_rtc databases\n", stderr);
+      return 1;
+    }
+    database->test_hosts = options.rtc_endpoints;
+  }
+  std::vector<std::string> detected_endpoints;
+  if (database->test_type == "udp_rtc" && database->test_hosts.empty()) {
+    const std::string endpoint = detect_active_rtc_endpoint();
+    if (!endpoint.empty()) {
+      detected_endpoints.push_back(endpoint);
+      options.rtc_endpoints.push_back(endpoint);
+      database->test_hosts = options.rtc_endpoints;
+      std::fprintf(stderr, "kestrel: detected active Discord RTC endpoint %s\n", endpoint.c_str());
+    } else {
+      std::fputs(
+          "kestrel: no active Discord voice endpoint detected. Join a voice call first\n"
+          "and keep it running, or pass --rtc-endpoint IP:PORT.\n",
+          stderr);
+      return 1;
+    }
+  }
   const bool already_isolated = std::getenv("KESTREL_AUTO_ISOLATED") != nullptr;
   const bool host_active = service_active() || process_running();
   if (!options.no_service && !already_isolated &&
@@ -803,6 +844,10 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     exec_args.push_back(script);
     for (int i = 1; i < argc; ++i) {
       exec_args.emplace_back(argv[i]);
+    }
+    for (const std::string& endpoint : detected_endpoints) {
+      exec_args.emplace_back("--rtc-endpoint");
+      exec_args.emplace_back(endpoint);
     }
     std::vector<char*> exec_argv;
     exec_argv.reserve(exec_args.size() + 1);
@@ -863,7 +908,7 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
   // Baseline and current use fewer attempts; candidates are staged below.
   const int baseline_attempts = std::min(attempts, 2);
   const int current_attempts = std::min(attempts, 3);
-  TestRun baseline_run = run_tests(options, hosts_file, baseline_attempts, true);
+  TestRun baseline_run = run_tests(options, *database, hosts_file, baseline_attempts, true);
   if (baseline_run.error == "interrupted" || g_stop != 0) {
     restore();
     return 130;
@@ -901,7 +946,7 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     restore();
     return 1;
   }
-  TestRun current_run = run_tests(options, hosts_file, current_attempts, false);
+  TestRun current_run = run_tests(options, *database, hosts_file, current_attempts, false);
   stop_daemon(daemon_pid);
   daemon_pid = -1;
   if (g_stop != 0) {
@@ -953,24 +998,26 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
         continue;
       }
     }
-    // Every test host must match the target strategy, otherwise the test
+    // Every TLS test host must match the target strategy, otherwise the test
     // would measure a different strategy.
     std::string mismatch;
-    for (const std::string& host : database->test_hosts) {
-      const ProcResult probe =
-          run_capture({options.self, "probe", "--config", temp_config, "--host", host});
-      const std::string output = probe.out + "\n" + probe.err;
-      const std::size_t position = output.find("strategy=");
-      std::string selected;
-      if (position != std::string::npos) {
-        const std::size_t begin = position + std::strlen("strategy=");
-        const std::size_t end = output.find_first_of(" \n", begin);
-        selected = output.substr(begin, end == std::string::npos ? end : end - begin);
-      }
-      if (!selected.empty() && selected != "strategy." + options.target &&
-          selected != options.target) {
-        mismatch = host + " selects " + selected;
-        break;
+    if (database->test_type == "tls_handshake") {
+      for (const std::string& host : database->test_hosts) {
+        const ProcResult probe =
+            run_capture({options.self, "probe", "--config", temp_config, "--host", host});
+        const std::string output = probe.out + "\n" + probe.err;
+        const std::size_t position = output.find("strategy=");
+        std::string selected;
+        if (position != std::string::npos) {
+          const std::size_t begin = position + std::strlen("strategy=");
+          const std::size_t end = output.find_first_of(" \n", begin);
+          selected = output.substr(begin, end == std::string::npos ? end : end - begin);
+        }
+        if (!selected.empty() && selected != "strategy." + options.target &&
+            selected != options.target) {
+          mismatch = host + " selects " + selected;
+          break;
+        }
       }
     }
     if (!mismatch.empty()) {
@@ -986,7 +1033,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       rows.push_back(std::move(row));
       continue;
     }
-    TestRun run = run_candidate_tests(options, hosts_file, database->test_hosts, attempts);
+    TestRun run =
+        run_candidate_tests(options, *database, hosts_file, database->test_hosts, attempts);
     stop_daemon(daemon_pid);
     daemon_pid = -1;
     row.measurement = summarize(run, database->test_hosts);

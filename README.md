@@ -142,7 +142,7 @@ Enter — выбранный домен, `a` — все, `e` — редакти�
 | YouTube, TLS | `split(at=midsld) -> disorder(at=midsld)` | `youtube-best.toml` |
 | SoundCloud, TLS | `ipfrag(abs:64)` | `soundcloud-best.toml` |
 | Discord, TLS | `multisplit(at=midsld, repeats=3) -> disorder` | `discord-best.toml` |
-| Discord, голос | `udp-fake(active_discord, repeats=6)` на 19294-19344, 50000-50100 | `discord-best.toml` |
+| Discord, голос | `udp-fake(active_discord, repeats=6)` на 19294-19344, 50000-50100; в списке также Google-диапазоны голосовых серверов (34.x/35.x), а TCP voice-порты 2087/2053/2083/2096/8443 добавлены в `discord_tls` | `discord-best.toml` |
 | Discord, STUN | `udp-fake(stun2, repeats=6)` на UDP/443 | `discord-best.toml` |
 | Всё сразу | все профили вместе | `examples/proven/all-best.toml` |
 
@@ -329,6 +329,19 @@ Auto создаёт временный network namespace с veth и NAT, пом�
 Принудительно включить режим можно флагом `--isolated`, а старое поведение с
 остановкой службы — `--stop-service`. Для ручного запуска остаётся
 `scripts/auto-isolated.sh` (устанавливается в `/usr/lib/kestrel`).
+
+Для Discord RTC auto работает через `udp_rtc`:
+
+```
+sudo ./build/release/kestrel auto --config examples/proven/all-best.toml \
+  --target strategy.discord_voice --no-apply
+```
+
+Пока идёт звонок, auto находит активный голосовой endpoint из сокетов/conntrack
+(или его можно передать через `--rtc-endpoint IP:PORT`) и шлёт 74-байтные
+Discord IP Discovery запросы. Для `discord_stun` проверка идёт через STUN на
+`stun.cloudflare.com:443`. Кандидаты для голоса теперь включают разные TTL,
+repeats, STUN-подобный fake и ipfrag.
 
 `--provider` подключает `examples/strategy/providers/<провайдер>/<target>.json`:
 список отключённых кандидатов, приоритеты и новые варианты для конкретного
