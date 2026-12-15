@@ -13,6 +13,9 @@
   делается, когда набирается что-то значимое.
 
 ## Unreleased
+
+## 0.27.0
+- voice guard: перевзвод udp-fake(first), если исходящий UDP идёт, а входящий затих
 - udp-fake: режим first отправляет fake только на первом пакете UDP-потока
 - soundcloud: playback.media-streaming.soundcloud.cloud и *.soundcloud.cloud добавлены в список и автотест
 - soundcloud: удалён неразрешающийся cf-hls-opus-media.sndcdn.com; auto пропускает такие test_hosts с предупреждением

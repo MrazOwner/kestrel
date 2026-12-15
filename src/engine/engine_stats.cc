@@ -35,6 +35,8 @@ std::string format_text(const Stats& stats) {
   add("filtered_rst", stats.filtered_rst);
   add("filtered_redirect", stats.filtered_redirect);
   add("blocked", stats.blocked);
+  add("voice_stalls", stats.voice_stalls);
+  add("voice_rearms", stats.voice_rearms);
   add("explanations", stats.explanations);
   return out;
 }

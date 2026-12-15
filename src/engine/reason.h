@@ -29,6 +29,7 @@ enum class Reason : std::uint8_t {
   injected_rst,
   injected_redirect,
   blocked,
+  voice_rearm,
 };
 
 [[nodiscard]] std::string_view to_string(Reason reason);

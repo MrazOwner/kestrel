@@ -1,8 +1,10 @@
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "configs/cfg_defaults.h"
@@ -509,6 +511,20 @@ std::vector<std::uint8_t> make_udp(std::uint16_t dport, std::size_t payload_size
   return *packet;
 }
 
+std::vector<std::uint8_t> make_udp_reply(std::uint16_t sport, std::size_t payload_size) {
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 2};
+  spec.dst = {10, 0, 0, 1};
+  spec.sport = sport;
+  spec.dport = 50000;
+  std::vector<std::uint8_t> payload(payload_size, 0x24);
+  spec.payload = payload;
+  const auto packet = kestrel::pkt::build_udp(spec);
+  CHECK(packet.has_value());
+  return *packet;
+}
+
 }  // namespace
 
 TEST(pipeline_udp_quic_block_drops_the_datagram) {
@@ -594,6 +610,72 @@ TEST(pipeline_udp_fake_without_first_runs_every_datagram) {
   CHECK_EQ(pipeline.take_plans()[0].emissions.size(), 3u);
   CHECK_EQ(pipeline.flow_count(), 0u);
   CHECK_EQ(pipeline.stats().fakes_armed, 4u);
+}
+
+TEST(pipeline_voice_guard_rearms_after_inbound_silence) {
+  auto config = quic_config("udp-fake(pattern=0011223344556677, repeats=2, first)");
+  config.voice_guard.enabled = true;
+  config.voice_guard.silence_ms = 100;
+  config.voice_guard.min_packets = 2;
+  config.voice_guard.cooldown_ms = 0;
+  config.voice_guard.max_rearms = 1;
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+
+  CHECK(pipeline.on_packet(*view, 630, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  CHECK_EQ(pipeline.take_plans()[0].emissions.size(), 3u);
+  // The second packet arrives immediately: still first-only, no rearm.
+  CHECK(pipeline.on_packet(*view, 631, /*egress=*/true) == kestrel::engine::Verdict::accept);
+  CHECK(pipeline.take_plans().empty());
+  CHECK_EQ(pipeline.stats().voice_rearms, 0u);
+  CHECK_EQ(pipeline.stats().voice_stalls, 0u);
+
+  // Outgoing continues but the server is silent for longer than silence_ms.
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  CHECK(pipeline.on_packet(*view, 632, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);
+  CHECK_EQ(pipeline.stats().voice_stalls, 1u);
+  CHECK_EQ(pipeline.stats().voice_rearms, 1u);
+  CHECK_EQ(pipeline.flow_count(), 1u);
+
+  // max_rearms=1: another silent packet must pass without fakes.
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  CHECK(pipeline.on_packet(*view, 633, /*egress=*/true) == kestrel::engine::Verdict::accept);
+  CHECK_EQ(pipeline.stats().voice_rearms, 1u);
+  CHECK_EQ(pipeline.stats().voice_stalls, 1u);
+}
+
+TEST(pipeline_voice_guard_inbound_traffic_resets_stall) {
+  auto config = quic_config("udp-fake(pattern=0011223344556677, repeats=2, first)");
+  config.voice_guard.enabled = true;
+  config.voice_guard.silence_ms = 300;
+  config.voice_guard.min_packets = 1;
+  config.voice_guard.cooldown_ms = 0;
+  config.voice_guard.max_rearms = 2;
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(8443, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+  CHECK(pipeline.on_packet(*view, 640, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  CHECK_EQ(pipeline.take_plans()[0].emissions.size(), 3u);
+
+  // A server reply keeps the flow healthy even after a long pause.
+  const auto reply_bytes = make_udp_reply(8443, 32);
+  const auto reply = kestrel::pkt::parse(reply_bytes);
+  CHECK(reply.has_value());
+  CHECK(pipeline.on_packet(*reply, 641, /*egress=*/false) == kestrel::engine::Verdict::accept);
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  CHECK(pipeline.on_packet(*view, 642, /*egress=*/true) == kestrel::engine::Verdict::accept);
+  CHECK_EQ(pipeline.stats().voice_stalls, 0u);
+  CHECK_EQ(pipeline.stats().voice_rearms, 0u);
 }
 
 TEST(pipeline_rewrites_mss_on_syn) {

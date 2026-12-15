@@ -488,6 +488,45 @@ struct Parser {
       config.fake_ttl = static_cast<std::uint8_t>(*number);
       return {};
     }
+    if (key == "voice_guard") {
+      if (value == "true") {
+        config.voice_guard.enabled = true;
+      } else if (value == "false") {
+        config.voice_guard.enabled = false;
+      } else {
+        return fail_at(column, "voice_guard must be true or false");
+      }
+      return {};
+    }
+    if (key == "voice_guard_silence_ms" || key == "voice_guard_cooldown_ms" ||
+        key == "voice_guard_min_packets" || key == "voice_guard_max_rearms") {
+      const auto number = str::parse_u64(value);
+      if (!number.has_value()) {
+        return fail_at(column, std::string(key) + " must be an integer");
+      }
+      if (key == "voice_guard_silence_ms") {
+        if (*number < 100 || *number > 60'000) {
+          return fail_at(column, "voice_guard_silence_ms must be 100..60000");
+        }
+        config.voice_guard.silence_ms = *number;
+      } else if (key == "voice_guard_cooldown_ms") {
+        if (*number > 60'000) {
+          return fail_at(column, "voice_guard_cooldown_ms must be 0..60000");
+        }
+        config.voice_guard.cooldown_ms = *number;
+      } else if (key == "voice_guard_min_packets") {
+        if (*number < 1 || *number > 1000) {
+          return fail_at(column, "voice_guard_min_packets must be 1..1000");
+        }
+        config.voice_guard.min_packets = static_cast<std::uint32_t>(*number);
+      } else {
+        if (*number > 20) {
+          return fail_at(column, "voice_guard_max_rearms must be 0..20");
+        }
+        config.voice_guard.max_rearms = static_cast<std::uint8_t>(*number);
+      }
+      return {};
+    }
     return fail_at(column, "unknown key '" + std::string(key) + "'");
   }
 

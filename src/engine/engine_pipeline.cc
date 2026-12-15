@@ -185,6 +185,12 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     }
 
     if (flow != nullptr) {
+      if (view.l4 == pkt::L4Proto::udp && flow->udp_watch) {
+        flow->udp_last_ingress_ms = now_ms;
+        flow->last_activity_ms = now_ms;
+        ++flow->udp_ingress_packets;
+        flow->udp_stall_seen = false;
+      }
       const InboundSignal signal = Watch::classify(view);
       if (signal == InboundSignal::reset) {
         fallback_.report_failure(flow->host, now_ms);
@@ -247,29 +253,82 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     });
     const auto flow_key = pkt::flow_key(view);
     const std::uint64_t now_ms = time::monotonic_ms();
+    const bool watch_voice = first_only && config_->voice_guard.enabled;
+    FlowState* existing = nullptr;
     bool flow_seen = false;
+    bool rearm = false;
     if (first_only && flow_key.has_value()) {
-      if (FlowState* existing = flows_.find(*flow_key)) {
-        existing->last_activity_ms = now_ms;
+      existing = flows_.find(*flow_key);
+      if (existing != nullptr) {
         flow_seen = true;
-        steps.erase(std::remove_if(steps.begin(), steps.end(),
-                                   [](const cfg::Step& step) {
-                                     return step.kind == cfg::StepKind::udp_fake && step.first;
-                                   }),
-                    steps.end());
-        if (steps.empty()) {
-          return Verdict::accept;
+        existing->last_activity_ms = now_ms;
+        if (watch_voice) {
+          if (!existing->udp_watch) {
+            existing->udp_watch = true;
+            existing->udp_first_ms = existing->udp_first_ms == 0 ? now_ms : existing->udp_first_ms;
+          }
+          existing->udp_last_egress_ms = now_ms;
+          ++existing->udp_egress_packets;
+          const cfg::VoiceGuardCfg& guard = config_->voice_guard;
+          const std::uint64_t reference = existing->udp_last_ingress_ms != 0
+                                              ? existing->udp_last_ingress_ms
+                                              : existing->udp_first_ms;
+          const bool silent = now_ms > reference && (now_ms - reference) >= guard.silence_ms;
+          const bool stalled = silent && existing->udp_egress_packets >= guard.min_packets;
+          if (stalled && !existing->udp_stall_seen) {
+            existing->udp_stall_seen = true;
+            ++stats_.voice_stalls;
+          }
+          const bool cooldown_ok = existing->udp_last_rearm_ms == 0 ||
+                                   now_ms - existing->udp_last_rearm_ms >= guard.cooldown_ms;
+          if (stalled && !existing->udp_rearm_pending && existing->udp_rearms < guard.max_rearms &&
+              cooldown_ok) {
+            existing->udp_rearm_pending = true;
+            ++existing->udp_rearms;
+            existing->udp_last_rearm_ms = now_ms;
+            ++stats_.voice_rearms;
+            rearm = true;
+            record_udp(Reason::voice_rearm, *strategy, quic_sni,
+                       "voice guard: outgoing UDP continues but incoming stalled; "
+                       "re-arming udp-fake",
+                       0);
+          }
+        }
+        if (!rearm) {
+          // First-only fakes stay off the rest of a healthy flow.
+          steps.erase(std::remove_if(steps.begin(), steps.end(),
+                                     [](const cfg::Step& step) {
+                                       return step.kind == cfg::StepKind::udp_fake && step.first;
+                                     }),
+                      steps.end());
+          if (steps.empty()) {
+            return Verdict::accept;
+          }
         }
       }
     }
     PendingPlan plan;
-    if (build_plan(steps, view, std::nullopt, config_->fake_ttl, plan)) {
+    const bool planned = build_plan(steps, view, std::nullopt, config_->fake_ttl, plan);
+    if (existing != nullptr && rearm) {
+      existing->udp_rearm_pending = false;
+    }
+    if (planned) {
       if (first_only && !flow_seen && flow_key.has_value()) {
         bool created = false;
         FlowState& flow = flows_.find_or_create(*flow_key, now_ms, created);
         flow.stage = FlowStage::done;
         flow.strategy_index = strategy->index;
         flow.desync_active = false;
+        flow.udp_watch = watch_voice;
+        flow.udp_first_ms = now_ms;
+        flow.udp_last_egress_ms = now_ms;
+        flow.udp_egress_packets = 1;
+        flow.udp_last_ingress_ms = 0;
+        flow.udp_ingress_packets = 0;
+        flow.udp_rearms = 0;
+        flow.udp_last_rearm_ms = 0;
+        flow.udp_rearm_pending = false;
+        flow.udp_stall_seen = false;
       }
       plan.drop_ids.push_back(id);
       stats_.fakes_armed += plan.fakes;

@@ -89,3 +89,30 @@ TEST(nft_rules_queue_udp_for_quic_strategies) {
   const std::string rules = kestrel::nfq::render_ruleset(config);
   CHECK(rules.find("udp dport { 443, 50000-65535 }") != std::string::npos);
 }
+
+TEST(nft_rules_queues_inbound_udp_only_with_voice_guard) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::Strategy voice;
+  voice.name = "voice";
+  voice.l7 = kestrel::cfg::L7::udp;
+  voice.dports = {50000};
+  kestrel::cfg::DportRange range;
+  range.first = 19294;
+  range.last = 19344;
+  voice.dport_ranges = {range};
+  kestrel::cfg::Step step;
+  step.kind = kestrel::cfg::StepKind::udp_fake;
+  step.first = true;
+  step.pattern = "00112233";
+  step.repeats = 2;
+  voice.steps = {step};
+  config.strategies.push_back(voice);
+
+  const std::string without_guard = kestrel::nfq::render_ruleset(config);
+  CHECK(without_guard.find("in udp sport") == std::string::npos);
+
+  config.voice_guard.enabled = true;
+  const std::string with_guard = kestrel::nfq::render_ruleset(config);
+  CHECK(with_guard.find("in udp sport { 19294-19344, 50000 } counter queue num 1 bypass") !=
+        std::string::npos);
+}

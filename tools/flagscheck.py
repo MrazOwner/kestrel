@@ -63,7 +63,8 @@ def main() -> int:
             errors.append(f"docs/flags.txt:{lineno}: missing category prefix: {key}")
             continue
         category, name = key.split(":", 1)
-        if category not in {"step", "fool", "fakeopt", "dpi", "quic", "split", "disorder", "l7"}:
+        if category not in {"step", "fool", "fakeopt", "dpi", "quic", "split", "disorder", "l7",
+                            "guard"}:
             errors.append(f"docs/flags.txt:{lineno}: unknown category '{category}'")
             continue
         if status not in VALID_STATUS:

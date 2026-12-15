@@ -60,6 +60,11 @@ std::string dump_text(const Config& config) {
   append_key(out, "queue_in", str::from_u64(config.queues.in));
   append_key(out, "fail_open", bool_text(config.fail_open));
   append_key(out, "fake_ttl", str::from_u64(config.fake_ttl));
+  append_key(out, "voice_guard", bool_text(config.voice_guard.enabled));
+  append_key(out, "voice_guard_silence_ms", str::from_u64(config.voice_guard.silence_ms));
+  append_key(out, "voice_guard_min_packets", str::from_u64(config.voice_guard.min_packets));
+  append_key(out, "voice_guard_cooldown_ms", str::from_u64(config.voice_guard.cooldown_ms));
+  append_key(out, "voice_guard_max_rearms", str::from_u64(config.voice_guard.max_rearms));
   append_key(out, "log_level", toml_string(log::to_json(config.log_level)));
   append_key(out, "log_format",
              toml_string(config.log_format == log::Format::pretty
@@ -129,6 +134,16 @@ std::string dump_json(const Config& config) {
   out.append(bool_text(config.fail_open));
   out.append(",\n  \"fake_ttl\": ");
   out.append(str::from_u64(config.fake_ttl));
+  out.append(",\n  \"voice_guard\": ");
+  out.append(bool_text(config.voice_guard.enabled));
+  out.append(",\n  \"voice_guard_silence_ms\": ");
+  out.append(str::from_u64(config.voice_guard.silence_ms));
+  out.append(",\n  \"voice_guard_min_packets\": ");
+  out.append(str::from_u64(config.voice_guard.min_packets));
+  out.append(",\n  \"voice_guard_cooldown_ms\": ");
+  out.append(str::from_u64(config.voice_guard.cooldown_ms));
+  out.append(",\n  \"voice_guard_max_rearms\": ");
+  out.append(str::from_u64(config.voice_guard.max_rearms));
   out.append(",\n  \"log_level\": \"");
   out.append(log::to_json(config.log_level));
   out.append("\",\n  \"log_format\": \"");
@@ -224,6 +239,11 @@ std::string schema_json() {
     "queue_in": "u16, nfqueue number for ingress observations",
     "fail_open": "bool, default true",
     "fake_ttl": "u8, 1..32, default 8",
+    "voice_guard": "bool, default false; re-arm udp-fake(first) when incoming UDP voice stalls",
+    "voice_guard_silence_ms": "u64, 100..60000, default 1200",
+    "voice_guard_min_packets": "u32, 1..1000, default 8",
+    "voice_guard_cooldown_ms": "u64, 0..60000, default 5000",
+    "voice_guard_max_rearms": "u8, 0..20, default 3",
     "log_level": "err|warn|info|debug|trace",
     "log_format": "pretty|plain|json",
     "lists": "named lists: youtube = [\"youtube.com\"] or general = { file = \"/path/list.txt\" }",

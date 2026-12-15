@@ -49,6 +49,40 @@ std::string udp_port_set(const cfg::Config& config) {
   return out;
 }
 
+// Inbound UDP replies are only needed by voice_guard, and only for flows
+// whose strategy uses first-only udp-fake. Queueing all inbound UDP would add
+// avoidable cost for every QUIC/STUN response.
+std::string voice_inbound_port_set(const cfg::Config& config) {
+  if (!config.voice_guard.enabled) {
+    return {};
+  }
+  std::vector<std::string> entries;
+  for (const cfg::Strategy& strategy : config.strategies) {
+    const bool first_fake = std::any_of(
+        strategy.steps.begin(), strategy.steps.end(),
+        [](const cfg::Step& step) { return step.kind == cfg::StepKind::udp_fake && step.first; });
+    if (!first_fake) {
+      continue;
+    }
+    for (const std::uint16_t port : strategy.dports) {
+      entries.push_back(str::from_u64(port));
+    }
+    for (const cfg::DportRange& range : strategy.dport_ranges) {
+      entries.push_back(str::from_u64(range.first) + "-" + str::from_u64(range.last));
+    }
+  }
+  std::sort(entries.begin(), entries.end());
+  entries.erase(std::unique(entries.begin(), entries.end()), entries.end());
+  std::string out;
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    if (i != 0) {
+      out.append(", ");
+    }
+    out.append(entries[i]);
+  }
+  return out;
+}
+
 std::vector<std::uint16_t> strategy_ports(const cfg::Config& config) {
   std::vector<std::uint16_t> ports;
   for (const cfg::Strategy& strategy : config.strategies) {
@@ -141,6 +175,17 @@ std::string render_ruleset(const cfg::Config& config) {
   out.append(" in tcp flags & (rst) != 0 counter queue num ");
   out.append(queue_in);
   out.append(" bypass\n");
+
+  const std::string voice_inbound_ports = voice_inbound_port_set(config);
+  if (!voice_inbound_ports.empty()) {
+    out.append("add rule inet ");
+    out.append(table);
+    out.append(" in udp sport { ");
+    out.append(voice_inbound_ports);
+    out.append(" } counter queue num ");
+    out.append(queue_in);
+    out.append(" bypass\n");
+  }
 
   out.append("add rule inet ");
   out.append(table);

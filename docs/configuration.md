@@ -22,6 +22,11 @@ queue_out = 0
 queue_in = 1
 fail_open = true
 fake_ttl = 8
+voice_guard = true
+voice_guard_silence_ms = 1200
+voice_guard_min_packets = 8
+voice_guard_cooldown_ms = 5000
+voice_guard_max_rearms = 3
 log_level = "info"
 log_format = "pretty"
 ```
@@ -34,6 +39,11 @@ log_format = "pretty"
 | `queue_in` | `1` | номер NFQUEUE для входящих (RST/ICMP-фильтр) |
 | `fail_open` | `true` | при сбое демона трафик не блокируется |
 | `fake_ttl` | `8` | TTL fake-пакетов по умолчанию (1..32) |
+| `voice_guard` | `false` | voice/rtc watchdog: перевзводить `udp-fake(first)`, если исходящий UDP-поток идёт, а входящий затих |
+| `voice_guard_silence_ms` | `1200` | сколько ждать входящий UDP, прежде чем считать поток затихшим (100..60000) |
+| `voice_guard_min_packets` | `8` | минимум исходящих UDP-пакетов потока для срабатывания (1..1000) |
+| `voice_guard_cooldown_ms` | `5000` | пауза между перевзводами (0..60000) |
+| `voice_guard_max_rearms` | `3` | максимум перевзводов на один поток (0..20) |
 | `log_level` | `info` | `err`, `warn`, `info`, `debug`, `trace` |
 | `log_format` | `pretty` | `pretty`, `plain`, `json` |
 
@@ -140,6 +150,24 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 поэтому guard сам добавляет обязательный слой, если в `fool` нет сильного
 (например, только TTL превращается в TTL + badsum). Фейк уходит с тем же
 5-tuple, но с notrack-пометкой, чтобы conntrack не загрязнялся.
+
+## Voice guard (rtc_watchdog)
+
+Включается ключом `voice_guard = true` и работает вместе с `udp-fake(..., first)`.
+Для каждого UDP-потока, где сработала стратегия с `first`, движок хранит
+время последнего исходящего и входящего пакета. Если исходящие пакеты
+продолжают идти, а входящих нет дольше `voice_guard_silence_ms` (и уже
+отправлено не меньше `voice_guard_min_packets` пакетов), на следующем
+исходящем пакете серия `udp-fake` отправляется повторно, как на первом.
+Срабатывания ограничены `voice_guard_cooldown_ms` и
+`voice_guard_max_rearms` на поток; входящий пакет сбрасывает признак
+затишья. Счётчики: `voice_stalls` и `voice_rearms` в `kestrel status`.
+
+Чтобы guard видел ответы, при `voice_guard = true` nftables дополнительно
+отправляет входящие UDP с source-портов стратегий с `udp-fake(first)` в
+очередь `queue_in`. Порты берутся из `dports`/`dport_ranges` таких стратегий;
+если у стратегии не заданы порты, входящий поток не наблюдается. Без
+`voice_guard` входящий UDP в очередь не попадает.
 
 ## 6. Fooling-слои
 

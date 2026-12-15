@@ -181,3 +181,43 @@ TEST(config_toml_rejects_bad_dport_range) {
   CHECK(!parsed.has_value());
   CHECK(parsed.error().message.find("dport range") != std::string::npos);
 }
+
+TEST(config_toml_parses_voice_guard_and_udp_first) {
+  const std::string text = R"CFG(
+schema_version = 2
+voice_guard = true
+voice_guard_silence_ms = 900
+voice_guard_min_packets = 4
+voice_guard_cooldown_ms = 2500
+voice_guard_max_rearms = 2
+
+[strategy.voice]
+l7 = "udp"
+dports = [50000]
+do = "udp-fake(pattern=00112233, repeats=2, first)"
+)CFG";
+  const auto parsed = kestrel::cfg::parse_config(text, "voice.toml");
+  CHECK(parsed.has_value());
+  CHECK(parsed->voice_guard.enabled);
+  CHECK_EQ(parsed->voice_guard.silence_ms, 900u);
+  CHECK_EQ(parsed->voice_guard.min_packets, 4u);
+  CHECK_EQ(parsed->voice_guard.cooldown_ms, 2500u);
+  CHECK_EQ(parsed->voice_guard.max_rearms, 2u);
+  CHECK_EQ(parsed->strategies[0].steps.size(), 1u);
+  CHECK(parsed->strategies[0].steps[0].first);
+  const auto compiled = kestrel::cfg::compile(*parsed);
+  CHECK(compiled.has_value());
+}
+
+TEST(config_toml_rejects_voice_guard_bad_ranges) {
+  const auto bad_silence = kestrel::cfg::parse_config(
+      "schema_version = 2\nvoice_guard_silence_ms = 50\n[strategy.a]\ndo = \"accept\"\n",
+      "bad.toml");
+  CHECK(!bad_silence.has_value());
+  CHECK(bad_silence.error().message.find("voice_guard_silence_ms") != std::string::npos);
+
+  const auto bad_first = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.a]\ndo = \"split(sni) -> fake(first)\"\n", "bad-first.toml");
+  CHECK(bad_first.has_value());
+  CHECK(!kestrel::cfg::compile(*bad_first).has_value());
+}

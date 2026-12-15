@@ -47,6 +47,17 @@ struct FlowState {
   // Full-stream plan (multi-split): replayed as-is for retransmissions.
   std::uint32_t desync_base_seq{0};
   std::vector<std::vector<std::uint8_t>> desync_emissions;
+  // Voice/rtc watchdog state for UDP flows.
+  bool udp_watch{false};
+  std::uint64_t udp_first_ms{0};
+  std::uint64_t udp_last_egress_ms{0};
+  std::uint64_t udp_last_ingress_ms{0};
+  std::uint32_t udp_egress_packets{0};
+  std::uint32_t udp_ingress_packets{0};
+  std::uint8_t udp_rearms{0};
+  std::uint64_t udp_last_rearm_ms{0};
+  bool udp_rearm_pending{false};
+  bool udp_stall_seen{false};
 };
 
 struct FlowKeyHash {

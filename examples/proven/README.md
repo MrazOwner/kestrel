@@ -19,7 +19,8 @@ set every future change is compared against.
 
 - TLS: `multisplit(at=midsld, repeats=3) -> disorder` (RawVeil best.conf recipe).
 - Voice: `udp-fake(active_discord, repeats=4, first)` on UDP 19294-19344 /
-  50000-50100 (fakes only the first datagram of a flow); the list includes
+  50000-50100, with `voice_guard = true` re-arming fakes when incoming UDP
+  stalls; the list includes
   Cloudflare and Google Cloud voice ranges (34.x/35.x).
 - STUN: `udp-fake(stun2 x6)` on UDP/443 STUN.
 - Voice TCP: `discord_tls` also covers ports 2053, 2083, 2087, 2096, 8443

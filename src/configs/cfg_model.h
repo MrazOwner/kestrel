@@ -128,12 +128,23 @@ struct QueueCfg {
   std::uint16_t in{1};
 };
 
+// Voice/rtc watchdog: when outgoing UDP voice packets keep flowing but the
+// server stops answering, re-arm the first-only udp-fake once per cooldown.
+struct VoiceGuardCfg {
+  bool enabled{false};
+  std::uint64_t silence_ms{1200};
+  std::uint32_t min_packets{8};
+  std::uint64_t cooldown_ms{5000};
+  std::uint8_t max_rearms{3};
+};
+
 struct Config {
   std::uint32_t schema_version{k_schema_version};
   std::string table{"kestrel"};
   QueueCfg queues{};
   bool fail_open{true};
   std::uint8_t fake_ttl{8};
+  VoiceGuardCfg voice_guard{};
   std::vector<ListDef> lists;
   log::Level log_level{log::Level::info};
   log::Format log_format{log::Format::pretty};
