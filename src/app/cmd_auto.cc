@@ -45,10 +45,7 @@ void on_signal(int) {
   g_stop = 1;
 }
 
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
 // Process helpers
-// ---------------------------------------------------------------------------
 struct ProcResult {
   int exit_code{127};
   std::string out;
@@ -1078,17 +1075,26 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
       !options.no_apply && best != nullptr && (forced || better_than(best->measurement, current));
   bool applied = false;
   if (apply) {
+    struct stat config_stat{};
+    const bool have_owner = ::stat(options.config.c_str(), &config_stat) == 0;
+    auto keep_owner = [&](const std::string& path) {
+      if (!have_owner) return;
+      static_cast<void>(::chown(path.c_str(), config_stat.st_uid, config_stat.st_gid));
+      static_cast<void>(::chmod(path.c_str(), config_stat.st_mode & 07777));
+    };
     const std::string backup = options.config + ".bak";
     if (!write_file(backup, original_config, error)) {
       std::fprintf(stderr, "kestrel: cannot write backup: %s\n", error.c_str());
       success = false;
     } else {
+      keep_owner(backup);
       std::string edited = original_config;
       if (!replace_target_do(edited, options.target, best->candidate.do_value, error) ||
           !write_file(options.config, edited, error)) {
         std::fprintf(stderr, "kestrel: cannot apply candidate: %s\n", error.c_str());
         success = false;
       } else {
+        keep_owner(options.config);
         applied = true;
       }
     }

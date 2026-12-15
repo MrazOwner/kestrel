@@ -1,42 +1,38 @@
-# kestrel-menu (TRIAL UI prototype)
+# kestrel-menu
 
-`kestrel-menu.py` is a TUI for the local kestrel daemon. Test runs the kestrel
-test command, the menu itself never opens sockets by itself,
-systemd, files or the kestrel daemon: every action is a mocked toast. It exists
-to lock the look & feel and navigation before any real logic is written.
-
-Inspired by the Serpantinum installer TUI: custom ANSI renderer with truecolor /
-256 / 16 / `NO_COLOR` fallbacks, framed cards, pixel-art logo rendered with
-half blocks, responsive block wordmark, key hints and a rollback/version picker.
+`kestrel-menu.py` is a TUI for the local kestrel daemon: service control,
+config application, TLS/RTC tests, strategy auto-search, real update/rollback
+from GitHub release tags, journal, settings and art. The menu itself does not
+send telemetry; network is used only for an explicit update check/download.
 
 ```bash
 python3 tools/kestrel-menu.py            # interactive TUI (needs a tty)
 python3 tools/kestrel-menu.py --art      # logo + wordmark (colored)
 python3 tools/kestrel-menu.py --plain-art
-python3 tools/kestrel-menu.py --dump main|configs|test|versions|update|about
+python3 tools/kestrel-menu.py --dump main|configs|test|auto|versions|update|about
 ```
 
 Screens:
 
-- Overview — mocked status, active config, counters, recent events;
-- Configs — proven / ab profiles with badges (`apply` mocked);
-- Versions & rollback — list of versions from `v0.15.0` to `v0.25.0` with a
-  mocked staged-download progress bar (`Enter` starts the fake download);
-- Update — mocked version check + changelog card;
-- Service / Privacy / Diagnostics / About — static cards;
-- About — a random kestrel sprite out of 16 (from the 4x4 sheet) + wordmark;
-  `r` re-rolls the sprite, `v` toggles a full-wallpaper art mode
-  (largest grid that fits the terminal, no clipping). Art is drawn with
-  braille cells (2x4 dots per terminal cell) so a 30-42 row terminal still
-  shows the beak, talons and oak branch; on huge terminals it uses up to the
-  192 grid. `KESTREL_MENU_RENDER=halfblock` forces the old half-block renderer
-  if the terminal font has no braille glyphs.
+- Status — daemon/service state, counters, start/stop/restart/install/foreground;
+- Configs — proven / ab profiles, apply with validation and service restart;
+- Test — TLS reachability through the selected profile with a domain list;
+- Auto — choose config, target strategy and provider, run `kestrel auto`,
+  inspect results and apply the selected candidate;
+- Versions & rollback — release tags from GitHub; Enter installs or rolls back
+  (previously built versions switch instantly from `/usr/lib/kestrel/versions`);
+- Update — check GitHub tags, show changelog, update to the latest version;
+- Diagnostics — scrollable journal; Settings — colour, graphics, animation;
+- Privacy / About — no telemetry, sprite and art mode.
+
+Update/rollback live in `kestrel_update.py`: it downloads the tag archive,
+builds a release locally, stores a versioned payload, keeps a rollback snapshot
+of the current installation, validates the new binary and config, restarts
+`kestrel.service` and restores the previous version if the health check fails.
+It needs root, network and the build dependencies from `install.sh`.
 
 `kestrel-menu-art.png` is a rendered preview of the pixel-art sprite.
 
-Next iteration (real logic, not this prototype): git-based update/rollback
-(staged replace, checksum, health check, rollback), systemd/service actions,
-config validation via `kestrel config check`, zero telemetry guarantee.
 
 Art: the scene is a 64x64 pixel grid rendered to terminal cells with half
 blocks; the header uses a smaller mark and a multi-size wordmark picked by

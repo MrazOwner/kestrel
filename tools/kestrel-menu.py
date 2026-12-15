@@ -3,7 +3,8 @@
 
 Live actions: service start/stop/restart/enable/disable/install, applying
 config profiles through a systemd drop-in, live daemon status from the control
-socket, colour schemes and graphics mode. Update and rollback are still mocked.
+socket, colour schemes and graphics mode. Updates and rollbacks build and
+install release tags from GitHub in the background.
 Custom ANSI renderer with truecolor / 256 / 16 / NO_COLOR fallbacks, framed
 cards, pixel-art logo (half blocks or kitty graphics), responsive wordmark.
 
@@ -27,9 +28,12 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
+import threading
 import time
 import unicodedata
+import urllib.request
 
 # Optional generated art from tools/art/build_art.py (PIL only at build time).
 SCRIPT_DIR = os.path.dirname(os.path.realpath(__file__))
@@ -140,6 +144,117 @@ def find_kestrel():
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return os.path.realpath(candidate)
     return None
+
+
+def find_updater():
+    """Locate kestrel_update.py (repo or installed menu directory)."""
+    env = os.environ.get("KESTREL_UPDATE_SCRIPT")
+    if env is not None:
+        return os.path.realpath(env) if os.path.isfile(env) else None
+    candidates = [
+        os.path.join(SCRIPT_DIR, "kestrel_update.py"),
+        os.path.join(SCRIPT_DIR, "..", "lib", "kestrel-menu", "kestrel_update.py"),
+        "/usr/lib/kestrel-menu/kestrel_update.py",
+        "/usr/local/lib/kestrel-menu/kestrel_update.py",
+        "/usr/lib/kestrel/kestrel_update.py",
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return os.path.realpath(candidate)
+    return None
+
+
+def installed_prefix(kestrel=None):
+    """Prefix of the installed kestrel binary (not a repo build path)."""
+    candidates = [shutil.which("kestrel"), "/usr/bin/kestrel", "/usr/local/bin/kestrel"]
+    if kestrel and os.path.isabs(kestrel):
+        candidates.append(kestrel)
+    for candidate in candidates:
+        if not candidate or "/build/" in candidate:
+            continue
+        path = os.path.realpath(candidate) if os.path.islink(candidate) else os.path.abspath(candidate)
+        parts = path.split(os.sep)
+        if len(parts) >= 4 and parts[-1] == "kestrel" and parts[-2] == "bin":
+            return os.sep.join(parts[:-2]) or "/"
+    return "/usr"
+
+
+def version_tuple(tag):
+    match = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", str(tag or ""))
+    if not match:
+        return None
+    return tuple(int(part) for part in match.groups())
+
+
+def compare_versions(left, right):
+    a, b = version_tuple(left), version_tuple(right)
+    if a is None or b is None:
+        return 0
+    return (a > b) - (a < b)
+
+
+# ---------------------------------------------------------------------------
+# Auto helpers: config targets and strategy databases
+# ---------------------------------------------------------------------------
+
+def strategy_targets(config_path):
+    """Return [strategy.name] targets declared in a config that have a database."""
+    try:
+        with open(config_path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return []
+    targets = []
+    for match in re.finditer(r"(?m)^\s*\[strategy\.([A-Za-z0-9_]+)\]\s*$", text):
+        name = match.group(1)
+        if name not in targets and auto_db_for_target(config_path, name):
+            targets.append(name)
+    return targets
+
+
+def auto_db_for_target(config_path, target):
+    """Find the <<target>.json>> strategy database next to the config or repo."""
+    names = [target]
+    if target.endswith("_tls"):
+        names.append(target[:-4])
+    config_dir = os.path.dirname(os.path.realpath(config_path))
+    repo = os.path.dirname(SCRIPT_DIR)
+    roots = [
+        os.path.join(config_dir, "..", "strategy"),
+        os.path.join(config_dir, "strategy"),
+        os.path.join(repo, "examples", "strategy"),
+        os.path.join(os.getcwd(), "examples", "strategy"),
+    ]
+    for root in roots:
+        for name in names:
+            candidate = os.path.join(root, name + ".json")
+            if os.path.isfile(candidate):
+                return os.path.realpath(candidate)
+    return None
+
+
+def auto_providers_for(db_path, target):
+    """Base database plus every provider overlay that matches this target."""
+    result = ["base"]
+    base = os.path.dirname(db_path)
+    names = [target]
+    if target.endswith("_tls"):
+        names.append(target[:-4])
+    names.append(os.path.splitext(os.path.basename(db_path))[0])
+    providers_dir = os.path.join(base, "providers")
+    try:
+        entries = sorted(os.listdir(providers_dir))
+    except OSError:
+        return result
+    for provider in entries:
+        directory = os.path.join(providers_dir, provider)
+        if not os.path.isdir(directory):
+            continue
+        for name in names:
+            if os.path.isfile(os.path.join(directory, name + ".json")):
+                result.append(provider)
+                break
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -860,34 +975,36 @@ def key_hints(theme, hints, width):
 # ---------------------------------------------------------------------------
 
 VERSIONS = [
-    ("v0.25.0", "2026-12-12", "HEAD", "current", "proven"),
+    ("v0.26.0", "2026-12-15", "HEAD", "current", "auto + menu + updates"),
+    ("v0.25.0", "2026-12-12", "f97eb9b", "stable", "discord voice fake"),
     ("v0.24.0", "2026-12-12", "3747b5c", "stable", "multisplit"),
     ("v0.23.1", "2026-12-12", "f5ef104", "stable", "lab fixes"),
     ("v0.23.0", "2026-12-12", "0fd3b47", "stable", "seqovl"),
-    ("v0.22.0", "2026-12-12", "489aa2b", "stable", "markers"),
-    ("v0.21.2", "2026-12-12", "b914ff7", "stable", "stream fallback"),
-    ("v0.21.0", "2026-12-12", "1260297", "stable", "stream tlsrec"),
-    ("v0.20.0", "2026-12-12", "5359688", "beta", "dpi lab"),
+    ("v0.22.0", "2026-12-11", "489aa2b", "stable", "markers"),
+    ("v0.21.2", "2026-12-11", "b914ff7", "stable", "stream fallback"),
+    ("v0.21.0", "2026-12-11", "1260297", "stable", "stream tlsrec"),
+    ("v0.20.0", "2026-12-11", "5359688", "beta", "dpi lab"),
     ("v0.19.0", "2026-12-11", "884d97b", "beta", "multisplit"),
     ("v0.18.0", "2026-12-11", "2cb2064", "beta", "quic crypto"),
     ("v0.17.0", "2026-12-11", "e2b9835", "beta", "quic desync"),
     ("v0.16.0", "2026-12-10", "528e190", "legacy", "base complete"),
-    ("v0.15.0", "2026-12-10", "94dfb24", "oldest", "quic mvp"),
+    ("v0.15.0", "2026-12-10", "95cdeb0", "oldest", "quic mvp"),
 ]
 MIN_ROLLBACK = "v0.15.0"
 
 CHANGELOG = [
-    ("Added", "udp-fake(blob, repeats) + STUN/RTP detection for Discord RTC"),
-    ("Changed", "SoundCloud uses ipfrag(abs:64) (proven faster than reordering)"),
-    ("Fixed", "stream plans chunk at 1200 bytes for a 1280-byte path"),
-    ("Docs", "lab scenarios for markers, seqovl, udp-fake delivery"),
+    ("Added", "auto in kestrel-menu: target, provider, results, apply"),
+    ("Added", "real update and rollback from GitHub release tags"),
+    ("Fixed", "IPv4 CIDR lists matched every IPv4 address"),
+    ("Added", "Discord RTC probes in kestrel test and auto"),
 ]
 
 MAIN_ITEMS = [
     ("status", "Status", "daemon, service, actions"),
     ("configs", "Configs", "proven / experimental / custom profiles"),
     ("test", "Test", "DNS / TCP / TLS check through the active profile"),
-    ("versions", "Versions & rollback", "download any version from v0.15.0"),
+    ("auto", "Auto", "search candidate strategies for one config target"),
+    ("versions", "Versions & rollback", "install or roll back a release tag"),
     ("update", "Update", "check, changelog, staged update"),
     ("settings", "Settings", "colour scheme, graphics"),
     ("diagnostics", "Diagnostics", "journal viewer with scrolling"),
@@ -911,6 +1028,16 @@ class App:
         self.theme = Theme(self.scheme)
         self.term = Terminal()
         self.kestrel = find_kestrel()
+        self.updater = find_updater()
+        self.update_prefix = installed_prefix(self.kestrel)
+        self.versions_available = []
+        self.versions_loaded = False
+        self.versions_error = ""
+        self.latest_version = None
+        self.update_checked = False
+        self.update_error = ""
+        self.update_changelog = []
+        self.stored_versions = []
         self.screen = "main"
         self.cursor = 0
         self.ver_cursor = 0
@@ -922,10 +1049,23 @@ class App:
         self.test_results = []
         self.test_cursor = 0
         self.test_error = ""
+        self.auto_stage = "config"
+        self.auto_cfg_cursor = 0
+        self.auto_config = None
+        self.auto_targets = []
+        self.auto_target_cursor = 0
+        self.auto_providers = ["base"]
+        self.auto_provider_cursor = 0
+        self.auto_results = None
+        self.auto_candidate_cursor = 0
+        self.auto_error = ""
+        self.auto_output = ""
+        self.auto_results_path = ""
+        self.job = None
         self.set_cursor = 0
         self.toast = ""
         self.toast_until = 0.0
-        self.trial_badge = "service + configs live · update/rollback mocked"
+        self.trial_badge = "service, configs, auto live · updates from GitHub tags"
         self._dirty = True
         self.status_cache = (0.0, None)
         self.service_cache = (0.0, ("unknown", "unknown"))
@@ -980,14 +1120,16 @@ class App:
 
     # -- runtime helpers -------------------------------------------------------
     def detect_version(self):
-        if not self.kestrel:
-            return "v0.25.0"
-        proc = self._run([self.kestrel, "--version"], timeout=4)
-        if proc is not None and proc.returncode == 0 and proc.stdout.strip():
-            first = proc.stdout.strip().splitlines()[0].split()
-            if len(first) >= 2:
-                return "v" + first[1]
-        return "v0.25.0"
+        candidates = [self.kestrel, shutil.which("kestrel")]
+        for binary in candidates:
+            if not binary or not os.path.isfile(binary):
+                continue
+            proc = self._run([binary, "--version"], timeout=4)
+            if proc is not None and proc.returncode == 0 and proc.stdout.strip():
+                first = proc.stdout.strip().splitlines()[0].split()
+                if len(first) >= 2 and version_tuple(first[1]):
+                    return "v" + first[1].lstrip("v")
+        return "v0.26.0"
 
     def _run(self, argv, timeout=6):
         try:
@@ -1543,17 +1685,31 @@ class App:
                     th.style("  soundcloud-best.toml", fg=th.c_text) + " " + pill(th, "proven", th.c_success),
                     th.style("  discord-best.toml", fg=th.c_text) + " " + pill(th, "proven", th.c_success),
                     "", th.style("enter opens the list", fg=th.c_muted)]
+        if key == "test":
+            return [th.style("Test", fg=th.c_sub, bold=True),
+                    "DNS / TCP / TLS through a profile",
+                    th.style("domains: " + TEST_DOMAINS_PATH, fg=th.c_muted),
+                    "", th.style("Enter opens the profile picker", fg=th.c_muted)]
+        if key == "auto":
+            return [th.style("Auto", fg=th.c_sub, bold=True),
+                    "search do values for one strategy",
+                    th.style("bases: examples/strategy/*.json", fg=th.c_muted),
+                    th.style("overlays: providers/<name>/", fg=th.c_muted),
+                    "", th.style("Enter opens the Auto screen", fg=th.c_muted)]
         if key == "versions":
             return [th.style("Version picker", fg=th.c_sub, bold=True),
                     th.style("rollback to any version ", fg=th.c_text) + th.style(f">= {MIN_ROLLBACK}", fg=th.c_accent_hi),
-                    th.style("current: v0.25.0 · 13 versions available", fg=th.c_muted),
+                    th.style(f"current: {self.version_label} · {len(self.versions_available or VERSIONS)} versions",
+                             fg=th.c_muted),
                     "", th.style("Enter opens the rollback screen", fg=th.c_muted)]
         if key == "update":
+            latest = self.latest_version or "not checked"
             return [th.style("Update", fg=th.c_sub, bold=True),
-                    "installed  " + th.style("v0.25.0", fg=th.c_text),
-                    "latest     " + th.style("v0.25.0", fg=th.c_success),
-                    th.style("network: GitHub only, on request", fg=th.c_muted),
-                    "", th.style("trial: check/update are mocked", fg=th.c_warn)]
+                    "installed  " + th.style(self.version_label, fg=th.c_text),
+                    "latest     " + th.style(str(latest), fg=th.c_success),
+                    th.style("network: GitHub tags, only on request", fg=th.c_muted),
+                    "", th.style("builds the release locally; previous version kept for rollback",
+                                 fg=th.c_muted)]
 
         if key == "settings":
             mode = self.state.get("kitty", "auto")
@@ -1563,8 +1719,8 @@ class App:
                     "", th.style("enter opens the settings list", fg=th.c_muted)]
         if key == "privacy":
             return [th.style("Telemetry: OFF (always)", fg=th.c_success, bold=True),
-                    th.style("Sends: nothing in this trial build", fg=th.c_text),
-                    th.style("Update check: GET GitHub releases (future)", fg=th.c_text),
+                    th.style("Sends: GitHub only on an explicit update check", fg=th.c_text),
+                    th.style("Update check: GET GitHub tags, only when asked", fg=th.c_text),
                     th.style("Never: configs, counters, hostnames, IDs", fg=th.c_muted)]
         if key == "diagnostics":
             return [th.style("Diagnostics", fg=th.c_sub, bold=True),
@@ -1572,7 +1728,7 @@ class App:
                     "", th.style("Enter opens the log viewer", fg=th.c_muted)]
         if key == "about":
             return [th.style("kestrel-menu", fg=th.c_sub, bold=True),
-                    "trial UI prototype · Python · no logic",
+                    "kestrel-menu · live service, configs, auto, updates",
                     "modelled after Serpantinum installer TUI",
                     "", th.style("keys: ↑↓ j k · Enter · Esc · q", fg=th.c_muted)]
         return []
@@ -1797,6 +1953,305 @@ class App:
                                   ("e", "edit list"), ("c", "profile"), ("Esc", "back")], bw))
         return out
 
+    # -- generic background job ------------------------------------------------
+    def start_job(self, title, argv, on_done):
+        """Run argv in a thread; tick() calls on_done(rc, lines) when finished."""
+        if self.job is not None:
+            self.notify("another background job is still running", 3.0)
+            return False
+        job = {"title": title, "lines": [], "done": False, "rc": None,
+               "on_done": on_done, "handled": False}
+        self.job = job
+
+        def worker():
+            try:
+                proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True,
+                                        bufsize=1)
+                if proc.stdout is not None:
+                    for line in proc.stdout:
+                        job["lines"].append(line.rstrip())
+                        self._dirty = True
+                job["rc"] = proc.wait()
+            except OSError as exc:
+                job["lines"].append("cannot start: " + str(exc))
+                job["rc"] = 127
+            job["done"] = True
+            self._dirty = True
+
+        threading.Thread(target=worker, daemon=True).start()
+        return True
+
+    def job_progress_lines(self, limit=8):
+        job = self.job
+        if not job:
+            return []
+        lines = list(job["lines"])
+        if not lines:
+            return [self.theme.style("starting...", fg=self.theme.c_muted)]
+        return [self.theme.style("  " + line[:70], fg=self.theme.c_muted)
+                for line in lines[-limit:]]
+
+    def tick_job(self):
+        job = self.job
+        if job is None or not job["done"] or job["handled"]:
+            return
+        job["handled"] = True
+        self.job = None
+        callback = job["on_done"]
+        self._dirty = True
+        if callback is not None:
+            callback(job["rc"], list(job["lines"]))
+
+    # -- auto screen -----------------------------------------------------------
+    def auto_current_target(self):
+        if not self.auto_targets:
+            return None
+        self.auto_target_cursor = min(self.auto_target_cursor, len(self.auto_targets) - 1)
+        return self.auto_targets[self.auto_target_cursor]
+
+    def auto_sync_providers(self):
+        target = self.auto_current_target()
+        if not target or not self.auto_config:
+            self.auto_providers = ["base"]
+            self.auto_provider_cursor = 0
+            return
+        db_path = auto_db_for_target(self.auto_config, target)
+        self.auto_providers = auto_providers_for(db_path, target) if db_path else ["base"]
+        if self.auto_provider_cursor >= len(self.auto_providers):
+            self.auto_provider_cursor = 0
+
+    def auto_provider(self):
+        if not self.auto_providers:
+            return "base"
+        return self.auto_providers[self.auto_provider_cursor % len(self.auto_providers)]
+
+    def auto_results_file(self):
+        if self.auto_results_path and os.path.isfile(self.auto_results_path):
+            try:
+                os.unlink(self.auto_results_path)
+            except OSError:
+                pass
+        fd, path = tempfile.mkstemp(prefix="kestrel-menu-auto-", suffix=".json")
+        os.close(fd)
+        self.auto_results_path = path
+        return path
+
+    def auto_job_argv(self, results_path, apply_id=None):
+        binary = self.test_binary() or self.kestrel
+        target = self.auto_current_target()
+        args = [binary, "auto", "--config", self.auto_config,
+                "--target", "strategy." + target, "--attempts", "5", "--top", "8",
+                "--results", results_path]
+        provider = self.auto_provider()
+        if provider != "base":
+            args += ["--provider", provider]
+        if apply_id:
+            args += ["--apply-id", apply_id]
+        else:
+            args.append("--no-apply")
+        if os.geteuid() != 0:
+            args = ["sudo", "-n"] + args
+        return args
+
+    def auto_job_done(self, rc, lines, apply_id=None):
+        self.auto_output = "\n".join(lines[-12:])
+        data = None
+        if self.auto_results_path and os.path.isfile(self.auto_results_path):
+            try:
+                with open(self.auto_results_path, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+            except (OSError, ValueError) as exc:
+                self.auto_error = "cannot parse auto results: " + str(exc)
+        if not isinstance(data, dict) or not isinstance(data.get("candidates"), list):
+            data = None
+        if data is None:
+            self.auto_error = "auto failed" + (": " + self.auto_output.splitlines()[-1][:90]
+                                               if self.auto_output.strip() else "")
+            self.auto_results = None
+            self.auto_stage = "results"
+            self.notify(self.auto_error[:70], 4.0)
+            return
+        self.auto_results = data
+        self.auto_error = ""
+        self.auto_stage = "results"
+        candidates = data.get("candidates", [])
+        if apply_id:
+            self.auto_candidate_cursor = next(
+                (i for i, item in enumerate(candidates) if item.get("id") == apply_id), 0)
+            if rc == 0:
+                self.notify("applied " + apply_id + " to " + os.path.basename(self.auto_config or ""), 4.0)
+            else:
+                self.notify("apply failed: " + apply_id, 4.0)
+        else:
+            self.auto_candidate_cursor = 0
+            self.notify("auto finished: " + os.path.basename(self.auto_config or ""), 2.0)
+
+    def start_auto_job(self, apply_id=None):
+        if self.job is not None:
+            return
+        target = self.auto_current_target()
+        if not self.auto_config or not target:
+            self.notify("choose a config and target first", 3.0)
+            return
+        results_path = self.auto_results_file()
+        self.auto_error = ""
+        self.auto_output = ""
+        if not apply_id:
+            self.auto_stage = "run"
+        self.auto_results = self.auto_results if apply_id else None
+
+        def action():
+            argv = self.auto_job_argv(results_path, apply_id)
+            self.start_job("auto: " + target, argv,
+                           lambda rc, lines: self.auto_job_done(rc, lines, apply_id))
+
+        purpose = "auto: strategy." + target
+        self.start_privileged(action, purpose)
+
+    def auto_apply_selected(self):
+        if not self.auto_results:
+            return
+        candidates = self.auto_results.get("candidates", [])
+        if not candidates:
+            return
+        self.auto_candidate_cursor = min(self.auto_candidate_cursor, len(candidates) - 1)
+        item = candidates[self.auto_candidate_cursor]
+        if not item.get("valid") or not item.get("ok"):
+            self.notify("candidate did not pass; nothing to apply", 3.0)
+            return
+        self.start_auto_job(str(item.get("id", "")))
+
+    def render_auto(self, width, height):
+        th = self.theme
+        bw = self.box_width(width)
+        out = [th.style("Auto", fg=th.c_text, bold=True), ""]
+        if self.job is not None:
+            target = self.auto_current_target() or "-"
+            lines = [
+                th.style("running auto: strategy." + str(target), fg=th.c_accent_hi, bold=True),
+                th.style("config " + os.path.basename(self.auto_config or "-") +
+                         " · provider " + self.auto_provider(), fg=th.c_muted),
+            ]
+            out.append(frame(th, lines, bw, title="auto", color=th.c_border_hi,
+                             right_badge=th.style("working", fg=th.c_warn)))
+            out.append("")
+            for line in self.job_progress_lines(max(4, height - 12)):
+                out.append(truncate(line, bw))
+            out.append("")
+            out.append(key_hints(th, [("Esc", "wait for completion")], bw))
+            return out
+
+        if self.auto_stage == "config":
+            items = self.config_items()
+            if not items:
+                return self.render_info("Auto", ["no configs found"], width, height)
+            self.auto_cfg_cursor = min(self.auto_cfg_cursor, len(items) - 1)
+            visible = max(4, height - 12)
+            start = max(0, min(self.auto_cfg_cursor - visible // 2, len(items) - visible))
+            rows = []
+            for idx in range(start, min(len(items), start + visible)):
+                name, path, badge = items[idx]
+                selected = idx == self.auto_cfg_cursor
+                mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+                badge_color = th.c_success if badge == "proven" else (
+                    th.c_warn if badge == "ab" else th.c_accent)
+                rows.append(mark + pad(name, 30) + " " + pill(th, badge, badge_color))
+            body = frame(th, rows, bw, title="auto · choose profile", color=th.c_border_hi,
+                         right_badge=th.style(f"{len(items)} profiles", fg=th.c_muted))
+            out += body + [""]
+            out.append(key_hints(th, [("↑↓", "move"), ("Enter", "choose target"),
+                                      ("Esc", "back")], bw))
+            return out
+
+        if self.auto_stage == "target":
+            target = self.auto_current_target()
+            rows = []
+            for idx, name in enumerate(self.auto_targets):
+                selected = idx == self.auto_target_cursor
+                mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+                db_path = auto_db_for_target(self.auto_config, name) or "-"
+                rows.append(mark + pad("strategy." + name, 34) + " " +
+                            th.style(os.path.basename(db_path), fg=th.c_muted))
+            body = frame(th, rows, bw, title="auto · target", color=th.c_border_hi,
+                         right_badge=th.style(os.path.basename(self.auto_config or "-"),
+                                              fg=th.c_muted))
+            provider = self.auto_provider()
+            out += body + [""]
+            out.append(th.style("provider: " + provider, fg=th.c_accent_hi, bold=True) +
+                       th.style("  (p cycles)", fg=th.c_muted))
+            out.append("")
+            out.append(key_hints(th, [("↑↓", "move"), ("p", "provider"),
+                                      ("Enter", "run auto"), ("Esc", "back")], bw))
+            return out
+
+        data = self.auto_results
+        if data is None:
+            lines = [th.style(self.auto_error or "no results", fg=th.c_danger)]
+            lines += [th.style("  " + line[:70], fg=th.c_muted)
+                      for line in self.auto_output.splitlines()[-5:]]
+            body = frame(th, lines, bw, title="auto · failed", color=th.c_border_hi)
+            out += body + [""]
+            out.append(key_hints(th, [("r", "run again"), ("c", "target"),
+                                      ("Esc", "back")], bw))
+            return out
+
+        target = self.auto_current_target() or "-"
+        provider = data.get("provider") or self.auto_provider()
+        baseline = data.get("baseline", {})
+        current = data.get("current", {})
+        candidates = data.get("candidates", [])
+        self.auto_candidate_cursor = min(self.auto_candidate_cursor,
+                                         max(0, len(candidates) - 1))
+
+        def summary(name, item):
+            ok = item.get("ok", 0)
+            attempts = item.get("attempts", 0)
+            median = item.get("median_ms")
+            med = (f"{int(median)}ms" if isinstance(median, (int, float)) else "-")
+            return (pad(name, 10) + " " + pad(f"{ok}/{attempts}", 6) + " " + pad(med, 7) +
+                    " med")
+
+        info = [summary("baseline", baseline), summary("current", current)]
+        body = frame(th, info, bw, title="auto · " + os.path.basename(self.auto_config or "-"),
+                     color=th.c_border_hi,
+                     right_badge=th.style("strategy." + target + " · " + str(provider),
+                                          fg=th.c_muted))
+        out += body + [""]
+
+        visible = max(3, height - 16)
+        start = max(0, min(self.auto_candidate_cursor - visible // 2,
+                           max(0, len(candidates) - visible)))
+        rows = []
+        for idx in range(start, min(len(candidates), start + visible)):
+            item = candidates[idx]
+            selected = idx == self.auto_candidate_cursor
+            mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if selected else "  "
+            ok = item.get("ok", 0)
+            attempts = item.get("attempts", 0)
+            median = item.get("median_ms")
+            med = (f"{int(median)}ms" if isinstance(median, (int, float)) else "-")
+            if not item.get("valid"):
+                status = th.style("skip", fg=th.c_muted)
+                tail = th.style(" " + str(item.get("reason", ""))[:26], fg=th.c_muted)
+            elif ok == 0:
+                status = th.style("fail", fg=th.c_danger)
+                tail = th.style(" " + str(item.get("reason", ""))[:26], fg=th.c_muted)
+            else:
+                status = th.style("ok", fg=th.c_success)
+                tail = ""
+            rows.append(mark + pad(str(item.get("id", "?")), 30) + " " +
+                        pad(f"{ok}/{attempts}", 6) + " " + pad(med, 7) + " " +
+                        status + tail)
+        body = frame(th, rows, bw, title="candidates", color=th.c_border)
+        out += body + [""]
+        if self.auto_error:
+            out.append(th.style(self.auto_error[:bw - 4], fg=th.c_danger))
+        out.append(key_hints(th, [("↑↓", "move"), ("Enter", "apply selected"),
+                                  ("r", "run again"), ("c", "target"),
+                                  ("Esc", "back")], bw))
+        return out
+
     # -- status screen (merged overview + service) ----------------------------
     def render_status(self, width, height):
         th = self.theme
@@ -1917,60 +2372,252 @@ class App:
                                   ("Esc", "back")], bw))
         return out
 
-    # -- versions / rollback screen ------------------------------------------
+    # -- versions / rollback and update ----------------------------------------
+    def updater_run(self, args, timeout=15):
+        if not self.updater:
+            return None
+        argv = [sys.executable, self.updater, "--prefix", self.update_prefix, "--json"] + list(args)
+        return self._run(argv, timeout=timeout)
+
+    def version_meta(self, tag):
+        for row in VERSIONS:
+            if row[0] == tag:
+                return row
+        return (tag, "-", "-", "tag", "")
+
+    def load_versions(self, force=False):
+        if self.versions_loaded and not force:
+            return
+        self.versions_loaded = True
+        self.versions_error = ""
+        tags = []
+        if self.updater:
+            proc = self.updater_run(["available"], timeout=8)
+            if proc is not None and proc.returncode == 0:
+                try:
+                    data = json.loads(proc.stdout or "{}")
+                    tags = [str(tag) for tag in data.get("versions", [])
+                            if version_tuple(tag)]
+                except (ValueError, TypeError) as exc:
+                    self.versions_error = "cannot parse version list: " + str(exc)[:60]
+            else:
+                self.versions_error = "GitHub tags unavailable (offline?)"
+            status = self.updater_run(["status"], timeout=8)
+            if status is not None and status.returncode == 0:
+                try:
+                    data = json.loads(status.stdout or "{}")
+                    self.stored_versions = [str(tag) for tag in data.get("stored", [])]
+                except (ValueError, TypeError):
+                    self.stored_versions = []
+        if not tags:
+            tags = [row[0] for row in VERSIONS]
+        self.versions_available = tags
+        if self.screen == "versions":
+            self.ver_cursor = next((i for i, tag in enumerate(tags)
+                                    if tag == self.version_label), 0)
+
+    def fetch_changelog(self, tag):
+        text = ""
+        try:
+            import kestrel_update as updater_module
+            text = updater_module.fetch_changelog(tag) or ""
+        except Exception:
+            text = ""
+        if not text:
+            try:
+                url = ("https://raw.githubusercontent.com/MrazOwner/kestrel/"
+                       + tag + "/CHANGELOG.md")
+                with urllib.request.urlopen(url, timeout=8) as response:
+                    text = response.read().decode("utf-8", "replace")
+            except Exception:
+                text = ""
+        if not text:
+            return []
+        version = tag.lstrip("v")
+        lines = text.splitlines()
+        start = None
+        for idx, line in enumerate(lines):
+            if re.match(r"^##\s+" + re.escape(version) + r"\s*$", line.strip()):
+                start = idx + 1
+                break
+        if start is None:
+            return []
+        result = []
+        for line in lines[start:]:
+            if line.startswith("## "):
+                break
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                result.append(stripped[2:])
+        return result
+
+    def check_update(self):
+        self.update_error = ""
+        if not self.updater:
+            self.update_error = "kestrel_update.py not found"
+            self.update_checked = True
+            return False
+        proc = self.updater_run(["check"], timeout=15)
+        if proc is None or proc.returncode != 0:
+            self.update_error = "update check failed: " + self.last_error(proc)
+            self.update_checked = True
+            self.notify(self.update_error[:70], 4.0)
+            return False
+        try:
+            data = json.loads(proc.stdout or "{}")
+        except (ValueError, TypeError) as exc:
+            self.update_error = "cannot parse update check: " + str(exc)[:60]
+            self.update_checked = True
+            return False
+        versions = [str(tag) for tag in data.get("versions", []) if version_tuple(tag)]
+        if versions:
+            self.versions_available = versions
+            self.versions_loaded = True
+        self.latest_version = data.get("latest")
+        installed = data.get("installed") or self.version_label
+        self.update_checked = True
+        if isinstance(installed, str) and installed:
+            self.version_label = "v" + installed.lstrip("v")
+        if self.latest_version:
+            self.update_changelog = self.fetch_changelog(self.latest_version)
+        if self.latest_version and not self.update_changelog:
+            self.update_changelog = [text for _, text in CHANGELOG]
+        if self.screen == "versions" and self.versions_available:
+            self.ver_cursor = next((i for i, tag in enumerate(self.versions_available)
+                                    if tag == self.version_label), 0)
+        self.notify("update check: latest " + str(self.latest_version or "-"), 2.0)
+        return True
+
+    def update_available(self):
+        if not self.latest_version:
+            return False
+        return compare_versions(self.latest_version, self.version_label) > 0
+
+    def version_job_done(self, rc, lines):
+        self.update_checked = True
+        if rc == 0:
+            self.version_label = self.detect_version()
+            self.latest_version = self.version_label
+            self.update_error = ""
+            self.notify("version now " + self.version_label + "; restart menu to use new menu code", 5.0)
+        else:
+            tail = [line for line in lines if line.strip()]
+            self.update_error = tail[-1][:90] if tail else "update failed"
+            self.notify(self.update_error[:70], 5.0)
+        self.load_versions(force=True)
+        self._dirty = True
+
+    def start_version_job(self, mode, tag):
+        if self.job is not None:
+            self.notify("another background job is still running", 3.0)
+            return
+        if not self.updater:
+            self.notify("kestrel_update.py not found", 4.0)
+            return
+        if not version_tuple(tag):
+            self.notify("invalid version tag: " + str(tag), 3.0)
+            return
+
+        def action():
+            argv = [sys.executable, self.updater, "--prefix", self.update_prefix, mode, tag]
+            if os.geteuid() != 0:
+                argv = ["sudo", "-n"] + argv
+            self.start_job(("update " if mode == "install" else "rollback ") + tag,
+                           argv, self.version_job_done)
+
+        purpose = ("update: " if mode == "install" else "rollback: ") + tag
+        self.start_privileged(action, purpose)
+
+    def render_job_view(self, width, height, title):
+        th = self.theme
+        bw = self.box_width(width)
+        header = [th.style(title, fg=th.c_text, bold=True), ""]
+        body = frame(th, self.job_progress_lines(max(5, height - 12)), bw,
+                     title="working", color=th.c_border_hi,
+                     right_badge=th.style("running", fg=th.c_warn))
+        return header + body + [""] + [key_hints(th, [("Esc", "wait for completion")], bw)]
+
     def render_versions(self, width, height):
         th = self.theme
         bw = self.box_width(width)
+        if self.job is not None:
+            return self.render_job_view(width, height, "Versions & rollback")
+        if not self.versions_loaded:
+            self.load_versions()
+        tags = self.versions_available or [row[0] for row in VERSIONS]
+        tags = [tag for tag in tags if version_tuple(tag) and
+                compare_versions(tag, MIN_ROLLBACK) >= 0]
+        if not tags:
+            tags = [row[0] for row in VERSIONS]
+        self.ver_cursor = min(self.ver_cursor, len(tags) - 1)
         header = [
             th.style("Rollback / version picker", fg=th.c_text, bold=True),
-            th.style(f"Any version from {MIN_ROLLBACK} to v0.25.0 · 13 versions · mocked download", fg=th.c_muted),
+            th.style(f"GitHub release tags · local build · installed {self.version_label}",
+                     fg=th.c_muted),
             "",
         ]
-        rows = []
-        rows.append(th.style("  version   date        commit   track    note", fg=th.c_muted))
-        for idx, (ver, date, commit, track, note) in enumerate(VERSIONS):
+        if self.versions_error:
+            header.insert(2, th.style(self.versions_error[:bw - 4], fg=th.c_warn))
+        rows = [th.style("  version   date        commit   track      note", fg=th.c_muted)]
+        for idx, tag in enumerate(tags):
+            ver, date, commit, track, note = self.version_meta(tag)
             sel = idx == self.ver_cursor
             mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if sel else "  "
-            cur = th.style("●", fg=th.c_success) if track == "current" else " "
-            track_s = th.style(track, fg=th.c_success if track == "current" else th.c_sub)
+            current = tag == self.version_label
+            local = tag in self.stored_versions
+            if current:
+                track = "current"
+            elif local:
+                track = "local"
+            cur = th.style("●", fg=th.c_success) if current else " "
+            track_s = th.style(track, fg=th.c_success if current else th.c_sub)
             rows.append(mark + cur + " " + pad(th.style(ver, fg=th.c_text, bold=sel), 10) +
                         pad(date, 11) + pad(th.style(commit, fg=th.c_muted), 9) +
-                        pad(track_s, 9) + th.style(note, fg=th.c_sub))
+                        pad(track_s, 10) + th.style(note, fg=th.c_sub))
         body = frame(th, rows, bw, title="rollback", color=th.c_border_hi,
-                     right_badge=th.style("TRIAL · downloads mocked", fg=th.c_warn))
+                     right_badge=th.style("GitHub tags", fg=th.c_muted))
         out = header + body + [""]
-        hint = [("↑↓", "choose version"), ("Enter", "stage rollback (mock)"), ("Esc", "back")]
-        if self.fake_progress is not None:
-            elapsed = time.monotonic() - self.fake_progress_start
-            ratio = min(1.0, elapsed / 1.6)
-            bar_w = max(10, min(40, bw - 30))
-            filled = int(ratio * bar_w)
-            bar = th.style("━" * filled, fg=th.c_accent) + th.style("━" * (bar_w - filled), fg=th.c_muted)
-            out.append(center(f'downloading {VERSIONS[self.ver_cursor][0]}  {bar}  {int(ratio * 100):3d}%', bw))
-        else:
-            out.append(key_hints(th, hint, bw))
+        out.append(key_hints(th, [("↑↓", "choose version"), ("r", "refresh tags"),
+                                  ("Enter", "install / rollback"), ("Esc", "back")], bw))
         return out
 
-    # -- update screen --------------------------------------------------------
     def render_update(self, width, height):
         th = self.theme
         bw = self.box_width(width)
+        if self.job is not None:
+            return self.render_job_view(width, height, "Update")
+        installed = self.version_label
+        latest = self.latest_version or ("check needed" if not self.update_checked else "unknown")
+        badge = "not checked"
+        badge_color = th.c_muted
+        if self.latest_version:
+            if self.update_available():
+                badge = "update available"
+                badge_color = th.c_warn
+            else:
+                badge = "up to date"
+                badge_color = th.c_success
         left = [
-            th.style("installed", fg=th.c_muted) + "  " + th.style("v0.25.0", fg=th.c_text, bold=True),
-            th.style("latest", fg=th.c_muted) + "     " + th.style("v0.25.0", fg=th.c_success, bold=True),
+            th.style("installed", fg=th.c_muted) + "  " + th.style(installed, fg=th.c_text, bold=True),
+            th.style("latest", fg=th.c_muted) + "     " + th.style(str(latest), fg=th.c_success, bold=True),
             th.style("channel", fg=th.c_muted) + "  stable",
-            th.style("network", fg=th.c_muted) + "  GitHub API on request · no telemetry",
+            th.style("network", fg=th.c_muted) + "  GitHub tags on request · no telemetry",
         ]
         chg = [th.style("what changed", fg=th.c_sub, bold=True)]
-        for kind, text in CHANGELOG:
-            chg.append(th.style(f"  {kind:<8}", fg=th.c_accent_hi) + th.style(text, fg=th.c_text))
+        entries = self.update_changelog or [text for _, text in CHANGELOG]
+        for text in entries[:max(3, height - 18)]:
+            chg.append(th.style("  • ", fg=th.c_accent_hi) + th.style(text[:max(20, bw - 12)],
+                                                                    fg=th.c_text))
         out = [th.style("Update", fg=th.c_text, bold=True), ""]
         out.extend(frame(th, left, bw, title="version", color=th.c_border_hi,
-                         right_badge=th.style("up to date", fg=th.c_success)))
+                         right_badge=th.style(badge, fg=badge_color)))
         out.append("")
         out.extend(frame(th, chg, bw, title="changelog", color=th.c_border))
         out.append("")
-        out.append(key_hints(th, [("c", "check (mock)"), ("u", "update (mock)"), ("Esc", "back")], bw))
+        if self.update_error:
+            out.append(th.style(self.update_error[:bw - 4], fg=th.c_danger))
+        out.append(key_hints(th, [("c", "check GitHub"), ("u", "update to latest"),
+                                  ("Esc", "back")], bw))
         return out
 
     # -- generic info screen --------------------------------------------------
@@ -2065,6 +2712,8 @@ class App:
             return self.render_configs(width, height)
         if self.screen == "test":
             return self.render_test(width, height)
+        if self.screen == "auto":
+            return self.render_auto(width, height)
         if self.screen == "versions":
             return self.render_versions(width, height)
         if self.screen == "update":
@@ -2119,8 +2768,8 @@ class App:
                 self.cursor = (self.cursor - 1) % len(MAIN_ITEMS)
             elif key in ("ENTER", "\r", "\n"):
                 section = MAIN_ITEMS[self.cursor][0]
-                if section in ("status", "configs", "test", "versions", "update", "settings",
-                               "diagnostics", "about"):
+                if section in ("status", "configs", "test", "auto", "versions", "update",
+                               "settings", "diagnostics", "about"):
                     self.screen = section
                     if section == "diagnostics":
                         self.refresh_diagnostics()
@@ -2128,6 +2777,14 @@ class App:
                         self.test_stage = "config"
                         self.test_cfg_cursor = self.cfg_cursor
                         self.ensure_test_domains()
+                    elif section == "versions":
+                        self.load_versions()
+                    elif section == "auto":
+                        self.auto_stage = "config"
+                        self.auto_cfg_cursor = self.cfg_cursor
+                        self.auto_results = None
+                        self.auto_error = ""
+                        self.auto_output = ""
                 else:
                     self.notify("use the menu below; service actions live in Service")
             elif key == "q":
@@ -2169,22 +2826,94 @@ class App:
                     self.run_test_command([self.test_domains[self.test_cursor]])
                 elif key == "e":
                     self.edit_test_domains()
+        elif self.screen == "auto":
+            if self.job is not None:
+                return True
+            if self.auto_stage == "config":
+                items = self.config_items()
+                if key == "ESC":
+                    self.screen = "main"
+                elif key in ("DOWN", "j") and items:
+                    self.auto_cfg_cursor = (self.auto_cfg_cursor + 1) % len(items)
+                elif key in ("UP", "k") and items:
+                    self.auto_cfg_cursor = (self.auto_cfg_cursor - 1) % len(items)
+                elif key in ("ENTER", "\r", "\n") and items:
+                    self.auto_config = items[self.auto_cfg_cursor][1]
+                    self.auto_targets = strategy_targets(self.auto_config)
+                    if not self.auto_targets:
+                        self.notify("no strategy databases found for this config", 3.0)
+                    else:
+                        self.auto_target_cursor = 0
+                        self.auto_provider_cursor = 0
+                        self.auto_sync_providers()
+                        self.auto_stage = "target"
+            elif self.auto_stage == "target":
+                if key == "ESC":
+                    self.auto_stage = "config"
+                elif key in ("DOWN", "j") and self.auto_targets:
+                    self.auto_target_cursor = (self.auto_target_cursor + 1) % len(self.auto_targets)
+                    self.auto_sync_providers()
+                elif key in ("UP", "k") and self.auto_targets:
+                    self.auto_target_cursor = (self.auto_target_cursor - 1) % len(self.auto_targets)
+                    self.auto_sync_providers()
+                elif key == "p" and self.auto_providers:
+                    self.auto_provider_cursor = (
+                        self.auto_provider_cursor + 1) % len(self.auto_providers)
+                elif key in ("ENTER", "\r", "\n") and self.auto_targets:
+                    self.start_auto_job(None)
+            else:
+                candidates = (self.auto_results or {}).get("candidates", [])
+                if key == "ESC":
+                    self.auto_stage = "target"
+                elif key in ("DOWN", "j") and candidates:
+                    self.auto_candidate_cursor = (
+                        self.auto_candidate_cursor + 1) % len(candidates)
+                elif key in ("UP", "k") and candidates:
+                    self.auto_candidate_cursor = (
+                        self.auto_candidate_cursor - 1) % len(candidates)
+                elif key in ("ENTER", "\r", "\n") and candidates:
+                    self.auto_apply_selected()
+                elif key == "r":
+                    self.start_auto_job(None)
+                elif key == "c":
+                    self.auto_stage = "target"
         elif self.screen == "versions":
+            if self.job is not None:
+                return True
+            tags = self.versions_available or [row[0] for row in VERSIONS]
+            tags = [tag for tag in tags if version_tuple(tag) and
+                    compare_versions(tag, MIN_ROLLBACK) >= 0]
             if key == "ESC":
                 self.screen = "main"
-            elif key in ("DOWN", "j"):
-                self.ver_cursor = (self.ver_cursor + 1) % len(VERSIONS)
-            elif key in ("UP", "k"):
-                self.ver_cursor = (self.ver_cursor - 1) % len(VERSIONS)
-            elif key in ("ENTER", "\r", "\n"):
-                if self.fake_progress is None:
-                    self.fake_progress = VERSIONS[self.ver_cursor][0]
-                    self.fake_progress_start = time.monotonic()
+            elif key == "r":
+                self.load_versions(force=True)
+                self.notify("version list refreshed", 2.0)
+            elif key in ("DOWN", "j") and tags:
+                self.ver_cursor = (self.ver_cursor + 1) % len(tags)
+            elif key in ("UP", "k") and tags:
+                self.ver_cursor = (self.ver_cursor - 1) % len(tags)
+            elif key in ("ENTER", "\r", "\n") and tags:
+                tag = tags[self.ver_cursor]
+                if tag == self.version_label:
+                    self.notify("already installed: " + tag, 2.0)
+                else:
+                    self.start_version_job("rollback", tag)
         elif self.screen == "update":
+            if self.job is not None:
+                return True
             if key == "ESC":
                 self.screen = "main"
-            elif key in ("c", "u"):
-                self.notify("trial UI: update actions are mocked")
+            elif key == "c":
+                self.check_update()
+            elif key == "u":
+                if not self.update_checked:
+                    self.check_update()
+                if self.update_available() and self.latest_version:
+                    self.start_version_job("install", self.latest_version)
+                elif self.latest_version:
+                    self.notify("already up to date: " + self.version_label, 2.0)
+                elif self.update_error:
+                    self.notify(self.update_error[:70], 4.0)
         elif self.screen == "status":
             if key == "ESC":
                 self.screen = "main"
@@ -2250,11 +2979,7 @@ class App:
         return True
 
     def tick(self):
-        if self.fake_progress is not None:
-            if time.monotonic() - self.fake_progress_start >= 1.8:
-                ver = self.fake_progress
-                self.fake_progress = None
-                self.notify(f"trial UI: rollback to {ver} disabled (no download logic)", 3.0)
+        self.tick_job()
         return True
 
     def run(self):

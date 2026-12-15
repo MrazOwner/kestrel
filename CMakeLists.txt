@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(kestrel VERSION 0.25.0 LANGUAGES CXX)
+project(kestrel VERSION 0.26.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -92,4 +92,6 @@ endif()
 if(NOT WIN32)
   install(PROGRAMS ${CMAKE_SOURCE_DIR}/scripts/auto-isolated.sh
           DESTINATION lib/kestrel)
+  install(PROGRAMS ${CMAKE_SOURCE_DIR}/tools/kestrel_update.py
+          DESTINATION lib/kestrel-menu)
 endif()

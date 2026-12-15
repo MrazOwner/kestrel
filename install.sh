@@ -158,6 +158,7 @@ step "Installing kestrel-menu"
 menu_dir="${INSTALL_PREFIX}/lib/kestrel-menu"
 run install -d -m 0755 "${menu_dir}"
 run install -m 0755 "${src_root}/tools/kestrel-menu.py" "${menu_dir}/kestrel-menu.py"
+run install -m 0755 "${src_root}/tools/kestrel_update.py" "${menu_dir}/kestrel_update.py"
 run install -m 0644 "${src_root}/tools/kestrel_art.py" "${menu_dir}/kestrel_art.py"
 run cp -r "${src_root}/tools/art" "${menu_dir}/art"
 if (( DRY_RUN == 0 )); then

@@ -14,6 +14,7 @@
 
 ## Unreleased
 
+## 0.26.0
 - kestrel-menu: управление сервисом (запуск, остановка, рестарт, enable, disable, установка)
 - kestrel-menu: применение профилей конфигов с проверкой и перезапуском демона
 - kestrel-menu: живой статус демона через control socket и статус systemd
@@ -57,6 +58,17 @@
 - kestrel-menu: Diagnostics стал просмотрщиком журнала с прокруткой
 - systemd: демон и локальные клиенты используют один сокет /run/kestrel/kestrel.sock
 - исправлено: статус показывал disabled, потому что демон писал сокет под своим uid
+- kestrel-menu: экран Auto — профиль, стратегия, провайдер, результаты и применение кандидата
+- kestrel-menu: реальные обновление и откат из GitHub-тегов со сборкой, проверкой версии и health-check
+- kestrel-menu: версия берётся из бинарника, список версий строится по тегам; макеты update/rollback удалены
+- auto: Discord RTC через udp_rtc, автоопределение голосового endpoint и --rtc-endpoint
+- auto: --apply-id для принудительного применения кандидата
+- kestrel test: UDP STUN и Discord IP Discovery пробы
+- auto: исправлена потеря владельца конфига при применении от root
+- fix: IPv4 CIDR-списки сравнивались по всем IPv4-адресам
+- Discord voice: Google-диапазоны голосовых серверов и TCP-порты 2053/2083/2087/2096/8443
+- all-best: Discord voice переведён на udp-fake с repeats=4
+- install.sh: устанавливает kestrel_update.py и auto-isolated.sh
 
 ## 0.25.0
 

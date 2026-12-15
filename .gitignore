@@ -36,3 +36,6 @@ __pycache__/
 
 # auto run output (generated locally)
 examples/strategy/providers/*/*.results.json
+
+# auto/config backups (generated locally)
+examples/proven/*.bak

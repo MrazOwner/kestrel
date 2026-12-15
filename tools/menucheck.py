@@ -9,6 +9,7 @@ non-zero exit or a clipped screen.
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import pty
 import select
@@ -35,9 +36,11 @@ def load_module(home):
 
 def screen_checks(module):
     errors = []
-    for screen in ("main", "status", "configs", "test", "settings", "diagnostics", "about", "privacy"):
+    for screen in ("main", "status", "configs", "test", "auto", "versions", "update",
+                   "settings", "diagnostics", "about", "privacy"):
         for cols, rows in ((80, 24), (120, 42)):
             app = module.App()
+            app.updater = None
             app.screen = screen
             app.term.cols, app.term.rows = cols, rows
             lines = app.render()
@@ -201,6 +204,93 @@ def action_checks(module):
     app.run_test_command(None)
     if not app.test_results or app.test_results[0].get("result") != "ok":
         errors.append("test command output was not parsed")
+
+    # Auto screen: target discovery, provider list, argv and results parsing.
+    auto = module.App()
+    auto.sudo_ready = lambda: True
+    auto.kestrel = "/bin/true"
+    auto.test_binary = lambda: "/bin/true"
+    auto.auto_config = proven
+    auto.auto_targets = module.strategy_targets(proven)
+    if "soundcloud_tls" not in auto.auto_targets or "discord_voice" not in auto.auto_targets:
+        errors.append("auto strategy target discovery is incomplete")
+    auto.auto_target_cursor = auto.auto_targets.index("soundcloud_tls")
+    auto.auto_sync_providers()
+    if "intersvyaz" not in auto.auto_providers:
+        errors.append("auto provider overlay discovery failed")
+    auto.auto_provider_cursor = auto.auto_providers.index("intersvyaz")
+    started = {}
+    auto.start_privileged = lambda action, purpose: action()
+    auto.start_job = lambda title, argv, cb: started.update(title=title, argv=argv, cb=cb) or True
+    auto.start_auto_job(None)
+    argv = started.get("argv", [])
+    if "auto" not in argv or "--no-apply" not in argv or "intersvyaz" not in argv:
+        errors.append("auto run argv is missing expected options")
+    auto_results = {
+        "version": 1, "provider": "intersvyaz", "target": "strategy.soundcloud_tls",
+        "attempts": 3,
+        "baseline": {"ok": 0, "attempts": 2, "hosts_ok": 0, "median_ms": None},
+        "current": {"ok": 3, "attempts": 3, "hosts_ok": 1, "median_ms": 50},
+        "candidates": [
+            {"id": "c1", "do": "split(at=midsld)", "valid": True, "ok": 3,
+             "attempts": 3, "hosts_ok": 1, "median_ms": 48, "reason": ""},
+            {"id": "c2", "do": "ipfrag(abs:64)", "valid": True, "ok": 0,
+             "attempts": 1, "hosts_ok": 0, "median_ms": None, "reason": "timeout"},
+        ],
+    }
+    path = os.path.join(tempfile.gettempdir(), "menu-auto-results.json")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(auto_results, fh)
+    auto.auto_results_path = path
+    auto.auto_job_done(0, [])
+    if not auto.auto_results or len(auto.auto_results.get("candidates", [])) != 2:
+        errors.append("auto results were not parsed")
+    auto.start_auto_job("c1")
+    argv = started.get("argv", [])
+    if "--apply-id" not in argv or "c1" not in argv or "--no-apply" in argv:
+        errors.append("auto apply argv is missing --apply-id")
+
+    # Update/rollback helpers: version discovery, check and privileged job argv.
+    upd = module.App()
+    upd.updater = "/fake/kestrel_update.py"
+    upd.update_prefix = "/usr"
+    upd.sudo_ready = lambda: True
+
+    class UpdaterProc:
+        returncode = 0
+        stderr = ""
+
+        def __init__(self, payload):
+            self.stdout = json.dumps(payload)
+
+    upd.updater_run = lambda args, timeout=15: UpdaterProc(
+        {"versions": ["v0.26.0", "v0.25.0", "v0.24.0"]} if args == ["available"] else
+        {"installed": "v0.25.0", "latest": "v0.26.0", "update_available": True,
+         "versions": ["v0.26.0", "v0.25.0", "v0.24.0"], "stored": ["v0.25.0"]})
+    upd.fetch_changelog = lambda tag: ["auto in menu", "real updates"]
+    upd.load_versions(force=True)
+    if upd.versions_available[:2] != ["v0.26.0", "v0.25.0"]:
+        errors.append("version list was not loaded from the updater")
+    if not upd.check_update() or upd.latest_version != "v0.26.0":
+        errors.append("update check did not parse installed/latest")
+    started = {}
+    upd.start_privileged = lambda action, purpose: action()
+    upd.start_job = lambda title, argv, cb: started.update(title=title, argv=argv, cb=cb) or True
+    upd.start_version_job("install", "v0.26.0")
+    argv = started.get("argv", [])
+    if not any(str(part).endswith("kestrel_update.py") for part in argv) or "install" not in argv:
+        errors.append("update job argv is missing updater/install")
+    upd.start_version_job("rollback", "v0.25.0")
+    argv = started.get("argv", [])
+    if "rollback" not in argv or "v0.25.0" not in argv:
+        errors.append("rollback job argv is missing rollback/tag")
+    upd.term.cols, upd.term.rows = 120, 42
+    upd.screen = "update"
+    upd.latest_version = "v0.26.0"
+    upd.update_changelog = ["auto in menu", "real updates"]
+    update_lines = [module.strip_ansi(line) for line in upd.render()]
+    if not any("v0.26.0" in line or "update" in line.lower() for line in update_lines):
+        errors.append("update screen does not show release information")
     return errors
 
 
@@ -230,6 +320,7 @@ def pty_smoke():
         env.pop("NO_COLOR", None)
         env.update(HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"),
                    TERM="xterm-256color", COLORTERM="truecolor",
+                   KESTREL_UPDATE_SCRIPT=os.path.join(home, "no-updater.py"),
                    PATH=bin_dir + os.pathsep + env.get("PATH", ""))
         os.execvpe(sys.executable, [sys.executable, MENU], env)
     os.close(slave)
@@ -249,7 +340,19 @@ def pty_smoke():
                 captured.extend(data)
 
     pump(1.2)
-    for key in ("\r", "s", "x", "\r", "\x1b", "\x1b", "j", "\r", "\r", "\x1b", "\x1b", "j", "j", "\r", "\r", "\x1b", "\r", "c", "\x1b", "j", "\r", "\x1b[C", "\x1b[C", "\x1b", "j", "\r", "j", "j", "\x1b[6~", "R", "\x1b", "j", "\r", "\x1b", "j", "\r", "r", "v", "v", "\x1b", "q"):
+    keys = (
+        "\r", "s", "x", "\r", "\x1b",           # status actions + sudo prompt
+        "\x1b", "j", "\r", "\r", "\x1b", "\x1b",  # configs apply + sudo prompt
+        "j", "j", "\r", "\r", "\x1b", "\x1b",    # Auto: choose profile, target stage, back
+        "j", "\r", "\x1b",                       # versions
+        "j", "\r", "\x1b",                       # update
+        "j", "\r", "\x1b[C", "\x1b[C", "\x1b",  # settings
+        "j", "\r", "R", "\x1b",                  # diagnostics
+        "j", "\r", "\x1b",                       # privacy
+        "j", "\r", "r", "v", "v", "\x1b",        # about
+        "q",
+    )
+    for key in keys:
         os.write(master, key.encode())
         pump(0.2)
     pump(0.4)
