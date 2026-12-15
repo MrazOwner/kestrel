@@ -39,9 +39,16 @@ done
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_DIR=$(cd -- "$SCRIPT_DIR/.." && pwd)
-KESTREL=${KESTREL_BIN:-"$REPO_DIR/build/release/kestrel"}
-if [[ ! -x "$KESTREL" ]]; then
-  echo "auto-isolated: missing $KESTREL (build it or set KESTREL_BIN)" >&2
+KESTREL=${KESTREL_BIN:-}
+if [[ -z "$KESTREL" || ! -x "$KESTREL" ]]; then
+  if [[ -x "$REPO_DIR/build/release/kestrel" ]]; then
+    KESTREL="$REPO_DIR/build/release/kestrel"
+  elif command -v kestrel >/dev/null 2>&1; then
+    KESTREL=$(command -v kestrel)
+  fi
+fi
+if [[ -z "$KESTREL" || ! -x "$KESTREL" ]]; then
+  echo "auto-isolated: missing kestrel binary (build it, set KESTREL_BIN or install kestrel)" >&2
   exit 1
 fi
 
@@ -136,7 +143,8 @@ table inet $NFT_TABLE {
 NFT
 
 set +e
-ip netns exec "$NETNS" env KESTREL_SOCKET="$SOCK" "$KESTREL" auto --no-service "$@" &
+ip netns exec "$NETNS" env KESTREL_SOCKET="$SOCK" KESTREL_AUTO_ISOLATED=1 \
+  KESTREL_BIN="$KESTREL" "$KESTREL" auto --no-service "$@" &
 AUTO_PID=$!
 wait "$AUTO_PID"
 STATUS=$?

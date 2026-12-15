@@ -300,6 +300,8 @@ struct Options {
   bool dry_run{false};
   bool no_apply{false};
   bool no_service{false};
+  bool isolated{false};
+  bool stop_service{false};
   int top{0};
 };
 
@@ -514,6 +516,33 @@ bool better_than(const Measurement& candidate, const Measurement& current) {
   return candidate.median_ms + 5.0 < current.median_ms;
 }
 
+std::string find_isolated_script(const std::string& self) {
+  std::vector<std::filesystem::path> candidates;
+  if (const char* env = std::getenv("KESTREL_AUTO_ISOLATED_SCRIPT");
+      env != nullptr && *env != '\0') {
+    candidates.emplace_back(env);
+  }
+  std::error_code ec;
+  const std::filesystem::path exe = std::filesystem::weakly_canonical(self, ec);
+  const std::filesystem::path dir = exe.parent_path();
+  candidates.push_back(dir / ".." / ".." / "scripts" / "auto-isolated.sh");
+  candidates.push_back(dir / ".." / "scripts" / "auto-isolated.sh");
+  candidates.push_back(dir / "scripts" / "auto-isolated.sh");
+  candidates.push_back(std::filesystem::current_path(ec) / "scripts" / "auto-isolated.sh");
+  candidates.emplace_back("/usr/lib/kestrel/auto-isolated.sh");
+  candidates.emplace_back("/usr/local/lib/kestrel/auto-isolated.sh");
+  candidates.emplace_back("/usr/share/kestrel/auto-isolated.sh");
+  for (const auto& candidate : candidates) {
+    std::error_code access_error;
+    if (std::filesystem::is_regular_file(candidate, access_error) &&
+        ::access(candidate.c_str(), X_OK) == 0) {
+      const auto canonical = std::filesystem::weakly_canonical(candidate, access_error);
+      return access_error ? candidate.string() : canonical.string();
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
@@ -539,6 +568,14 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     }
     if (argument == "--no-service") {
       options.no_service = true;
+      continue;
+    }
+    if (argument == "--isolated") {
+      options.isolated = true;
+      continue;
+    }
+    if (argument == "--stop-service") {
+      options.stop_service = true;
       continue;
     }
     const auto value = [&](std::string_view name) -> std::optional<std::string> {
@@ -609,8 +646,8 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fputs(
         "usage: kestrel auto --config FILE --target strategy.NAME [--db FILE] "
         "[--provider NAME] [--overlay FILE] [--results FILE] [--top N] "
-        "[--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--no-service]\n"
-        "                    [--json]\n",
+        "[--attempts N] [--timeout-ms N] [--dry-run] [--no-apply] [--isolated]\n"
+        "                    [--stop-service] [--json]\n",
         stderr);
     return 1;
   }
@@ -738,6 +775,44 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     std::fputs("kestrel: auto needs root (nftables, NFQUEUE, raw sockets); run with sudo\n",
                stderr);
     return 2;
+  }
+  if (options.isolated && options.stop_service) {
+    std::fputs("kestrel: use either --isolated or --stop-service, not both\n", stderr);
+    return 1;
+  }
+  const bool already_isolated = std::getenv("KESTREL_AUTO_ISOLATED") != nullptr;
+  const bool host_active = service_active() || process_running();
+  if (!options.no_service && !already_isolated &&
+      (options.isolated || (host_active && !options.stop_service))) {
+    const std::string script = find_isolated_script(options.self);
+    if (script.empty()) {
+      std::fputs(
+          "kestrel: host Kestrel is running; cannot find scripts/auto-isolated.sh.\n"
+          "Run from the repository or use --stop-service to stop it temporarily.\n",
+          stderr);
+      return 1;
+    }
+    std::fputs(host_active
+                   ? "kestrel: host Kestrel is running; switching auto to an isolated network "
+                     "namespace (host service stays up)\n"
+                   : "kestrel: starting auto in an isolated network namespace\n",
+               stderr);
+    std::fflush(stderr);
+    ::setenv("KESTREL_BIN", options.self.c_str(), 1);
+    std::vector<std::string> exec_args;
+    exec_args.push_back(script);
+    for (int i = 1; i < argc; ++i) {
+      exec_args.emplace_back(argv[i]);
+    }
+    std::vector<char*> exec_argv;
+    exec_argv.reserve(exec_args.size() + 1);
+    for (std::string& argument : exec_args) {
+      exec_argv.push_back(argument.data());
+    }
+    exec_argv.push_back(nullptr);
+    ::execv(script.c_str(), exec_argv.data());
+    std::fprintf(stderr, "kestrel: cannot execute %s: %s\n", script.c_str(), std::strerror(errno));
+    return 1;
   }
   const bool service_was_active = !options.no_service && service_active();
   if (service_was_active) {

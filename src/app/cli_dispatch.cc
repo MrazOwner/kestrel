@@ -230,16 +230,19 @@ void print_command_help(std::FILE* out, std::string_view command) {
         "\n"
         "Replaces only do = ... of the target strategy for each candidate from the\n"
         "database, runs a temporary Kestrel with that config, measures TLS handshakes\n"
-        "for the database test hosts, and restores the daemon. Needs root and stops\n"
-        "kestrel.service for the duration. Candidates are staged: one quick attempt\n"
+        "for the database test hosts, and restores the daemon. Needs root. When the\n"
+        "host Kestrel is running, auto runs itself in a temporary network namespace;\n"
+        "otherwise it starts/stops the temporary daemon directly. Candidates are\n"
+        "staged: one quick attempt\n"
         "first, remaining attempts only for candidates that passed. --provider loads\n"
         "examples/strategy/providers/<name>/<target>.json (disabled list, priority\n"
         "overrides, extra candidates) and writes results next to it. By default the\n"
         "best candidate is written to --config (with a .bak backup) when it beats the\n"
         "current strategy; --no-apply only reports, --dry-run validates without\n"
-        "running, --no-service skips systemctl (for a separate network namespace).\n"
-        "To keep the host daemon running, use scripts/auto-isolated.sh instead.\n"
-        "Currently supports test_type=tls_handshake.\n",
+        "running. If the host Kestrel is running (service or foreground), auto\n"
+        "automatically runs itself in a temporary network namespace, keeping the\n"
+        "host daemon untouched. --isolated forces that mode, --stop-service keeps\n"
+        "the old stop/start behavior. Currently supports test_type=tls_handshake.\n",
         out);
     return;
   }

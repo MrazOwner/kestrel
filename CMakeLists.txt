@@ -88,3 +88,8 @@ add_subdirectory(src)
 if(NOT WIN32)
   add_subdirectory(tests)
 endif()
+
+if(NOT WIN32)
+  install(PROGRAMS ${CMAKE_SOURCE_DIR}/scripts/auto-isolated.sh
+          DESTINATION lib/kestrel)
+endif()

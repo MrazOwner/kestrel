@@ -311,20 +311,24 @@ sudo kestrel auto --config examples/proven/all-best.toml \
   --provider intersvyaz --no-apply
 ```
 
-Чтобы не останавливать рабочий Kestrel, запускай auto в отдельной сети:
+Если Kestrel уже запущен (служба или foreground), auto сам перезапускается в
+отдельной сети и не трогает рабочий Kestrel:
 
 ```
-sudo scripts/auto-isolated.sh --config examples/proven/all-best.toml \
+sudo ./build/release/kestrel auto --config examples/proven/all-best.toml \
   --target strategy.soundcloud_tls \
   --provider intersvyaz \
   --attempts 5 --top 8 --no-apply
 ```
 
-Скрипт создаёт временный network namespace с veth и NAT, помечает
-пересылаемые пакеты fake-меткой Kestrel, чтобы хост-демон их не трогал, и
-запускает auto внутри namespace. После выхода namespace, veth и правила nft
-удаляются; `kestrel.service` на хосте не останавливается. Нужны root, ip, nft
-и включённый `ip_forward` (скрипт включает и восстанавливает его сам).
+Auto создаёт временный network namespace с veth и NAT, помечает пересылаемые
+пакеты fake-меткой Kestrel, чтобы хост-демон их не трогал, и запускает себя
+внутри namespace. После выхода namespace, veth и правила nft удаляются;
+`kestrel.service` на хосте продолжает работать. Нужны root, ip, nft и
+включённый `ip_forward` (auto/скрипт включает и восстанавливает его сам).
+Принудительно включить режим можно флагом `--isolated`, а старое поведение с
+остановкой службы — `--stop-service`. Для ручного запуска остаётся
+`scripts/auto-isolated.sh` (устанавливается в `/usr/lib/kestrel`).
 
 `--provider` подключает `examples/strategy/providers/<провайдер>/<target>.json`:
 список отключённых кандидатов, приоритеты и новые варианты для конкретного
