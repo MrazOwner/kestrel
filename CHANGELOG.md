@@ -17,6 +17,7 @@
 - soundcloud: playback.media-streaming.soundcloud.cloud и *.soundcloud.cloud добавлены в список и автотест
 - soundcloud: удалён неразрешающийся cf-hls-opus-media.sndcdn.com; auto пропускает такие test_hosts с предупреждением
 - discord voice: добавлен диапазон 66.22.216.0/23
+- all-best: Discord voice переведён на udp-fake с режимом first
 
 ## 0.26.0
 - kestrel-menu: управление сервисом (запуск, остановка, рестарт, enable, disable, установка)

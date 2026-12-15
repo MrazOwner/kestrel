@@ -147,7 +147,7 @@ Enter — выбранный домен, `a` — все, `e` — редакти�
 | YouTube, TLS | `split(at=midsld) -> disorder(at=midsld)` | `youtube-best.toml` |
 | SoundCloud, TLS | `ipfrag(abs:64)` | `soundcloud-best.toml` |
 | Discord, TLS | `multisplit(at=midsld, repeats=3) -> disorder` | `discord-best.toml` |
-| Discord, голос | `udp-fake(active_discord, repeats=4)` на 19294-19344, 50000-50100; `first` включает fake только на первом пакете потока; в списке также Google-диапазоны голосовых серверов (34.x/35.x), а TCP voice-порты 2087/2053/2083/2096/8443 добавлены в `discord_tls` | `all-best.toml` |
+| Discord, голос | `udp-fake(active_discord, repeats=4, first)` на 19294-19344, 50000-50100; `first` отправляет fake только на первом пакете потока; в списке также Google-диапазоны голосовых серверов (34.x/35.x), а TCP voice-порты 2087/2053/2083/2096/8443 добавлены в `discord_tls` | `all-best.toml` |
 | Discord, STUN | `udp-fake(stun2, repeats=6)` на UDP/443 | `discord-best.toml` |
 | Всё сразу | все профили вместе | `examples/proven/all-best.toml` |
 
