@@ -10,7 +10,6 @@ api-auth.soundcloud.com
 api-v2.soundcloud.com
 assets.web.soundcloud.cloud
 cf-hls-media.sndcdn.com
-cf-hls-opus-media.sndcdn.com
 d15wdfb2rw9n2y.cloudfront.net
 d1hcxlifzhxzha.cloudfront.net
 d1ws1c3tu8ejje.cloudfront.net

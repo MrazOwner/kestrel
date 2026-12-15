@@ -8,10 +8,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <cctype>
-#include <chrono>
-#include <cmath>
-#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -846,6 +842,11 @@ int run_auto(int argc, char** argv, const GlobalOpts& /*global*/) {
     exec_argv.push_back(nullptr);
     ::execv(script.c_str(), exec_argv.data());
     std::fprintf(stderr, "kestrel: cannot execute %s: %s\n", script.c_str(), std::strerror(errno));
+    return 1;
+  }
+  if (database->test_type == "tls_handshake" &&
+      filter_resolvable_hosts(database->test_hosts) == 0) {
+    std::fputs("kestrel: no test hosts resolve; check the strategy database\n", stderr);
     return 1;
   }
   const bool service_was_active = !options.no_service && service_active();

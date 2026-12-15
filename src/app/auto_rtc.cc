@@ -1,5 +1,6 @@
 #include "app/auto_rtc.h"
 
+#include <netdb.h>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -129,6 +130,37 @@ std::string detect_active_rtc_endpoint_impl() {
 }
 
 }  // namespace
+
+namespace {
+
+bool host_resolves(const std::string& host) {
+  addrinfo hints{};
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  addrinfo* addresses = nullptr;
+  const int code = ::getaddrinfo(host.c_str(), "443", &hints, &addresses);
+  if (addresses != nullptr) {
+    ::freeaddrinfo(addresses);
+  }
+  return code == 0;
+}
+
+}  // namespace
+
+std::size_t filter_resolvable_hosts(std::vector<std::string>& hosts) {
+  std::vector<std::string> kept;
+  kept.reserve(hosts.size());
+  for (const std::string& host : hosts) {
+    if (host.find(':') != std::string::npos || host_resolves(host)) {
+      kept.push_back(host);
+    } else {
+      std::fprintf(stderr, "kestrel: skipping test host '%s': DNS does not resolve\n",
+                   host.c_str());
+    }
+  }
+  hosts = std::move(kept);
+  return hosts.size();
+}
 
 std::string detect_active_rtc_endpoint() {
   return detect_active_rtc_endpoint_impl();

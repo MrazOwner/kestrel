@@ -15,6 +15,7 @@
 ## Unreleased
 - udp-fake: режим first отправляет fake только на первом пакете UDP-потока
 - soundcloud: playback.media-streaming.soundcloud.cloud и *.soundcloud.cloud добавлены в список и автотест
+- soundcloud: удалён неразрешающийся cf-hls-opus-media.sndcdn.com; auto пропускает такие test_hosts с предупреждением
 
 ## 0.26.0
 - kestrel-menu: управление сервисом (запуск, остановка, рестарт, enable, disable, установка)
