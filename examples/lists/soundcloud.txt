@@ -24,3 +24,6 @@ soundcloud.com
 www.soundcloud.com
 sndcdn.com
 soundcloud.app.goo.gl
+*.soundcloud.cloud
+*.media-streaming.soundcloud.cloud
+media-streaming.soundcloud.cloud

@@ -14,6 +14,7 @@
 
 ## Unreleased
 - udp-fake: режим first отправляет fake только на первом пакете UDP-потока
+- soundcloud: playback.media-streaming.soundcloud.cloud и *.soundcloud.cloud добавлены в список и автотест
 
 ## 0.26.0
 - kestrel-menu: управление сервисом (запуск, остановка, рестарт, enable, disable, установка)

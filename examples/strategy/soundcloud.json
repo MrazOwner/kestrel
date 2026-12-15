@@ -14,7 +14,9 @@
     "cf-hls-opus-media.sndcdn.com",
     "d15wdfb2rw9n2y.cloudfront.net",
     "d1hcxlifzhxzha.cloudfront.net",
-    "d1ws1c3tu8ejje.cloudfront.net"
+    "d1ws1c3tu8ejje.cloudfront.net",
+    "playback.media-streaming.soundcloud.cloud",
+    "assets.web.soundcloud.cloud"
   ],
   "test_type": "tls_handshake",
   "attempts": 3,
