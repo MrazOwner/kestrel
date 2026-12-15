@@ -26,3 +26,4 @@
 35.240.0.0/13
 # Additional Discord voice/Cloudflare ranges.
 66.22.196.0/22
+66.22.216.0/23
