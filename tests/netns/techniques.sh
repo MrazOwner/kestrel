@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Stage-3 techniques on a loopback topology (no root, no router):
-#   * tlsrec: refused on-path (it would add 5 bytes and break TCP seq), so the
-#     server receives the original ClientHello untouched;
+#   * tlsrec: on-path record split; the server receives two valid TLS records
+#     (+5 bytes), while client-side ACK translation is only exercised by unit
+#     tests here (NFQUEUE mangle is refused in user namespaces);
 #   * oob: the out-of-window URG byte does not enter the server stream;
 #   * fake: the client-side fake has the requested mutations (no ACK flag and a
 #     TCP timestamp option) while the server still gets the real ClientHello.

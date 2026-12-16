@@ -835,10 +835,7 @@ do = "split(at=sni_mid) -> split(at=sni_mid+3) -> disorder"
   CHECK_EQ(total, hello.size());
 }
 
-TEST(pipeline_refuses_on_path_tlsrec) {
-  // On-path tlsrec adds a TLS record header (5 bytes), shifting the server's
-  // rcv_nxt while the client keeps its seq; the next client segment would lose
-  // its first bytes. It must never be applied on-path.
+TEST(pipeline_tlsrec_translates_seq_and_ack) {
   const auto hello = kestrel::testutil::build_client_hello("www.youtube.com", 1500);
   const std::string text = R"CFG(
 schema_version = 2
@@ -851,13 +848,86 @@ do = "tlsrec(at=sni)"
   const auto config = kestrel::cfg::parse_config(text, "tlsrec.toml");
   CHECK(config.has_value());
   FlowHarness harness(*config);
+  const std::uint32_t client_isn = harness.seq;
   CHECK(harness.feed(slice(hello, 0, 1400), 800) == kestrel::engine::Verdict::hold);
-  harness.feed(slice(hello, 1400, hello.size() - 1400), 900);
-  const auto plans = harness.pipeline.take_plans();
-  CHECK(plans.empty());  // safe refusal: packets pass through untouched
-  const auto explanation = harness.pipeline.last_explanation();
-  CHECK(explanation.has_value());
-  CHECK(explanation->detail.find("not usable on-path") != std::string::npos);
+  CHECK(harness.feed(slice(hello, 1400, hello.size() - 1400), 900) ==
+        kestrel::engine::Verdict::hold);
+  auto plans = harness.pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].seq_delta, 5u);
+  CHECK(plans[0].emissions.size() >= 2u);
+  const auto registered = harness.pipeline.take_tlsrec_flows();
+  CHECK_EQ(registered.size(), 1u);
+  CHECK_EQ(registered[0].sport, 50000u);
+  CHECK_EQ(harness.pipeline.stats().tlsrec_flows, 1u);
+  // Subsequent client data gets seq += 5.
+  const std::uint32_t data_seq = harness.seq;
+  const auto data = harness.feed({1, 2, 3, 4}, 910);
+  CHECK(data == kestrel::engine::Verdict::accept);
+  const auto rewritten = harness.pipeline.take_replacement(910);
+  CHECK(rewritten.has_value());
+  const auto rewritten_view = kestrel::pkt::parse(*rewritten);
+  CHECK(rewritten_view.has_value());
+  const auto rewritten_tcp = kestrel::pkt::tcp_parse(
+      rewritten_view->l4_bytes(), rewritten_view->l3_len - rewritten_view->l4_offset);
+  CHECK(rewritten_tcp.has_value());
+  CHECK_EQ(rewritten_tcp->seq, data_seq + 5u);
+  CHECK_EQ(harness.pipeline.stats().tlsrec_seq_rewrites, 1u);
+
+  // Pure client ACK also carries the shifted snd_nxt.
+  kestrel::pkt::BuildSpec ack_spec;
+  ack_spec.version = kestrel::pkt::IpVersion::v4;
+  ack_spec.src = {10, 0, 0, 1};
+  ack_spec.dst = {10, 0, 0, 2};
+  ack_spec.sport = 50000;
+  ack_spec.dport = 443;
+  ack_spec.seq = harness.seq;
+  ack_spec.ack = 5000;
+  ack_spec.flags = 0x10;
+  const auto ack_packet = kestrel::pkt::build_tcp(ack_spec);
+  CHECK(ack_packet.has_value());
+  const auto ack_view = kestrel::pkt::parse(*ack_packet);
+  CHECK(ack_view.has_value());
+  CHECK(harness.pipeline.on_packet(*ack_view, 911, /*egress=*/true) ==
+        kestrel::engine::Verdict::accept);
+  const auto rewritten_ack = harness.pipeline.take_replacement(911);
+  CHECK(rewritten_ack.has_value());
+  const auto rewritten_ack_view = kestrel::pkt::parse(*rewritten_ack);
+  CHECK(rewritten_ack_view.has_value());
+  const auto rewritten_ack_tcp = kestrel::pkt::tcp_parse(
+      rewritten_ack_view->l4_bytes(), rewritten_ack_view->l3_len - rewritten_ack_view->l4_offset);
+  CHECK(rewritten_ack_tcp.has_value());
+  CHECK_EQ(rewritten_ack_tcp->seq, harness.seq + 5u);
+
+  // Server ACK for the rewritten ClientHello is shifted back by 5.
+  kestrel::pkt::BuildSpec server_spec;
+  server_spec.version = kestrel::pkt::IpVersion::v4;
+  server_spec.src = {10, 0, 0, 2};
+  server_spec.dst = {10, 0, 0, 1};
+  server_spec.sport = 443;
+  server_spec.dport = 50000;
+  server_spec.seq = 5000;
+  server_spec.ack = client_isn + static_cast<std::uint32_t>(hello.size()) + 5u;
+  server_spec.flags = 0x18;
+  const std::vector<std::uint8_t> server_payload = {9, 9};
+  server_spec.payload = server_payload;
+  const auto server_packet = kestrel::pkt::build_tcp(server_spec);
+  CHECK(server_packet.has_value());
+  const auto server_view = kestrel::pkt::parse(*server_packet);
+  CHECK(server_view.has_value());
+  CHECK(harness.pipeline.on_packet(*server_view, 912, /*egress=*/false) ==
+        kestrel::engine::Verdict::accept);
+  const auto rewritten_server = harness.pipeline.take_replacement(912);
+  CHECK(rewritten_server.has_value());
+  const auto rewritten_server_view = kestrel::pkt::parse(*rewritten_server);
+  CHECK(rewritten_server_view.has_value());
+  const auto rewritten_server_tcp =
+      kestrel::pkt::tcp_parse(rewritten_server_view->l4_bytes(),
+                              rewritten_server_view->l3_len - rewritten_server_view->l4_offset);
+  CHECK(rewritten_server_tcp.has_value());
+  CHECK_EQ(rewritten_server_tcp->ack, client_isn + static_cast<std::uint32_t>(hello.size()));
+  CHECK_EQ(rewritten_server_tcp->seq, 5000u);
+  CHECK_EQ(harness.pipeline.stats().tlsrec_ack_rewrites, 1u);
 }
 
 TEST(pipeline_midsld_split_breaks_the_hostname) {

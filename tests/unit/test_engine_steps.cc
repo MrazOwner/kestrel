@@ -135,9 +135,7 @@ TEST(engine_steps_seqovl_prefixes_the_payload) {
   CHECK(plan.reason.find("seqovl=4") != std::string::npos);
 }
 
-TEST(engine_steps_tlsrec_is_refused_on_path) {
-  // Splitting a record adds a 5-byte header, which desynchronises TCP seq: the
-  // plan must be refused instead of corrupting the connection.
+TEST(engine_steps_tlsrec_builds_a_record_split_stream) {
   const auto record = kestrel::testutil::build_client_hello("tlsrec.example");
   auto spec = step_spec(0);
   spec.payload = record;
@@ -149,8 +147,24 @@ TEST(engine_steps_tlsrec_is_refused_on_path) {
   auto tlsrec_step = step(kestrel::cfg::StepKind::tlsrec);
   tlsrec_step.at = "abs:60";
   kestrel::engine::PendingPlan plan;
-  CHECK(!kestrel::engine::build_plan({tlsrec_step}, *view, std::nullopt, 8, plan));
-  CHECK(plan.reason.find("not usable on-path") != std::string::npos);
+  CHECK(kestrel::engine::build_stream_plan({tlsrec_step}, *view, record, std::nullopt,
+                                           std::string_view("tlsrec.example").size(), 8, plan,
+                                           "tlsrec.example"));
+  CHECK_EQ(plan.seq_delta, 5u);
+  CHECK(plan.reason.find("tlsrec@60") != std::string::npos);
+  const auto split = kestrel::l7::split_tls_record(record, 60);
+  CHECK(split.has_value());
+  std::vector<std::uint8_t> wire;
+  for (const auto& emission : plan.emissions) {
+    const auto parsed = kestrel::pkt::parse(emission.bytes);
+    CHECK(parsed.has_value());
+    const auto payload = parsed->payload();
+    wire.insert(wire.end(), payload.begin(), payload.end());
+  }
+  std::vector<std::uint8_t> expected = split->first;
+  expected.insert(expected.end(), split->second.begin(), split->second.end());
+  CHECK(wire == expected);
+  CHECK_EQ(wire.size(), record.size() + 5);
 }
 
 TEST(engine_steps_oob_emits_urgent_out_of_window_byte) {

@@ -33,10 +33,19 @@ def main() -> int:
     received = bytes.fromhex((work / "server-received.hex").read_text().strip())
 
     if mode == "tlsrec":
-        # On-path tlsrec is refused: the record split adds 5 bytes and breaks
-        # TCP sequencing, so the server must receive the original stream intact.
-        if received != sent:
-            errors.append("tlsrec must be refused: server stream differs from the sent one")
+        # On-path tlsrec splits the ClientHello into two TLS records (+5 bytes).
+        # The server must receive exactly that rewritten stream. In a user
+        # namespace the kernel refuses NFQUEUE packet replacement, so client
+        # completion is not asserted here; the real-host path is covered by the
+        # seq/ack translation unit tests.
+        sent_records = records(sent)
+        wire_records = records(received)
+        if len(sent_records) != 1 or len(wire_records) != 2:
+            errors.append("tlsrec must produce two TLS records on the server side")
+        elif wire_records[0] + wire_records[1] != sent_records[0]:
+            errors.append("tlsrec record payloads do not reassemble to the ClientHello")
+        elif len(received) != len(sent) + 5:
+            errors.append("tlsrec wire stream must be exactly 5 bytes longer")
     elif mode == "oob":
         if received != sent:
             errors.append("server stream differs from the sent ClientHello")

@@ -19,7 +19,7 @@ step:accept|done|4|—|терминальный: пропустить без д�
 step:ttl|done|6|ttl=N|переписать hop limit реального пакета без fake|src/desync/desync_ttl.cc
 step:seqovl|done|6|overlap=N, pattern=hex|prefix-сегмент с seq-N и decoy-байтами + реальный payload|src/desync/desync_seqovl.cc
 step:oob|done|6|pattern=hex|1 байт вне окна через URG (DPI видит, сервер отбрасывает)|src/engine/engine_steps.cc
-step:tlsrec|done|6|at=...|ClientHello разрезается на 2 валидные TLS-записи|src/l7/l7_tls_rec.cc
+step:tlsrec|done|7|at=...|ClientHello разрезается на 2 валидные TLS-записи; on-path с трансляцией TCP seq/ack (экспериментально)|src/engine/engine_steps.cc
 step:wssize|done|6|window=N|переписать TCP window реального пакета|src/packets/pkt_rewrite.cc
 step:mss|done|6|mss=N|переписать/вставить MSS-опцию в SYN|src/packets/pkt_rewrite.cc
 step:dup|done|6|repeats=N|N копий: N-1 с TTL=1 (DPI видит, сервер нет), последняя нормальная|src/desync/desync_dup.cc

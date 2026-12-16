@@ -14,6 +14,13 @@
 
 ## Unreleased
 
+## 0.28.0
+- tlsrec: on-path разбиение TLS-записи с трансляцией TCP seq/ack (экспериментально, не в all-best)
+- tlsrec: входящая очередь ограничена flow через nft-сеты tlsrec_flows4/6
+- tlsrec: трансляция SACK и счётчики tlsrec_flows/seq/ack rewrites
+- tlsrec: host e2e тест scripts/tlsrec-host-test.sh
+- проверка tlsrec на реальном хосте: две TLS-записи и приём 200 КБ ответа
+
 ## 0.27.1
 - all-best: Discord voice возвращён на udp-fake repeats=6 ttl=6 на каждом пакете
 - voice guard и режим first оставлены как экспериментальные опции

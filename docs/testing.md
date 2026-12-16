@@ -56,10 +56,11 @@ DPI simulator modes (`tests/lab/dpi_sim.cc`):
 - `string` - cheap string-matching DPI: blocked host found anywhere in a packet;
 - `reassembling` - passively buffers the TCP stream and drops the packet that
   completes a blocked ClientHello (retransmissions stay blocked); parses the first
-  TLS record only, so `tlsrec` record splits are not followed;
-Note: on-path `tlsrec` is intentionally NOT supported: splitting one TLS record
-adds a 5-byte header, which desynchronises TCP sequence numbers (works only in a
-SOCKS-style proxy that rewrites the whole stream). Use split/seqovl instead.
+  TLS record only, so `tlsrec` record splits are not followed.
+Note: on-path `tlsrec` is experimental and requires the initial user namespace
+for NFQUEUE packet replacement; it is covered by unit tests and by the
+host-side `scripts/tlsrec-host-test.sh` end-to-end script, not by the
+user-namespace lab yet.
 
 - the lab also emulates the network path: packets with TTL <= 16 never reach the
   server (`--drop-low-ttl`), so fake packets with low TTL die on the way exactly

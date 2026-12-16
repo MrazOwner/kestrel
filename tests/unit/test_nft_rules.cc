@@ -116,3 +116,24 @@ TEST(nft_rules_queues_inbound_udp_only_with_voice_guard) {
   CHECK(with_guard.find("in udp sport { 19294-19344, 50000 } counter queue num 1 bypass") !=
         std::string::npos);
 }
+
+TEST(nft_rules_queues_inbound_tcp_for_tlsrec) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::Strategy rec;
+  rec.name = "rec";
+  rec.l7 = kestrel::cfg::L7::tls;
+  rec.dports = {443};
+  kestrel::cfg::Step step;
+  step.kind = kestrel::cfg::StepKind::tlsrec;
+  step.at = "sni";
+  rec.steps = {step};
+  config.strategies.push_back(rec);
+
+  const std::string rules = kestrel::nfq::render_ruleset(config);
+  CHECK(rules.find("add set inet kestrel tlsrec_flows4 { type ipv4_addr . inet_service;") !=
+        std::string::npos);
+  CHECK(rules.find("in_pre ip daddr . tcp dport @tlsrec_flows4 tcp sport { 443 } counter queue num "
+                   "1 bypass") != std::string::npos);
+  CHECK(rules.find("in_pre ip6 daddr . tcp dport @tlsrec_flows6 tcp sport { 443 }") !=
+        std::string::npos);
+}

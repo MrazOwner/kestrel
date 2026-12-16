@@ -41,6 +41,12 @@ void FlowTable::erase(const pkt::FlowKey& key) {
 std::size_t FlowTable::evict_expired(std::uint64_t now_ms, std::uint64_t ttl_ms) {
   std::size_t removed = 0;
   for (auto it = flows_.begin(); it != flows_.end();) {
+    // tlsrec keeps per-flow seq/ack translation state; dropping it on idle
+    // would break the next packet of a long-lived HTTPS connection.
+    if (it->second.seq_translate) {
+      ++it;
+      continue;
+    }
     const bool expired =
         now_ms > it->second.last_activity_ms && (now_ms - it->second.last_activity_ms) > ttl_ms;
     if (expired) {

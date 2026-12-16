@@ -975,7 +975,8 @@ def key_hints(theme, hints, width):
 # ---------------------------------------------------------------------------
 
 VERSIONS = [
-    ("v0.27.1", "2026-12-15", "HEAD", "current", "stable voice recipe"),
+    ("v0.28.0", "2026-12-16", "HEAD", "current", "tlsrec experimental"),
+    ("v0.27.1", "2026-12-15", "ed1c24b", "stable", "stable voice recipe"),
     ("v0.27.0", "2026-12-15", "22e45e1", "stable", "voice guard + first"),
     ("v0.26.0", "2026-12-15", "378b815", "stable", "auto + menu + updates"),
     ("v0.25.0", "2026-12-12", "f97eb9b", "stable", "discord voice fake"),
@@ -1131,7 +1132,7 @@ class App:
                 first = proc.stdout.strip().splitlines()[0].split()
                 if len(first) >= 2 and version_tuple(first[1]):
                     return "v" + first[1].lstrip("v")
-        return "v0.27.1"
+        return "v0.28.0"
 
     def _run(self, argv, timeout=6):
         try:
@@ -2561,7 +2562,12 @@ class App:
         if self.versions_error:
             header.insert(2, th.style(self.versions_error[:bw - 4], fg=th.c_warn))
         rows = [th.style("  version   date        commit   track      note", fg=th.c_muted)]
-        for idx, tag in enumerate(tags):
+        # Keep the picker inside short terminals: scroll a window around the
+        # cursor instead of printing every release tag.
+        visible = max(4, height - 12)
+        start = max(0, self.ver_cursor - visible + 1)
+        start = min(start, max(0, len(tags) - visible))
+        for idx, tag in enumerate(tags[start:start + visible], start=start):
             ver, date, commit, track, note = self.version_meta(tag)
             sel = idx == self.ver_cursor
             mark = th.style("❯ ", fg=th.c_accent_hi, bold=True) if sel else "  "

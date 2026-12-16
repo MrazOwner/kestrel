@@ -26,4 +26,12 @@ namespace kestrel::pkt {
 // In-place TCP sequence number update. Call recompute_checksums afterwards.
 [[nodiscard]] Result<void> set_tcp_seq(std::span<std::uint8_t> packet, std::uint32_t seq);
 
+// In-place TCP acknowledgment number update. Call recompute_checksums afterwards.
+[[nodiscard]] Result<void> set_tcp_ack(std::span<std::uint8_t> packet, std::uint32_t ack);
+
+// Translates SACK block edges that acknowledge client bytes after `rewrite_start`
+// by -delta, then recomputes checksums. Used on server->client packets for tlsrec.
+[[nodiscard]] Result<void> translate_tcp_sack(std::span<std::uint8_t> packet, std::uint32_t delta,
+                                              std::uint32_t rewrite_start);
+
 }  // namespace kestrel::pkt

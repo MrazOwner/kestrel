@@ -20,6 +20,7 @@
 #include "packets/pkt_flow.h"
 #include "packets/pkt_ipv4.h"
 #include "packets/pkt_ipv6.h"
+#include "packets/pkt_rewrite.h"
 #include "packets/pkt_tcp.h"
 #include "quic/quic_crypto.h"
 #include "util/checksum.h"
@@ -191,6 +192,19 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         ++flow->udp_ingress_packets;
         flow->udp_stall_seen = false;
       }
+      if (flow->seq_translate && view.l4 == pkt::L4Proto::tcp) {
+        const auto tcp = pkt::tcp_parse(view.l4_bytes(), view.l3_len - view.l4_offset);
+        if (tcp && pkt::has_flag(tcp->flags, pkt::TcpFlag::ack) &&
+            static_cast<std::int32_t>(tcp->ack - flow->rewrite_start_seq) > 0) {
+          std::vector<std::uint8_t> modified(view.bytes.begin(), view.bytes.end());
+          if (pkt::set_tcp_ack(modified, tcp->ack - flow->seq_delta).has_value() &&
+              pkt::translate_tcp_sack(modified, flow->seq_delta, flow->rewrite_start_seq)
+                  .has_value()) {
+            replacements_[id] = std::move(modified);
+            ++stats_.tlsrec_ack_rewrites;
+          }
+        }
+      }
       const InboundSignal signal = Watch::classify(view);
       if (signal == InboundSignal::reset) {
         fallback_.report_failure(flow->host, now_ms);
@@ -344,7 +358,28 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
 
   if (view.l4 == pkt::L4Proto::tcp && view.payload_len == 0 && egress) {
     const auto syn = pkt::tcp_parse(view.l4_bytes(), view.l3_len - view.l4_offset);
-    if (!syn || !pkt::has_flag(syn->flags, pkt::TcpFlag::syn) || !profile_.has_value()) {
+    if (!syn) {
+      return Verdict::accept;
+    }
+    if (!pkt::has_flag(syn->flags, pkt::TcpFlag::syn)) {
+      // Pure ACK / FIN / keepalive on a tlsrec-translated flow: the client
+      // still uses its original sequence space, so shift seq by +delta.
+      const auto ack_key = pkt::flow_key(view);
+      if (ack_key.has_value()) {
+        FlowState* flow = flows_.find(*ack_key);
+        if (flow != nullptr && flow->seq_translate &&
+            static_cast<std::int32_t>(syn->seq - flow->rewrite_start_seq) >= 0) {
+          std::vector<std::uint8_t> modified(view.bytes.begin(), view.bytes.end());
+          if (pkt::set_tcp_seq(modified, syn->seq + flow->seq_delta).has_value() &&
+              pkt::recompute_checksums(modified).has_value()) {
+            replacements_[id] = std::move(modified);
+            ++stats_.tlsrec_seq_rewrites;
+          }
+        }
+      }
+      return Verdict::accept;
+    }
+    if (!profile_.has_value()) {
       return Verdict::accept;
     }
     MatchInput input = make_match_input(view, syn->dst_port, l7::Proto::unknown, false);
@@ -371,7 +406,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     return Verdict::accept;
   }
 
-  if (view.l4 != pkt::L4Proto::tcp || view.payload_len == 0) {
+  if (view.l4 != pkt::L4Proto::tcp) {
     return Verdict::accept;
   }
 
@@ -399,6 +434,16 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     const std::int32_t payload_len = static_cast<std::int32_t>(view.payload_len);
     const std::int32_t range_len = static_cast<std::int32_t>(flow.desync_len);
     const bool overlaps = relative_seq < range_len && relative_seq + payload_len > 0;
+    if (flow.seq_translate && !overlaps &&
+        static_cast<std::int32_t>(tcp->seq - flow.rewrite_start_seq) >= 0) {
+      std::vector<std::uint8_t> modified(view.bytes.begin(), view.bytes.end());
+      if (pkt::set_tcp_seq(modified, tcp->seq + flow.seq_delta).has_value() &&
+          pkt::recompute_checksums(modified).has_value()) {
+        replacements_[id] = std::move(modified);
+        ++stats_.tlsrec_seq_rewrites;
+      }
+      return Verdict::accept;
+    }
     if (!overlaps || !profile_.has_value()) {
       return Verdict::accept;
     }
@@ -538,6 +583,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       bool has_disorder = false;
       bool has_seqovl = false;
       bool has_multisplit = false;
+      bool has_tlsrec = false;
       bool stream_compatible = true;
       for (const cfg::Step& step : steps) {
         if (step.kind == cfg::StepKind::split) {
@@ -548,6 +594,8 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           has_seqovl = true;
         } else if (step.kind == cfg::StepKind::multisplit) {
           has_multisplit = true;
+        } else if (step.kind == cfg::StepKind::tlsrec) {
+          has_tlsrec = true;
         } else if (step.kind != cfg::StepKind::fake) {
           // tlsrec is refused by build_stream_plan (ADR-9); anything that is not
           // split/disorder/fake keeps the strategy on the legacy path.
@@ -555,7 +603,8 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         }
       }
       const bool multi =
-          (split_steps >= 2 || has_disorder || has_seqovl || has_multisplit) && stream_compatible;
+          (split_steps >= 2 || has_disorder || has_seqovl || has_multisplit || has_tlsrec) &&
+          stream_compatible;
       if (multi) {
         PendingPlan stream_plan;
         if (build_stream_plan(steps, *first_view, flow.reasm.bytes(), flow.sni_offset,
@@ -579,6 +628,18 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
           flow.desync_emissions.reserve(stream_plan.emissions.size());
           for (const Emission& emission : stream_plan.emissions) {
             flow.desync_emissions.push_back(emission.bytes);
+          }
+          if (stream_plan.seq_delta != 0) {
+            flow.seq_translate = true;
+            flow.seq_delta = stream_plan.seq_delta;
+            flow.rewrite_start_seq = first_tcp.has_value() ? first_tcp->seq : tcp->seq;
+            flow.rewrite_end_seq =
+                flow.rewrite_start_seq + static_cast<std::uint32_t>(flow.reasm.size());
+            if (!flow.tlsrec_registered && key.has_value()) {
+              flow.tlsrec_registered = true;
+              tlsrec_flows_.push_back(*key);
+              ++stats_.tlsrec_flows;
+            }
           }
           stats_.fakes_armed += stream_plan.fakes;
           ++stats_.split_plans;
@@ -822,6 +883,22 @@ std::vector<std::uint32_t> Pipeline::take_releases() {
   std::vector<std::uint32_t> result = std::move(releases_);
   releases_.clear();
   return result;
+}
+
+std::vector<pkt::FlowKey> Pipeline::take_tlsrec_flows() {
+  std::vector<pkt::FlowKey> result = std::move(tlsrec_flows_);
+  tlsrec_flows_.clear();
+  return result;
+}
+
+std::optional<std::vector<std::uint8_t>> Pipeline::take_replacement(std::uint32_t id) {
+  const auto position = replacements_.find(id);
+  if (position == replacements_.end()) {
+    return std::nullopt;
+  }
+  std::vector<std::uint8_t> bytes = std::move(position->second);
+  replacements_.erase(position);
+  return bytes;
 }
 
 void Pipeline::release_all() {

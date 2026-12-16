@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 #include <string>
@@ -54,6 +55,16 @@ class Pipeline {
   // Releases everything (shutdown or fatal error).
   void release_all();
 
+  // Returns the replaced packet bytes for an accepted packet, if the pipeline
+  // rewrote it (TCP seq/ack translation). The executor must apply NF_ACCEPT
+  // with these bytes instead of the original packet.
+  [[nodiscard]] std::optional<std::vector<std::uint8_t>> take_replacement(std::uint32_t id);
+
+  // Moves out client-side flow keys that just started tlsrec translation. The
+  // daemon registers them in the nftables set used to scope inbound ACK
+  // translation to these flows only.
+  [[nodiscard]] std::vector<pkt::FlowKey> take_tlsrec_flows();
+
   [[nodiscard]] const Stats& stats() const {
     return stats_;
   }
@@ -87,6 +98,8 @@ class Pipeline {
   Shield shield_;
   Fallback fallback_;
   ExplainLog explain_;
+  std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> replacements_;
+  std::vector<pkt::FlowKey> tlsrec_flows_;
   std::vector<std::uint32_t> releases_;
   std::vector<PendingPlan> plans_;
   Stats stats_;

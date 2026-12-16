@@ -37,6 +37,9 @@ std::string format_text(const Stats& stats) {
   add("blocked", stats.blocked);
   add("voice_stalls", stats.voice_stalls);
   add("voice_rearms", stats.voice_rearms);
+  add("tlsrec_flows", stats.tlsrec_flows);
+  add("tlsrec_seq_rewrites", stats.tlsrec_seq_rewrites);
+  add("tlsrec_ack_rewrites", stats.tlsrec_ack_rewrites);
   add("explanations", stats.explanations);
   return out;
 }

@@ -23,6 +23,9 @@ struct PendingPlan {
   std::uint32_t delay_after_first_us{0};
   // Number of fake packets the plan contains (reported as fakes_armed).
   std::size_t fakes{0};
+  // Bytes added to the client byte stream by the plan (tlsrec: +5 per record
+  // split). The pipeline uses it to arm seq/ack translation for the flow.
+  std::uint32_t seq_delta{0};
   std::string reason;
 };
 

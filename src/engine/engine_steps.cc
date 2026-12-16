@@ -439,6 +439,7 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   bool disorder = false;
   std::vector<const cfg::Step*> fake_steps;
   const cfg::Step* seqovl_step = nullptr;
+  const cfg::Step* tlsrec_step = nullptr;
 
   for (const cfg::Step& step : steps) {
     switch (step.kind) {
@@ -489,15 +490,51 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
         }
         break;
       }
-      case cfg::StepKind::tlsrec:
-        plan.reason = "tlsrec is not usable on-path; use split/seqovl";
-        return false;
+      case cfg::StepKind::tlsrec: {
+        if (tlsrec_step != nullptr) {
+          plan.reason = "only one tlsrec step is supported";
+          return false;
+        }
+        tlsrec_step = &step;
+        break;
+      }
       default:
         plan.reason = "step is not supported in the stream plan";
         return false;
     }
   }
 
+  std::vector<std::uint8_t> wire_stream(stream.begin(), stream.end());
+  std::uint32_t seq_delta = 0;
+  std::size_t tlsrec_cut = 0;
+  if (tlsrec_step != nullptr) {
+    if (seqovl_step != nullptr) {
+      plan.reason = "tlsrec cannot be combined with seqovl";
+      return false;
+    }
+    for (const cfg::Step& step : steps) {
+      if (step.kind != cfg::StepKind::tlsrec && step.kind != cfg::StepKind::fake) {
+        plan.reason = "tlsrec currently supports only fake before it";
+        return false;
+      }
+    }
+    const auto position =
+        split::resolve_position(tlsrec_step->at, sni_offset, stream.size(), sni_len, host);
+    if (!position.has_value()) {
+      plan.reason = "tlsrec position '" + tlsrec_step->at + "' does not resolve";
+      return false;
+    }
+    const auto record_split = l7::split_tls_record(stream, *position);
+    if (!record_split.has_value()) {
+      plan.reason = record_split.error().message;
+      return false;
+    }
+    wire_stream = record_split->first;
+    wire_stream.insert(wire_stream.end(), record_split->second.begin(), record_split->second.end());
+    seq_delta = 5;
+    tlsrec_cut = *position;
+    cuts.push_back(tlsrec_cut);
+  }
   std::sort(cuts.begin(), cuts.end());
   cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
 
@@ -506,7 +543,8 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
     return false;
   }
   const split::Order order = disorder ? split::Order::disorder : split::Order::forward;
-  const auto stream_plan = split::plan_tcp_stream(first_packet, stream, cuts, order, disorder_from);
+  const auto stream_plan =
+      split::plan_tcp_stream(first_packet, wire_stream, cuts, order, disorder_from);
   if (!stream_plan) {
     plan.reason = stream_plan.error().message;
     return false;
@@ -613,6 +651,10 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   if (seqovl_step != nullptr) {
     reason += ",seqovl=" + str::from_u64(seqovl_step->overlap);
   }
+  if (tlsrec_step != nullptr) {
+    reason += ",tlsrec@" + str::from_u64(tlsrec_cut);
+  }
+  plan.seq_delta = seq_delta;
   plan.reason = reason + " parts=" + str::from_u64(stream_plan->emissions.size());
   return true;
 }

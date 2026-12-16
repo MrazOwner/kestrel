@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <vector>
 
 #include "configs/cfg_model.h"
 #include "packets/pkt.h"
@@ -25,9 +26,17 @@ struct NfqStats {
 
 enum class Verdict : std::uint8_t { accept = 0, drop = 1, hold = 2 };
 
+// A decider may return replacement bytes together with `accept`: the packet is
+// delivered with its payload replaced (used for TCP seq/ack translation). An
+// empty `bytes` means an ordinary accept/drop/hold verdict.
+struct Decision {
+  Verdict verdict{Verdict::accept};
+  std::vector<std::uint8_t> bytes;
+};
+
 // Called from the netlink callback for every parsable packet. Returning `hold`
 // leaves the packet queued in the kernel until accept(id) is called.
-using Decider = Verdict (*)(void* user, const pkt::PktView& view, std::uint32_t id, bool egress);
+using Decider = Decision (*)(void* user, const pkt::PktView& view, std::uint32_t id, bool egress);
 
 // Owns one netlink handle and both queues (egress + ingress). One file
 // descriptor serves both queues, so a single poll loop is enough.

@@ -47,6 +47,13 @@ struct FlowState {
   // Full-stream plan (multi-split): replayed as-is for retransmissions.
   std::uint32_t desync_base_seq{0};
   std::vector<std::vector<std::uint8_t>> desync_emissions;
+  // tlsrec adds bytes to the client stream: translate client seq by +delta and
+  // server ACKs by -delta for the lifetime of the connection.
+  bool seq_translate{false};
+  std::uint32_t seq_delta{0};
+  std::uint32_t rewrite_start_seq{0};
+  std::uint32_t rewrite_end_seq{0};
+  bool tlsrec_registered{false};
   // Voice/rtc watchdog state for UDP flows.
   bool udp_watch{false};
   std::uint64_t udp_first_ms{0};

@@ -129,7 +129,7 @@ QUIC-специфичные split/disorder внутри потока. Это v1.
 
 ## ADR-9. On-path tlsrec is not supported
 
-Status: accepted (2026-12-12).
+Status: superseded by ADR-10 (2026-12-16).
 
 `tlsrec` splits one TLS handshake record into two valid records, which adds a
 5-byte record header to the byte stream. On an on-path transparent intercept the
@@ -145,3 +145,42 @@ Anti-DPI record-level tricks must preserve the byte count (split/seqovl/fake).
 
 Consequences: `dpi="reassembling"` no longer rewrites split into tlsrec; the
 lab scenario and the netns assertion were updated to expect the refusal.
+
+## ADR-10. On-path tlsrec with seq/ack translation (experimental)
+
+Status: experimental (2026-12-16); supersedes ADR-9 for opt-in configs.
+
+ADR-9 assumed that the +5-byte TLS record header cannot be reconciled with TCP.
+The new implementation keeps per-flow translation state and rewrites the four
+numbers that shift:
+
+- client -> server: `seq += delta` for every segment after the rewritten
+  ClientHello; retransmissions of the ClientHello replay the rewritten records;
+- server -> client: `ack -= delta` for ACKs after the rewrite start; server
+  sequence numbers are unchanged.
+
+The executor gains an `NF_ACCEPT` verdict with replacement bytes. Inbound TCP
+for tlsrec strategies is queued at prerouting raw (`in_pre`) so the translated
+ACK is visible to conntrack and the client. Only flows that actually started
+tlsrec are queued: the daemon adds the post-NAT client address/port to the
+dynamic nftables set `tlsrec_flows4`/`tlsrec_flows6` (1h timeout) before emitting
+the plan. `FlowState` stores `seq_delta`, `rewrite_start_seq` and
+`seq_translate`; translated flows are exempt from normal idle eviction so a
+long-lived connection keeps its offset (the flow table remains bounded by its
+4096-entry capacity).
+
+Decision: opt-in, experimental. Only a single `tlsrec(at=...)` step (optionally
+preceded by `fake`) is supported. Not enabled in `all-best`; no auto candidate
+uses it yet.
+
+Known limitations (must be addressed before recommending it):
+- NFQUEUE packet replacement is refused by the kernel outside the initial user
+  namespace (`nfqnl_mangle` returns EPERM), so it does not work in rootless
+  containers/user namespaces;
+- server->client SACK block edges are translated together with ACK; client->server
+  SACK blocks acknowledge unchanged server sequence numbers;
+- the nftables set element has a 1h timeout; an idle tlsrec connection longer
+  than that would lose inbound ACK translation (new elements are added only on
+  the initial plan);
+- translated flows are kept until flow-table pressure, not normal idle expiry;
+- no lab scenario has been added yet; unit tests cover the plan and translation.

@@ -184,4 +184,67 @@ Result<void> set_tcp_seq(std::span<std::uint8_t> packet, std::uint32_t seq) {
   return {};
 }
 
+Result<void> translate_tcp_sack(std::span<std::uint8_t> packet, std::uint32_t delta,
+                                std::uint32_t rewrite_start) {
+  const auto parsed = parse(std::span<const std::uint8_t>(packet.data(), packet.size()));
+  if (!parsed) {
+    return std::unexpected(parsed.error());
+  }
+  if (parsed->l4 != L4Proto::tcp) {
+    return fail(Err::runtime, "rewrite: SACK translation needs TCP");
+  }
+  const auto tcp = tcp_parse(parsed->l4_bytes(), parsed->l3_len - parsed->l4_offset);
+  if (!tcp) {
+    return std::unexpected(tcp.error());
+  }
+  const std::size_t tcp_offset = parsed->l4_offset;
+  std::size_t option = tcp_offset + k_tcp_min_header;
+  const std::size_t options_end = tcp_offset + tcp->header_len;
+  while (option < options_end) {
+    const std::uint8_t kind = packet[option];
+    if (kind == 0) {
+      break;
+    }
+    if (kind == 1) {
+      ++option;
+      continue;
+    }
+    if (option + 2 > options_end) {
+      break;
+    }
+    const std::uint8_t length = packet[option + 1];
+    if (length < 2 || option + length > options_end) {
+      break;
+    }
+    if (kind == 5) {
+      std::size_t block = option + 2;
+      while (block + 8 <= option + length) {
+        const std::uint32_t left = bytes::load_be32(packet.data() + block);
+        const std::uint32_t right = bytes::load_be32(packet.data() + block + 4);
+        const std::uint32_t new_left =
+            static_cast<std::int32_t>(left - rewrite_start) > 0 ? left - delta : left;
+        const std::uint32_t new_right =
+            static_cast<std::int32_t>(right - rewrite_start) > 0 ? right - delta : right;
+        bytes::store_be32(packet.data() + block, new_left);
+        bytes::store_be32(packet.data() + block + 4, new_right);
+        block += 8;
+      }
+    }
+    option += length;
+  }
+  return recompute_checksums(packet);
+}
+
+Result<void> set_tcp_ack(std::span<std::uint8_t> packet, std::uint32_t ack) {
+  const auto parsed = parse(std::span<const std::uint8_t>(packet.data(), packet.size()));
+  if (!parsed) {
+    return std::unexpected(parsed.error());
+  }
+  if (parsed->l4 != L4Proto::tcp) {
+    return fail(Err::runtime, "rewrite: packet has no TCP header");
+  }
+  bytes::store_be32(packet.data() + parsed->l4_offset + 8, ack);
+  return {};
+}
+
 }  // namespace kestrel::pkt

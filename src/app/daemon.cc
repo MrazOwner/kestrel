@@ -1,5 +1,6 @@
 #include "app/daemon.h"
 
+#include <arpa/inet.h>
 #include <poll.h>
 #include <unistd.h>
 
@@ -84,7 +85,7 @@ struct Decider {
   capture::Capture* capture{nullptr};
 };
 
-nfq::Verdict decide(void* user, const pkt::PktView& view, std::uint32_t id, bool egress) {
+nfq::Decision decide(void* user, const pkt::PktView& view, std::uint32_t id, bool egress) {
   auto& decider = *static_cast<Decider*>(user);
   const std::uint64_t explanations_before = decider.pipeline->stats().explanations;
   const engine::Verdict verdict = decider.pipeline->on_packet(view, id, egress);
@@ -95,15 +96,23 @@ nfq::Verdict decide(void* user, const pkt::PktView& view, std::uint32_t id, bool
     }
     decider.capture->on_packet(view.bytes, egress, decision, time::monotonic_ms() * 1000);
   }
+  nfq::Decision decision;
   switch (verdict) {
-    case engine::Verdict::accept:
-      return nfq::Verdict::accept;
+    case engine::Verdict::accept: {
+      decision.verdict = nfq::Verdict::accept;
+      if (auto replaced = decider.pipeline->take_replacement(id); replaced.has_value()) {
+        decision.bytes = std::move(*replaced);
+      }
+      break;
+    }
     case engine::Verdict::drop:
-      return nfq::Verdict::drop;
+      decision.verdict = nfq::Verdict::drop;
+      break;
     case engine::Verdict::hold:
-      return nfq::Verdict::hold;
+      decision.verdict = nfq::Verdict::hold;
+      break;
   }
-  return nfq::Verdict::accept;
+  return decision;
 }
 
 const std::string& blackbox_path(const capture::Capture& capture) {
@@ -190,6 +199,46 @@ std::uint64_t execute_plans(std::vector<engine::PendingPlan> plans, nfq::Nfq& qu
                {"dropped", str::from_u64(plan.drop_ids.size())}});
   }
   return emissions_sent;
+}
+
+void register_tlsrec_flows(engine::Pipeline& pipeline, const cfg::Config& config) {
+  const std::vector<pkt::FlowKey> flows = pipeline.take_tlsrec_flows();
+  if (flows.empty()) {
+    return;
+  }
+  std::string script;
+  for (const pkt::FlowKey& key : flows) {
+    char address[INET6_ADDRSTRLEN] = {};
+    const char* set = "tlsrec_flows4";
+    const void* source = key.src.data();
+    if (key.version == pkt::IpVersion::v4) {
+      if (::inet_ntop(AF_INET, source, address, sizeof(address)) == nullptr) {
+        continue;
+      }
+    } else {
+      set = "tlsrec_flows6";
+      if (::inet_ntop(AF_INET6, source, address, sizeof(address)) == nullptr) {
+        continue;
+      }
+    }
+    script.append("add element inet ");
+    script.append(config.table);
+    script.append(" ");
+    script.append(set);
+    script.append(" { ");
+    script.append(address);
+    script.append(" . ");
+    script.append(str::from_u64(key.sport));
+    script.append(" }\n");
+  }
+  if (script.empty()) {
+    return;
+  }
+  const auto registered = nfq::nft_run(script);
+  if (!registered) {
+    log_warn(log::Sub::nft, log::Event::nfq_error,
+             "cannot register tlsrec flow in nftables: " + registered.error().message);
+  }
 }
 
 void release_held(nfq::Nfq& queue, engine::Pipeline& pipeline) {
@@ -380,6 +429,7 @@ int run_daemon(const cfg::CompiledConfig& compiled, const DaemonOptions& options
         }
       }
     }
+    register_tlsrec_flows(pipeline, config);
     emissions_sent +=
         execute_plans(pipeline.take_plans(), **queue, emitter.has_value() ? &*emitter : nullptr);
     accept_releases(**queue, pipeline.take_releases());

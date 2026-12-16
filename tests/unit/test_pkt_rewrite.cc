@@ -147,3 +147,31 @@ TEST(rewrite_sets_tcp_window_and_mss) {
   CHECK_EQ(mss_tcp->mss, 1200);
   CHECK_EQ(mss_view->payload_len, payload.size());
 }
+
+TEST(rewrite_translates_sack_blocks) {
+  kestrel::pkt::BuildSpec spec = base_spec();
+  spec.seq = 5000;
+  spec.ack = 1000;
+  spec.flags = 0x10;
+  // SACK option: kind=5, len=10, one block [1100, 1200] + two NOPs.
+  std::vector<std::uint8_t> options = {5, 10, 0, 0, 0x04, 0x4c, 0, 0, 0x04, 0xb0, 1, 1};
+  spec.tcp_options = options;
+  auto packet = kestrel::pkt::build_tcp(spec);
+  CHECK(packet.has_value());
+  CHECK(kestrel::pkt::translate_tcp_sack(std::span<std::uint8_t>(packet->data(), packet->size()), 5,
+                                         1000)
+            .has_value());
+  const auto view = kestrel::pkt::parse(*packet);
+  CHECK(view.has_value());
+  const auto tcp = kestrel::pkt::tcp_parse(view->l4_bytes(), view->l3_len - view->l4_offset);
+  CHECK(tcp.has_value());
+  const std::size_t tcp_offset = view->l4_offset;
+  CHECK_EQ(static_cast<std::uint32_t>(
+               (packet->at(tcp_offset + 20 + 2) << 24) | (packet->at(tcp_offset + 20 + 3) << 16) |
+               (packet->at(tcp_offset + 20 + 4) << 8) | packet->at(tcp_offset + 20 + 5)),
+           1095u);
+  CHECK_EQ(static_cast<std::uint32_t>(
+               (packet->at(tcp_offset + 20 + 6) << 24) | (packet->at(tcp_offset + 20 + 7) << 16) |
+               (packet->at(tcp_offset + 20 + 8) << 8) | packet->at(tcp_offset + 20 + 9)),
+           1195u);
+}

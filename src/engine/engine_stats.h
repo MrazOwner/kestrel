@@ -28,6 +28,9 @@ struct Stats {
   std::uint64_t blocked{0};
   std::uint64_t voice_stalls{0};
   std::uint64_t voice_rearms{0};
+  std::uint64_t tlsrec_flows{0};
+  std::uint64_t tlsrec_seq_rewrites{0};
+  std::uint64_t tlsrec_ack_rewrites{0};
   std::uint64_t explanations{0};
 };
 

@@ -142,7 +142,7 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 | `quic-desync` | `ttl`, `repeats`, `at=abs:N`, `pattern` | fake QUIC Initial + IP-фрагментация |
 | `wssize` | `window=N` | переписать TCP window |
 | `mss` | `mss=N` | переписать/вставить MSS в SYN |
-| `tlsrec` | `at=POSITION` | разбить hello на две TLS-записи; на пути не применяется |
+| `tlsrec` | `at=POSITION` | разбить hello на две TLS-записи; экспериментально, с трансляцией TCP seq/ack |
 | `oob` | `at=POSITION` | URG-байт вне окна (экспериментально) |
 | `accept` / `drop` | — | терминальное решение |
 
@@ -303,5 +303,9 @@ QUIC не трогаем: YouTube работает по QUIC, и блокиро�
   split/fake это не лечат.
 - Fake долетает до сервера: это ошибка конфигурации или сети, смотрите
   `kestrel dump` и счётчик `fake_leaks` в `kestrel status`.
-- tlsrec на пути ломает TCP seq, поэтому движок отказывается его применять:
-  используйте `multisplit`/`ipfrag`.
+- `tlsrec` экспериментален: он требует трансляции TCP seq/ack и NFQUEUE-замены
+  пакетов; работает только в начальном user namespace (не в rootless
+  контейнере). Входящий TCP в очередь попадает только для flow, реально
+  начавших tlsrec (динамические nft-сеты `tlsrec_flows4/6`, timeout 1h).
+  SACK-блоки server→client транслируются вместе с ACK. В `all-best` его нет;
+  для продакшена используйте `multisplit`/`ipfrag`.

@@ -7,7 +7,6 @@
 #include <unistd.h>
 
 #include <array>
-#include <cerrno>
 #include <cstring>
 #include <string>
 #include <string_view>
@@ -195,8 +194,15 @@ void Nfq::on_packet(nfq_q_handle* queue, nfq_data* data) {
                {"csum_partial", std::string((skb_info & NFQA_SKB_CSUMNOTREADY) != 0 ? "1" : "0")}});
   }
 
-  const Verdict verdict =
-      decider_ != nullptr ? decider_(user_, *parsed, id, from_egress) : Verdict::accept;
+  const Decision decision =
+      decider_ != nullptr ? decider_(user_, *parsed, id, from_egress) : Decision{};
+  if (!decision.bytes.empty()) {
+    nfq_set_verdict(queue, id, NF_ACCEPT, static_cast<std::uint32_t>(decision.bytes.size()),
+                    decision.bytes.data());
+    ++stats_.accepted;
+    return;
+  }
+  const Verdict verdict = decision.verdict;
 
   switch (verdict) {
     case Verdict::accept:
