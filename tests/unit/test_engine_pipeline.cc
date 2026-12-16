@@ -1108,3 +1108,66 @@ do = "multisplit(at=midsld, repeats=3) -> disorder"
   }
   CHECK_EQ(total, hello.size());
 }
+
+TEST(pipeline_udp_morph_first_and_guard_rotation) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies.clear();
+  kestrel::cfg::BlobPool pool;
+  pool.name = "voice";
+  pool.blob_paths = {"a.bin", "b.bin"};
+  pool.blobs = {std::vector<std::uint8_t>(1200, 0xAA), std::vector<std::uint8_t>(120, 0xBB)};
+  pool.repeats_min = 2;
+  pool.repeats_max = 2;
+  pool.ttl_min = 6;
+  pool.ttl_max = 6;
+  config.blob_pools.push_back(pool);
+  kestrel::cfg::Strategy strategy;
+  strategy.name = "voice";
+  strategy.l7 = kestrel::cfg::L7::udp;
+  strategy.dports = {50000};
+  kestrel::cfg::Step morph;
+  morph.kind = kestrel::cfg::StepKind::udp_morph;
+  morph.pool = "voice";
+  morph.morph_mode = kestrel::cfg::UdpMorphMode::sequence;
+  morph.on_guard_rotate = true;
+  morph.first = true;
+  strategy.steps = {morph};
+  config.strategies.push_back(strategy);
+  config.voice_guard.enabled = true;
+  config.voice_guard.silence_ms = 100;
+  config.voice_guard.min_packets = 1;
+  config.voice_guard.cooldown_ms = 0;
+  config.voice_guard.max_rearms = 2;
+
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  const auto bytes = make_udp(50000, 32);
+  const auto view = kestrel::pkt::parse(bytes);
+  CHECK(view.has_value());
+
+  CHECK(pipeline.on_packet(*view, 950, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  auto plans = pipeline.take_plans();
+  CHECK_EQ(plans.size(), 1u);
+  CHECK_EQ(plans[0].emissions.size(), 3u);  // 2 fakes + the real datagram
+  CHECK(plans[0].reason.find("udp-morph pool=voice blob=0") != std::string::npos);
+  const auto first_fake = kestrel::pkt::parse(plans[0].emissions[0].bytes);
+  CHECK(first_fake.has_value());
+  CHECK_EQ(first_fake->payload_len, 1200u);
+  CHECK_EQ(pipeline.stats().fakes_armed, 2u);
+
+  // Healthy flow: morph(first) stays silent.
+  CHECK(pipeline.on_packet(*view, 951, /*egress=*/true) == kestrel::engine::Verdict::accept);
+  CHECK(pipeline.take_plans().empty());
+
+  // Silence re-arms the fakes and rotates to the next pool blob.
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  CHECK(pipeline.on_packet(*view, 952, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  auto rearmed = pipeline.take_plans();
+  CHECK_EQ(rearmed.size(), 1u);
+  CHECK(rearmed[0].reason.find("udp-morph pool=voice blob=1") != std::string::npos);
+  const auto second_fake = kestrel::pkt::parse(rearmed[0].emissions[0].bytes);
+  CHECK(second_fake.has_value());
+  CHECK_EQ(second_fake->payload_len, 120u);
+  CHECK_EQ(pipeline.stats().voice_rearms, 1u);
+}

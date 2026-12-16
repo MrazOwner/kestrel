@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(kestrel VERSION 0.28.0 LANGUAGES CXX)
+project(kestrel VERSION 0.29.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

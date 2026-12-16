@@ -82,6 +82,45 @@ Result<bool> validate(const Config& config) {
     }
   }
 
+  // --- [blob_pool.*] -----------------------------------------------------
+  for (std::size_t p = 0; p < config.blob_pools.size(); ++p) {
+    const BlobPool& pool = config.blob_pools[p];
+    const std::string where = "blob_pools[" + str::from_u64(p) + "]";
+    if (pool.name.empty()) {
+      return fail(Err::config, where + ".name: must not be empty");
+    }
+    for (std::size_t earlier = 0; earlier < p; ++earlier) {
+      if (config.blob_pools[earlier].name == pool.name) {
+        return fail(Err::config, where + ": duplicate blob_pool '" + pool.name + "'");
+      }
+    }
+    if (pool.blob_paths.empty()) {
+      return fail(Err::config, where + ".blobs: must contain at least one blob");
+    }
+    if (pool.blobs.size() != pool.blob_paths.size()) {
+      return fail(Err::config, where + ".blobs: blob files were not loaded");
+    }
+    for (std::size_t b = 0; b < pool.blobs.size(); ++b) {
+      if (pool.blobs[b].empty() || pool.blobs[b].size() > 65535) {
+        return fail(Err::config, where + ".blobs[" + str::from_u64(b) + "]: invalid size");
+      }
+    }
+    if (!pool.weights.empty() && pool.weights.size() != pool.blobs.size()) {
+      return fail(Err::config, where + ".weights: must match blobs length");
+    }
+    if (pool.repeats_min == 0 || pool.repeats_max == 0 || pool.repeats_min > pool.repeats_max ||
+        pool.repeats_max > 16) {
+      return fail(Err::config, where + ".repeats: expected [min,max] inside 1..16");
+    }
+    if (!(pool.udp_len_min == 0 && pool.udp_len_max == 0) &&
+        (pool.udp_len_min < 64 || pool.udp_len_min > pool.udp_len_max || pool.udp_len_max > 1400)) {
+      return fail(Err::config, where + ".udplen: expected [min,max] inside 64..1400");
+    }
+    if (pool.ttl_min > pool.ttl_max || pool.ttl_max > 32) {
+      return fail(Err::config, where + ".ttl: expected [min,max] inside 1..32");
+    }
+  }
+
   for (std::size_t s = 0; s < config.strategies.size(); ++s) {
     const Strategy& strategy = config.strategies[s];
     if (strategy.name.empty()) {
@@ -137,6 +176,7 @@ Result<bool> validate(const Config& config) {
       }
     }
 
+    bool seen_morph = false;
     for (std::size_t i = 0; i < strategy.steps.size(); ++i) {
       const Step& step = strategy.steps[i];
       const std::string base = path("strategies", s, ".steps");
@@ -214,8 +254,8 @@ Result<bool> validate(const Config& config) {
       if (!step.blob.empty() && step.kind != StepKind::udp_fake) {
         return fail(Err::config, where + ".blob: only used by 'udp-fake'");
       }
-      if (step.first && step.kind != StepKind::udp_fake) {
-        return fail(Err::config, where + ".first: only used by 'udp-fake'");
+      if (step.first && step.kind != StepKind::udp_fake && step.kind != StepKind::udp_morph) {
+        return fail(Err::config, where + ".first: only used by 'udp-fake'/'udp-morph'");
       }
       if (step.udp_len != 0 && step.kind != StepKind::quic_desync &&
           step.kind != StepKind::udp_fake) {
@@ -242,6 +282,49 @@ Result<bool> validate(const Config& config) {
         if (step.fake_ttl > 32) {
           return fail(Err::config, where + ".fake_ttl: expected 0..32 (0 = inherit), got " +
                                        str::from_u64(step.fake_ttl));
+        }
+      }
+      if (step.kind == StepKind::udp_morph) {
+        if (seen_morph) {
+          return fail(Err::config, where + ": only one 'udp-morph' per strategy is supported");
+        }
+        seen_morph = true;
+        if (step.pool.empty()) {
+          return fail(Err::config, where + ".pool: required for 'udp-morph'");
+        }
+        if (!step.blob.empty() || !step.pattern.empty()) {
+          return fail(Err::config, where + ".blob/pattern: not used by 'udp-morph'");
+        }
+        const BlobPool* found = nullptr;
+        for (const BlobPool& pool : config.blob_pools) {
+          if (pool.name == step.pool) {
+            found = &pool;
+            break;
+          }
+        }
+        if (found == nullptr) {
+          return fail(Err::config, where + ".pool: unknown blob_pool '" + step.pool + "'");
+        }
+        if (step.morph_mode == UdpMorphMode::weighted && found->weights.empty()) {
+          return fail(Err::config,
+                      where + ".mode: weighted requires weights in blob_pool '" + step.pool + "'");
+        }
+        if (step.repeats_min != 0 || step.repeats_max != 0) {
+          if (step.repeats_min == 0 || step.repeats_min > step.repeats_max ||
+              step.repeats_max > 16) {
+            return fail(Err::config, where + ".repeats: expected range inside 1..16");
+          }
+        }
+        if (step.udp_len_min != 0 || step.udp_len_max != 0) {
+          if (step.udp_len_min < 64 || step.udp_len_min > step.udp_len_max ||
+              step.udp_len_max > 1400) {
+            return fail(Err::config, where + ".udplen: expected range inside 64..1400");
+          }
+        }
+        if (step.ttl_min != 0 || step.ttl_max != 0) {
+          if (step.ttl_min == 0 || step.ttl_min > step.ttl_max || step.ttl_max > 32) {
+            return fail(Err::config, where + ".ttl: expected range inside 1..32");
+          }
         }
       }
       const bool terminal = step.kind == StepKind::drop || step.kind == StepKind::accept ||

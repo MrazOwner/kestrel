@@ -3,6 +3,7 @@
 #include <optional>
 #include <vector>
 
+#include "configs/cfg_defaults.h"
 #include "configs/cfg_model.h"
 #include "engine/engine_plan.h"
 #include "engine/engine_steps.h"
@@ -331,4 +332,78 @@ TEST(engine_steps_udp_fake_emits_decoys_then_real) {
   CHECK(last.has_value());
   CHECK_EQ(last->payload_len, real.size());
   CHECK(std::equal(real.begin(), real.end(), last->payload().begin()));
+}
+
+TEST(engine_steps_udp_morph_selects_pool_and_ranges) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::BlobPool pool;
+  pool.name = "voice";
+  pool.blob_paths = {"a.bin", "b.bin"};
+  pool.blobs = {std::vector<std::uint8_t>(100, 0x41), std::vector<std::uint8_t>(200, 0x42)};
+  pool.repeats_min = 2;
+  pool.repeats_max = 4;
+  pool.udp_len_min = 150;
+  pool.udp_len_max = 160;
+  pool.ttl_min = 5;
+  pool.ttl_max = 8;
+  config.blob_pools.push_back(pool);
+
+  auto morph = step(kestrel::cfg::StepKind::udp_morph);
+  morph.pool = "voice";
+  morph.morph_mode = kestrel::cfg::UdpMorphMode::sequence;
+  morph.on_guard_rotate = true;
+  morph.first = true;
+  std::uint32_t cursor = 0;
+
+  const auto first = kestrel::engine::resolve_udp_morph({morph}, config, cursor, false);
+  CHECK_EQ(first.steps.size(), 1u);
+  CHECK(first.steps[0].kind == kestrel::cfg::StepKind::udp_fake);
+  CHECK_EQ(first.steps[0].blob_data.size(), 100u);
+  CHECK(first.steps[0].repeats >= 2 && first.steps[0].repeats <= 4);
+  CHECK(first.steps[0].udp_len >= 150 && first.steps[0].udp_len <= 160);
+  CHECK(first.steps[0].fake_ttl >= 5 && first.steps[0].fake_ttl <= 8);
+  CHECK(first.steps[0].first);
+  CHECK_EQ(cursor, 1u);
+  CHECK(first.description.find("pool=voice blob=0") != std::string::npos);
+
+  const auto second = kestrel::engine::resolve_udp_morph({morph}, config, cursor, false);
+  CHECK_EQ(second.steps[0].blob_data.size(), 200u);
+  CHECK(second.description.find("pool=voice blob=1") != std::string::npos);
+  CHECK_EQ(cursor, 0u);
+
+  // A guard rearm forces the next pool entry even for a random/weighted mode.
+  morph.morph_mode = kestrel::cfg::UdpMorphMode::random;
+  cursor = 0;
+  const auto rotated = kestrel::engine::resolve_udp_morph({morph}, config, cursor, true);
+  CHECK(rotated.description.find("pool=voice blob=0") != std::string::npos);
+  CHECK_EQ(cursor, 1u);
+}
+
+TEST(engine_steps_udp_morph_weighted_and_random_bounds) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::BlobPool pool;
+  pool.name = "voice";
+  pool.blob_paths = {"a.bin", "b.bin"};
+  pool.blobs = {std::vector<std::uint8_t>(100, 0x41), std::vector<std::uint8_t>(200, 0x42)};
+  pool.weights = {0, 1};
+  pool.repeats_min = 2;
+  pool.repeats_max = 2;
+  config.blob_pools.push_back(pool);
+  auto morph = step(kestrel::cfg::StepKind::udp_morph);
+  morph.pool = "voice";
+  morph.morph_mode = kestrel::cfg::UdpMorphMode::weighted;
+  std::uint32_t cursor = 0;
+  for (int i = 0; i < 8; ++i) {
+    const auto selected = kestrel::engine::resolve_udp_morph({morph}, config, cursor, false);
+    CHECK_EQ(selected.steps[0].blob_data.size(), 200u);
+  }
+  morph.morph_mode = kestrel::cfg::UdpMorphMode::random;
+  pool.repeats_min = 3;
+  pool.repeats_max = 5;
+  config.blob_pools[0] = pool;
+  for (int i = 0; i < 16; ++i) {
+    const auto selected = kestrel::engine::resolve_udp_morph({morph}, config, cursor, false);
+    CHECK(selected.steps[0].repeats >= 3 && selected.steps[0].repeats <= 5);
+    CHECK(selected.steps[0].blob_data.size() == 100u || selected.steps[0].blob_data.size() == 200u);
+  }
 }

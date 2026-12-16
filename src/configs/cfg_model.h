@@ -50,6 +50,13 @@ enum class StepKind : std::uint8_t {
   quic_desync = 15,
   multisplit = 16,
   udp_fake = 17,
+  udp_morph = 18,
+};
+
+enum class UdpMorphMode : std::uint8_t {
+  random = 0,
+  sequence = 1,
+  weighted = 2,
 };
 
 struct Step {
@@ -66,6 +73,16 @@ struct Step {
   // 'udp-fake': captured fake datagram file (loaded at config time).
   std::string blob;
   std::vector<std::uint8_t> blob_data;
+  // 'udp-morph': named blob pool, selection mode and per-burst ranges.
+  std::string pool;
+  UdpMorphMode morph_mode{UdpMorphMode::random};
+  bool on_guard_rotate{false};
+  std::uint8_t repeats_min{0};
+  std::uint8_t repeats_max{0};
+  std::uint16_t udp_len_min{0};
+  std::uint16_t udp_len_max{0};
+  std::uint8_t ttl_min{0};
+  std::uint8_t ttl_max{0};
   // 'seqovl': prefix payload as hex ("00ff..."); empty means zero-filled.
   std::string pattern;
   // 'fake': SNI to put into the fake ClientHello (source=real-ch).
@@ -138,6 +155,20 @@ struct VoiceGuardCfg {
   std::uint8_t max_rearms{3};
 };
 
+// A pool of fake datagrams used by udp-morph. Blobs are loaded at config time.
+struct BlobPool {
+  std::string name;
+  std::vector<std::string> blob_paths;
+  std::vector<std::vector<std::uint8_t>> blobs;
+  std::vector<std::uint32_t> weights;
+  std::uint8_t repeats_min{4};
+  std::uint8_t repeats_max{4};
+  std::uint16_t udp_len_min{0};
+  std::uint16_t udp_len_max{0};
+  std::uint8_t ttl_min{0};
+  std::uint8_t ttl_max{0};
+};
+
 struct Config {
   std::uint32_t schema_version{k_schema_version};
   std::string table{"kestrel"};
@@ -145,6 +176,7 @@ struct Config {
   bool fail_open{true};
   std::uint8_t fake_ttl{8};
   VoiceGuardCfg voice_guard{};
+  std::vector<BlobPool> blob_pools;
   std::vector<ListDef> lists;
   log::Level log_level{log::Level::info};
   log::Format log_format{log::Format::pretty};

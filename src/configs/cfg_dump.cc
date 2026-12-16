@@ -44,6 +44,18 @@ std::string toml_array(const std::vector<std::string>& items) {
   return out;
 }
 
+std::string toml_uint_array(const std::vector<std::uint32_t>& items) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    if (i != 0) {
+      out.append(", ");
+    }
+    out.append(str::from_u64(items[i]));
+  }
+  out.push_back(']');
+  return out;
+}
+
 std::string bool_text(bool value) {
   return value ? "true" : "false";
 }
@@ -87,6 +99,24 @@ std::string dump_text(const Config& config) {
         out.append(toml_string(list.file));
         out.append(" }\n");
       }
+    }
+  }
+
+  for (const BlobPool& pool : config.blob_pools) {
+    out.push_back('\n');
+    out.append("[blob_pool.");
+    out.append(pool.name);
+    out.append("]\n");
+    append_key(out, "blobs", toml_array(pool.blob_paths));
+    if (!pool.weights.empty()) {
+      append_key(out, "weights", toml_uint_array(pool.weights));
+    }
+    append_key(out, "repeats", toml_uint_array({pool.repeats_min, pool.repeats_max}));
+    if (pool.udp_len_min != 0 || pool.udp_len_max != 0) {
+      append_key(out, "udplen", toml_uint_array({pool.udp_len_min, pool.udp_len_max}));
+    }
+    if (pool.ttl_min != 0 || pool.ttl_max != 0) {
+      append_key(out, "ttl", toml_uint_array({pool.ttl_min, pool.ttl_max}));
     }
   }
 
@@ -150,7 +180,30 @@ std::string dump_json(const Config& config) {
   out.append(config.log_format == log::Format::pretty
                  ? "pretty"
                  : (config.log_format == log::Format::plain ? "plain" : "json"));
-  out.append("\",\n  \"lists\": {");
+  out.append("\",\n  \"blob_pools\": {");
+  for (std::size_t i = 0; i < config.blob_pools.size(); ++i) {
+    if (i != 0) {
+      out.push_back(',');
+    }
+    const BlobPool& pool = config.blob_pools[i];
+    out.append("\n    \"");
+    out.append(log::json_escape(pool.name));
+    out.append("\": {\"blobs\": [");
+    for (std::size_t b = 0; b < pool.blob_paths.size(); ++b) {
+      if (b != 0) {
+        out.append(", ");
+      }
+      out.push_back('"');
+      out.append(log::json_escape(pool.blob_paths[b]));
+      out.push_back('"');
+    }
+    out.append("], \"repeats\": [");
+    out.append(str::from_u64(pool.repeats_min));
+    out.append(", ");
+    out.append(str::from_u64(pool.repeats_max));
+    out.append("]}");
+  }
+  out.append("\n  },\n  \"lists\": {");
   for (std::size_t i = 0; i < config.lists.size(); ++i) {
     if (i != 0) {
       out.push_back(',');
@@ -247,7 +300,15 @@ std::string schema_json() {
     "log_level": "err|warn|info|debug|trace",
     "log_format": "pretty|plain|json",
     "lists": "named lists: youtube = [\"youtube.com\"] or general = { file = \"/path/list.txt\" }",
-    "strategies": "array of [strategy.<name>] tables, at least one"
+    "strategies": "array of [strategy.<name>] tables, at least one",
+    "blob_pools": "named [blob_pool.<name>] tables: blobs, optional weights and ranges"
+  },
+  "blob_pool_fields": {
+    "blobs": "array of 1..32 blob paths (loaded at config time)",
+    "weights": "optional array of non-negative integers, same length as blobs",
+    "repeats": "[min, max], 1..16, default [4, 4]",
+    "udplen": "optional [min, max], 64..1400",
+    "ttl": "optional [min, max], 1..32"
   },
   "strategy_fields": {
     "name": "table suffix, unique, non-empty",
@@ -258,15 +319,19 @@ std::string schema_json() {
     "do": "pipeline DSL: step(args) -> step(args) -> ..."
   },
   "step_fields": {
-    "do": "split|multisplit|disorder|ipfrag|tlsrec|oob|tamper|wssize|mss|quic-desync|udp-fake|fake|ttl|dup|seqovl|drop|accept|quic-block",
+    "do": "split|multisplit|disorder|ipfrag|tlsrec|oob|tamper|wssize|mss|quic-desync|udp-fake|udp-morph|fake|ttl|dup|seqovl|drop|accept|quic-block",
     "at": "position: abs:N|sni|host|sni+N|sni-N|host+N|host-N (split/disorder/ipfrag)",
-    "ttl": "u8, 0..32; 0 means inherit the global fake_ttl (fake/ttl)",
     "fool": "ttl|badsum|badseq|md5sig|ipid|hopbyhop|hopbyhop2|ts|datanoack|badack joined with +",
     "overlap": "u16, 1..1024 (seqovl)",
     "pattern": "hex payload (seqovl prefix, fake/oob byte, udp-fake fallback)",
     "blob": "file path with a captured fake datagram (udp-fake)",
-    "first": "udp-fake: emit decoys only for the first datagram of a UDP flow",
-    "repeats": "u8, 0..16 (fake/dup copies)",
+    "first": "udp-fake/udp-morph: emit decoys only for the first datagram of a UDP flow",
+    "pool": "udp-morph: name of a [blob_pool.<name>] table",
+    "mode": "udp-morph: random|sequence|weighted",
+    "on_guard": "udp-morph: rotate|none (rotate on voice_guard rearm)",
+    "repeats": "udp-fake: N copies; udp-morph: range lo..hi (1..16)",
+    "udplen": "udp-fake: pad target; udp-morph: range lo..hi (64..1400)",
+    "ttl": "udp-fake/udp-morph: hop limit; udp-morph: range lo..hi (1..32)",
     "sni": "fake SNI override (source=real-ch, stage 2)",
     "source": "blob | real-ch",
     "dupsid": "keep the real SessionID (source=real-ch)"

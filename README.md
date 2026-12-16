@@ -26,7 +26,7 @@ fake-пакеты с защитой и UDP-fake для голоса. Никак�
 - split, order/disorder, multisplit, seqovl, IP-фрагментация;
 - fake-пакеты, которые не должны приниматься сервером, с обязательным
   защитным слоем и детектором утечки;
-- UDP-fake для голоса (в all-best — repeats=6, ttl=6 на каждом пакете), экспериментальные first и voice_guard, детект STUN/RTP, QUIC можно не трогать;
+- UDP-fake для голоса (в all-best — repeats=6, ttl=6 на каждом пакете), экспериментальные first, voice_guard и udp-morph (пул blob'ов), детект STUN/RTP, QUIC можно не трогать;
 - конфиг TOML `schema_version = 2` с доменными и IP-списками;
 - CLI, systemd-юнит, диагностика, локальная DPI-лаборатория и тесты;
 - kestrel-menu: интерактивное меню для установки, запуска, конфигов,

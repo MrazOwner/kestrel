@@ -126,6 +126,39 @@ Result<std::uint32_t> parse_number(std::string_view token, DoError& error, std::
   return static_cast<std::uint32_t>(*value);
 }
 
+Result<std::pair<std::uint32_t, std::uint32_t>> parse_range(std::string_view text,
+                                                            std::uint32_t low, std::uint32_t high,
+                                                            std::size_t offset, DoError& error) {
+  const std::string_view value = str::trim(text);
+  const std::size_t dots = value.find("..");
+  if (dots == std::string_view::npos) {
+    const auto single = parse_number(value, error, offset);
+    if (!single) {
+      return std::unexpected(single.error());
+    }
+    if (*single < low || *single > high) {
+      error = DoError{offset, "value out of range: " + std::string(value)};
+      return fail(Err::config, error.message);
+    }
+    return std::make_pair(*single, *single);
+  }
+  const std::string_view first = value.substr(0, dots);
+  const std::string_view second = value.substr(dots + 2);
+  const auto low_value = parse_number(first, error, offset);
+  if (!low_value) {
+    return std::unexpected(low_value.error());
+  }
+  const auto high_value = parse_number(second, error, offset);
+  if (!high_value) {
+    return std::unexpected(high_value.error());
+  }
+  if (*low_value < low || *high_value > high || *low_value > *high_value) {
+    error = DoError{offset, "range out of bounds: " + std::string(value)};
+    return fail(Err::config, error.message);
+  }
+  return std::make_pair(*low_value, *high_value);
+}
+
 Result<std::uint16_t> parse_flags(std::string_view value, std::size_t offset, DoError& error) {
   std::uint16_t flags = 0;
   std::size_t position = 0;
@@ -204,25 +237,69 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
     if (key == "at") {
       step.at = *value;
     } else if (key == "ttl" || key == "fake_ttl") {
-      const auto number = parse_number(*value, error, value_offset);
-      if (!number) {
-        return std::unexpected(number.error());
+      if (step.kind == StepKind::udp_morph) {
+        const auto range = parse_range(*value, 1, 32, value_offset, error);
+        if (!range) {
+          return std::unexpected(range.error());
+        }
+        step.ttl_min = static_cast<std::uint8_t>(range->first);
+        step.ttl_max = static_cast<std::uint8_t>(range->second);
+      } else {
+        const auto number = parse_number(*value, error, value_offset);
+        if (!number) {
+          return std::unexpected(number.error());
+        }
+        if (*number > 32) {
+          error = DoError{value_offset, "ttl must be 0..32"};
+          return fail(Err::config, error.message);
+        }
+        step.fake_ttl = static_cast<std::uint8_t>(*number);
       }
-      if (*number > 32) {
-        error = DoError{value_offset, "ttl must be 0..32"};
+    } else if (key == "pool") {
+      if (*value == "false" || value->empty()) {
+        error = DoError{value_offset, "pool: expected a blob_pool name"};
         return fail(Err::config, error.message);
       }
-      step.fake_ttl = static_cast<std::uint8_t>(*number);
+      step.pool = *value;
+    } else if (key == "mode") {
+      if (*value == "random") {
+        step.morph_mode = UdpMorphMode::random;
+      } else if (*value == "sequence") {
+        step.morph_mode = UdpMorphMode::sequence;
+      } else if (*value == "weighted") {
+        step.morph_mode = UdpMorphMode::weighted;
+      } else {
+        error = DoError{value_offset, "mode: expected random|sequence|weighted"};
+        return fail(Err::config, error.message);
+      }
+    } else if (key == "on_guard") {
+      if (*value == "rotate") {
+        step.on_guard_rotate = true;
+      } else if (*value == "none") {
+        step.on_guard_rotate = false;
+      } else {
+        error = DoError{value_offset, "on_guard: expected rotate|none"};
+        return fail(Err::config, error.message);
+      }
     } else if (key == "sni") {
       step.sni = *value;
     } else if (key == "alpn") {
       step.alpn = *value;
     } else if (key == "udplen") {
-      const auto number = parse_number(*value, error, value_offset);
-      if (!number) {
-        return std::unexpected(number.error());
+      if (step.kind == StepKind::udp_morph) {
+        const auto range = parse_range(*value, 64, 1400, value_offset, error);
+        if (!range) {
+          return std::unexpected(range.error());
+        }
+        step.udp_len_min = static_cast<std::uint16_t>(range->first);
+        step.udp_len_max = static_cast<std::uint16_t>(range->second);
+      } else {
+        const auto number = parse_number(*value, error, value_offset);
+        if (!number) {
+          return std::unexpected(number.error());
+        }
+        step.udp_len = static_cast<std::uint16_t>(*number);
       }
-      step.udp_len = static_cast<std::uint16_t>(*number);
     } else if (key == "source") {
       step.source = *value;
     } else if (key == "overlap") {
@@ -236,11 +313,20 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
     } else if (key == "blob") {
       step.blob = *value;
     } else if (key == "repeats" || key == "count") {
-      const auto number = parse_number(*value, error, value_offset);
-      if (!number) {
-        return std::unexpected(number.error());
+      if (step.kind == StepKind::udp_morph) {
+        const auto range = parse_range(*value, 1, 16, value_offset, error);
+        if (!range) {
+          return std::unexpected(range.error());
+        }
+        step.repeats_min = static_cast<std::uint8_t>(range->first);
+        step.repeats_max = static_cast<std::uint8_t>(range->second);
+      } else {
+        const auto number = parse_number(*value, error, value_offset);
+        if (!number) {
+          return std::unexpected(number.error());
+        }
+        step.repeats = static_cast<std::uint8_t>(*number);
       }
-      step.repeats = static_cast<std::uint8_t>(*number);
     } else if (key == "window") {
       const auto number = parse_number(*value, error, value_offset);
       if (!number) {
@@ -383,6 +469,9 @@ Result<Step> parse_step(Cursor& cursor, DoError& error) {
     step.kind = StepKind::multisplit;
   } else if (name == "udp-fake") {
     step.kind = StepKind::udp_fake;
+  } else if (name == "udp-morph") {
+    step.kind = StepKind::udp_morph;
+    step.repeats = 0;
   } else if (name == "drop") {
     step.kind = StepKind::drop;
   } else if (name == "accept") {
@@ -489,7 +578,8 @@ std::string serialize_do(const std::vector<Step>& steps) {
     if (!step.at.empty()) {
       arguments.push_back("at=" + quote_value(step.at));
     }
-    if ((step.kind == StepKind::fake || step.kind == StepKind::ttl) && step.fake_ttl != 0) {
+    if (step.kind != StepKind::udp_morph &&
+        (step.kind == StepKind::fake || step.kind == StepKind::ttl) && step.fake_ttl != 0) {
       arguments.push_back("ttl=" + str::from_u64(step.fake_ttl));
     }
     if (!step.sni.empty()) {
@@ -501,8 +591,34 @@ std::string serialize_do(const std::vector<Step>& steps) {
     if (!step.alpn.empty()) {
       arguments.push_back("alpn=" + quote_value(step.alpn));
     }
-    if (step.udp_len != 0) {
-      arguments.push_back("udplen=" + str::from_u64(step.udp_len));
+    if (step.kind == StepKind::udp_morph) {
+      if (!step.pool.empty()) {
+        arguments.push_back("pool=" + quote_value(step.pool));
+      }
+      arguments.push_back(
+          std::string("mode=") +
+          (step.morph_mode == UdpMorphMode::sequence
+               ? "sequence"
+               : (step.morph_mode == UdpMorphMode::weighted ? "weighted" : "random")));
+      if (step.on_guard_rotate) {
+        arguments.push_back("on_guard=rotate");
+      }
+      if (step.repeats_min != 0 || step.repeats_max != 0) {
+        arguments.push_back("repeats=" + str::from_u64(step.repeats_min) + ".." +
+                            str::from_u64(step.repeats_max));
+      }
+      if (step.udp_len_min != 0 || step.udp_len_max != 0) {
+        arguments.push_back("udplen=" + str::from_u64(step.udp_len_min) + ".." +
+                            str::from_u64(step.udp_len_max));
+      }
+      if (step.ttl_min != 0 || step.ttl_max != 0) {
+        arguments.push_back("ttl=" + str::from_u64(step.ttl_min) + ".." +
+                            str::from_u64(step.ttl_max));
+      }
+    } else {
+      if (step.udp_len != 0) {
+        arguments.push_back("udplen=" + str::from_u64(step.udp_len));
+      }
     }
     if (step.dupsid) {
       arguments.push_back("dupsid");

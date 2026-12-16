@@ -65,6 +65,7 @@ struct FlowState {
   std::uint64_t udp_last_rearm_ms{0};
   bool udp_rearm_pending{false};
   bool udp_stall_seen{false};
+  std::uint32_t udp_morph_cursor{0};
 };
 
 struct FlowKeyHash {

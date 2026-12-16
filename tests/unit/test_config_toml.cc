@@ -221,3 +221,53 @@ TEST(config_toml_rejects_voice_guard_bad_ranges) {
   CHECK(bad_first.has_value());
   CHECK(!kestrel::cfg::compile(*bad_first).has_value());
 }
+
+TEST(config_toml_parses_blob_pool_and_udp_morph) {
+  const std::string text = R"CFG(
+schema_version = 2
+voice_guard = true
+
+[blob_pool.voice]
+blobs = ["examples/blobs/active_discord.bin", "examples/blobs/stun2.bin"]
+weights = [5, 3]
+repeats = [4, 8]
+udplen = [1180, 1320]
+ttl = [5, 8]
+
+[strategy.voice]
+l7 = "udp"
+dports = [50000]
+do = "udp-morph(pool=voice, mode=weighted, on_guard=rotate, first)"
+)CFG";
+  const auto parsed = kestrel::cfg::parse_config(text, "morph.toml");
+  CHECK(parsed.has_value());
+  CHECK_EQ(parsed->blob_pools.size(), 1u);
+  CHECK_EQ(parsed->blob_pools[0].blobs.size(), 2u);
+  CHECK_EQ(parsed->blob_pools[0].weights.size(), 2u);
+  CHECK_EQ(parsed->blob_pools[0].repeats_min, 4u);
+  CHECK_EQ(parsed->blob_pools[0].repeats_max, 8u);
+  CHECK_EQ(parsed->blob_pools[0].udp_len_min, 1180u);
+  CHECK_EQ(parsed->blob_pools[0].ttl_max, 8u);
+  const auto& step = parsed->strategies[0].steps[0];
+  CHECK(step.kind == kestrel::cfg::StepKind::udp_morph);
+  CHECK_EQ(step.pool, std::string("voice"));
+  CHECK(step.morph_mode == kestrel::cfg::UdpMorphMode::weighted);
+  CHECK(step.on_guard_rotate);
+  CHECK(step.first);
+  CHECK(kestrel::cfg::compile(*parsed).has_value());
+}
+
+TEST(config_toml_rejects_bad_udp_morph_pool) {
+  const auto missing = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.voice]\nl7=\"udp\"\ndports=[50000]\n"
+      "do=\"udp-morph(pool=missing)\"\n",
+      "morph.toml");
+  CHECK(missing.has_value());
+  CHECK(!kestrel::cfg::compile(*missing).has_value());
+
+  const auto bad_mode = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.voice]\nl7=\"udp\"\ndports=[50000]\n"
+      "do=\"udp-morph(mode=bogus)\"\n",
+      "morph.toml");
+  CHECK(!bad_mode.has_value());
+}

@@ -16,10 +16,10 @@ constexpr std::array<std::string_view, 7> k_l7_names = {"any", "tls",  "http", "
 constexpr std::array<std::string_view, 10> k_fooling_names = {
     "ttl",      "badsum",    "badseq", "md5sig",    "ipid",
     "hopbyhop", "hopbyhop2", "ts",     "datanoack", "badack"};
-constexpr std::array<std::string_view, 18> k_step_names = {
-    "split",      "fake",   "disorder", "ttl",         "drop",       "accept",
-    "ipfrag",     "dup",    "seqovl",   "tlsrec",      "oob",        "tamper",
-    "quic-block", "wssize", "mss",      "quic-desync", "multisplit", "udp-fake"};
+constexpr std::array<std::string_view, 19> k_step_names = {
+    "split", "fake",        "disorder",   "ttl",      "drop",     "accept",     "ipfrag",
+    "dup",   "seqovl",      "tlsrec",     "oob",      "tamper",   "quic-block", "wssize",
+    "mss",   "quic-desync", "multisplit", "udp-fake", "udp-morph"};
 
 }  // namespace
 

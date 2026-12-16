@@ -1,5 +1,6 @@
 #include "configs/cfg_toml.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -259,6 +260,7 @@ struct Parser {
   std::string_view path;
   Config config;
   std::optional<Strategy> current_strategy;
+  std::optional<BlobPool> current_pool;
   std::vector<std::string> strategy_names;
   bool section_lists{false};
   std::size_t line_number{0};
@@ -418,6 +420,126 @@ struct Parser {
     if (definition.domains.empty() && definition.nets.empty()) {
       return fail_at(1, "list file '" + resolved + "' has no entries");
     }
+    return {};
+  }
+
+  [[nodiscard]] Result<void> apply_pool(std::string_view key, std::size_t column,
+                                        std::string_view value) {
+    if (!current_pool.has_value()) {
+      return fail_at(column, "blob_pool key outside a [blob_pool.<name>] section");
+    }
+    BlobPool& pool = *current_pool;
+    if (key == "blobs") {
+      std::size_t used = 0;
+      const auto items = parse_array(value, used);
+      if (!items.has_value() || !trim(value.substr(used)).empty()) {
+        return fail_at(column, "blob_pool.blobs must be an array of quoted paths");
+      }
+      if (items->empty() || items->size() > 32) {
+        return fail_at(column, "blob_pool.blobs must contain 1..32 paths");
+      }
+      for (const std::string& item : *items) {
+        const std::string path(trim(item));
+        if (path.empty()) {
+          return fail_at(column, "blob_pool.blobs contains an empty path");
+        }
+        if (std::find(pool.blob_paths.begin(), pool.blob_paths.end(), path) !=
+            pool.blob_paths.end()) {
+          return fail_at(column, "blob_pool.blobs contains duplicate '" + path + "'");
+        }
+        pool.blob_paths.push_back(path);
+      }
+      return {};
+    }
+    if (key == "weights" || key == "repeats" || key == "udplen" || key == "ttl") {
+      std::size_t used = 0;
+      const auto items = parse_array(value, used);
+      if (!items.has_value() || !trim(value.substr(used)).empty()) {
+        return fail_at(column, "blob_pool." + std::string(key) + " must be an array of integers");
+      }
+      std::vector<std::uint64_t> numbers;
+      numbers.reserve(items->size());
+      for (const std::string& item : *items) {
+        const auto number = str::parse_u64(trim(item));
+        if (!number.has_value()) {
+          return fail_at(column, "blob_pool." + std::string(key) + " must contain integers");
+        }
+        numbers.push_back(*number);
+      }
+      if (key == "weights") {
+        if (numbers.empty()) {
+          return fail_at(column, "blob_pool.weights must not be empty");
+        }
+        for (const std::uint64_t weight : numbers) {
+          if (weight > 1000) {
+            return fail_at(column, "blob_pool.weights entries must be 0..1000");
+          }
+          pool.weights.push_back(static_cast<std::uint32_t>(weight));
+        }
+        return {};
+      }
+      if (numbers.size() != 2) {
+        return fail_at(column, "blob_pool." + std::string(key) + " must be [min, max]");
+      }
+      const std::uint64_t low = numbers[0];
+      const std::uint64_t high = numbers[1];
+      if (low > high) {
+        return fail_at(column, "blob_pool." + std::string(key) + ": min must be <= max");
+      }
+      if (key == "repeats") {
+        if (low < 1 || high > 16) {
+          return fail_at(column, "blob_pool.repeats must be 1..16");
+        }
+        pool.repeats_min = static_cast<std::uint8_t>(low);
+        pool.repeats_max = static_cast<std::uint8_t>(high);
+      } else if (key == "udplen") {
+        if (low < 64 || high > 1400) {
+          return fail_at(column, "blob_pool.udplen must be 64..1400");
+        }
+        pool.udp_len_min = static_cast<std::uint16_t>(low);
+        pool.udp_len_max = static_cast<std::uint16_t>(high);
+      } else {
+        if (low < 1 || high > 32) {
+          return fail_at(column, "blob_pool.ttl must be 1..32");
+        }
+        pool.ttl_min = static_cast<std::uint8_t>(low);
+        pool.ttl_max = static_cast<std::uint8_t>(high);
+      }
+      return {};
+    }
+    return fail_at(column, "unknown blob_pool key '" + std::string(key) + "'");
+  }
+
+  [[nodiscard]] Result<void> flush_pool() {
+    if (!current_pool.has_value()) {
+      return {};
+    }
+    BlobPool pool = std::move(*current_pool);
+    current_pool.reset();
+    if (pool.name.empty()) {
+      return fail_at(1, "blob_pool name is empty");
+    }
+    if (pool.blob_paths.empty()) {
+      return fail_at(1, "blob_pool '" + pool.name + "' has no blobs");
+    }
+    if (!pool.weights.empty() && pool.weights.size() != pool.blob_paths.size()) {
+      return fail_at(1, "blob_pool '" + pool.name + "': weights must match blobs length");
+    }
+    if (!pool.weights.empty()) {
+      std::uint64_t total = 0;
+      for (const std::uint32_t weight : pool.weights) {
+        total += weight;
+      }
+      if (total == 0) {
+        return fail_at(1, "blob_pool '" + pool.name + "': weights must have a positive total");
+      }
+    }
+    for (const BlobPool& earlier : config.blob_pools) {
+      if (earlier.name == pool.name) {
+        return fail_at(1, "duplicate blob_pool '" + pool.name + "'");
+      }
+    }
+    config.blob_pools.push_back(std::move(pool));
     return {};
   }
 
@@ -651,9 +773,31 @@ struct Parser {
         if (!flushed) {
           return flushed;
         }
+        auto flushed_pool = flush_pool();
+        if (!flushed_pool) {
+          return flushed_pool;
+        }
         section_lists = false;
         if (header == "lists") {
           section_lists = true;
+          continue;
+        }
+        constexpr std::string_view pool_prefix = "blob_pool.";
+        if (header.rfind(pool_prefix, 0) == 0) {
+          std::string name(trim(header.substr(pool_prefix.size())));
+          if (name.empty()) {
+            return fail_at(indent + 1, "blob_pool name is empty");
+          }
+          if (name.size() >= 2 && (name.front() == '"' || name.front() == '\'')) {
+            std::size_t used = 0;
+            const auto unquoted = parse_string(name, used);
+            if (!unquoted.has_value()) {
+              return fail_at(indent + 1, "malformed blob_pool name");
+            }
+            name = *unquoted;
+          }
+          current_pool = BlobPool{};
+          current_pool->name = name;
           continue;
         }
         constexpr std::string_view prefix = "strategy.";
@@ -693,6 +837,8 @@ struct Parser {
       Result<void> applied;
       if (section_lists) {
         applied = apply_list(std::string(key), value_offset + 1, value);
+      } else if (current_pool.has_value()) {
+        applied = apply_pool(key, value_offset + 1, value);
       } else if (current_strategy.has_value()) {
         applied = apply_strategy(key, value_offset + 1, value);
       } else {
@@ -705,6 +851,10 @@ struct Parser {
     auto flushed = flush_strategy();
     if (!flushed) {
       return flushed;
+    }
+    auto flushed_pool = flush_pool();
+    if (!flushed_pool) {
+      return flushed_pool;
     }
     if (config.strategies.empty()) {
       return std::unexpected(
@@ -750,6 +900,34 @@ Result<Config> parse_config(std::string_view text, std::string_view path) {
       if (!input) {
         return fail(Err::config, "cannot read udp-fake blob '" + resolved + "'");
       }
+    }
+  }
+  // Load udp-morph pool blobs at config time for the same hot-path reason.
+  for (BlobPool& pool : parser.config.blob_pools) {
+    for (const std::string& blob_path : pool.blob_paths) {
+      std::string resolved = blob_path;
+      if (!is_absolute_path(resolved)) {
+        resolved = base_dir + resolved;
+      }
+      std::ifstream input(resolved, std::ios::binary);
+      if (!input.is_open()) {
+        return fail(Err::config,
+                    "cannot open blob_pool '" + pool.name + "' blob '" + resolved + "'");
+      }
+      input.seekg(0, std::ios::end);
+      const std::streamoff size = input.tellg();
+      input.seekg(0, std::ios::beg);
+      if (size <= 0 || size > 65535) {
+        return fail(Err::config,
+                    "invalid blob_pool '" + pool.name + "' blob size in '" + resolved + "'");
+      }
+      std::vector<std::uint8_t> data(static_cast<std::size_t>(size));
+      input.read(reinterpret_cast<char*>(data.data()), size);
+      if (!input) {
+        return fail(Err::config,
+                    "cannot read blob_pool '" + pool.name + "' blob '" + resolved + "'");
+      }
+      pool.blobs.push_back(std::move(data));
     }
   }
   return parser.config;

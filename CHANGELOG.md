@@ -14,6 +14,10 @@
 
 ## Unreleased
 
+## 0.29.0
+- udp-morph: пул blob'ов для UDP-fake с режимами random/sequence/weighted, диапазонами repeats/udplen/ttl и ротацией по voice_guard
+- udp-morph: экспериментальный профиль examples/ab/udp-morph-voice.toml
+
 ## 0.28.0
 - tlsrec: on-path разбиение TLS-записи с трансляцией TCP seq/ack (экспериментально, не в all-best)
 - tlsrec: входящая очередь ограничена flow через nft-сеты tlsrec_flows4/6

@@ -20,6 +20,19 @@ namespace kestrel::engine {
                               std::optional<std::size_t> sni_offset, std::uint8_t default_ttl,
                               PendingPlan& plan, std::string_view host = {});
 
+// Resolves udp-morph steps into concrete udp-fake steps for one outgoing
+// datagram: chooses the pool blob (random/sequence/weighted, or rotates on a
+// voice_guard rearm) and randomizes repeats/udplen/ttl inside the configured
+// ranges. `cursor` is per-flow state advanced to the next pool position.
+struct UdpMorphResolution {
+  std::vector<cfg::Step> steps;
+  std::string description;
+};
+
+[[nodiscard]] UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps,
+                                                   const cfg::Config& config, std::uint32_t& cursor,
+                                                   bool rearm);
+
 // Multi-split: one plan over the whole reassembled ClientHello.
 [[nodiscard]] bool build_stream_plan(const std::vector<cfg::Step>& steps,
                                      const pkt::PktView& first_packet,

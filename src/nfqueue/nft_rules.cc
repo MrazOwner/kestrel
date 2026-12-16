@@ -58,9 +58,11 @@ std::string voice_inbound_port_set(const cfg::Config& config) {
   }
   std::vector<std::string> entries;
   for (const cfg::Strategy& strategy : config.strategies) {
-    const bool first_fake = std::any_of(
-        strategy.steps.begin(), strategy.steps.end(),
-        [](const cfg::Step& step) { return step.kind == cfg::StepKind::udp_fake && step.first; });
+    const bool first_fake =
+        std::any_of(strategy.steps.begin(), strategy.steps.end(), [](const cfg::Step& step) {
+          return (step.kind == cfg::StepKind::udp_fake || step.kind == cfg::StepKind::udp_morph) &&
+                 step.first;
+        });
     if (!first_fake) {
       continue;
     }

@@ -260,10 +260,15 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         }
       }
     }
-    // udp-fake(first): decoys are emitted only for the first datagram of a
-    // UDP flow. Other steps (ipfrag, tamper, ...) still apply to every packet.
+    // udp-fake(first) / udp-morph(first): decoys are emitted only for the
+    // first datagram of a UDP flow. Other steps (ipfrag, tamper, ...) still
+    // apply to every packet.
+    const bool has_morph = std::any_of(steps.begin(), steps.end(), [](const cfg::Step& step) {
+      return step.kind == cfg::StepKind::udp_morph;
+    });
     const bool first_only = std::any_of(steps.begin(), steps.end(), [](const cfg::Step& step) {
-      return step.kind == cfg::StepKind::udp_fake && step.first;
+      return (step.kind == cfg::StepKind::udp_fake || step.kind == cfg::StepKind::udp_morph) &&
+             step.first;
     });
     const auto flow_key = pkt::flow_key(view);
     const std::uint64_t now_ms = time::monotonic_ms();
@@ -271,7 +276,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     FlowState* existing = nullptr;
     bool flow_seen = false;
     bool rearm = false;
-    if (first_only && flow_key.has_value()) {
+    if ((first_only || has_morph) && flow_key.has_value()) {
       existing = flows_.find(*flow_key);
       if (existing != nullptr) {
         flow_seen = true;
@@ -308,17 +313,27 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
                        0);
           }
         }
-        if (!rearm) {
-          // First-only fakes stay off the rest of a healthy flow.
-          steps.erase(std::remove_if(steps.begin(), steps.end(),
-                                     [](const cfg::Step& step) {
-                                       return step.kind == cfg::StepKind::udp_fake && step.first;
-                                     }),
-                      steps.end());
-          if (steps.empty()) {
-            return Verdict::accept;
-          }
-        }
+      }
+    }
+    const bool suppress_first = first_only && flow_seen && !rearm;
+    std::uint32_t morph_cursor = existing != nullptr ? existing->udp_morph_cursor : 0;
+    std::string morph_description;
+    if (has_morph && !suppress_first) {
+      auto resolved = resolve_udp_morph(steps, *config_, morph_cursor, rearm);
+      steps = std::move(resolved.steps);
+      morph_description = std::move(resolved.description);
+    }
+    if (suppress_first) {
+      // First-only fakes stay off the rest of a healthy flow.
+      steps.erase(std::remove_if(steps.begin(), steps.end(),
+                                 [](const cfg::Step& step) {
+                                   return (step.kind == cfg::StepKind::udp_fake ||
+                                           step.kind == cfg::StepKind::udp_morph) &&
+                                          step.first;
+                                 }),
+                  steps.end());
+      if (steps.empty()) {
+        return Verdict::accept;
       }
     }
     PendingPlan plan;
@@ -327,7 +342,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       existing->udp_rearm_pending = false;
     }
     if (planned) {
-      if (first_only && !flow_seen && flow_key.has_value()) {
+      if ((first_only || has_morph) && !flow_seen && flow_key.has_value()) {
         bool created = false;
         FlowState& flow = flows_.find_or_create(*flow_key, now_ms, created);
         flow.stage = FlowStage::done;
@@ -343,6 +358,12 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         flow.udp_last_rearm_ms = 0;
         flow.udp_rearm_pending = false;
         flow.udp_stall_seen = false;
+        flow.udp_morph_cursor = morph_cursor;
+      } else if (existing != nullptr && !suppress_first) {
+        existing->udp_morph_cursor = morph_cursor;
+      }
+      if (!morph_description.empty()) {
+        plan.reason += ", " + morph_description;
       }
       plan.drop_ids.push_back(id);
       stats_.fakes_armed += plan.fakes;

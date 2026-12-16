@@ -1,0 +1,69 @@
+# EXPERIMENTAL: Discord voice via udp-morph (pool + weighted + guard rotation).
+# Not enabled in all-best. Requires a binary built with udp-morph.
+
+# Combined proven profile: YouTube + SoundCloud + Discord in one daemon.
+#
+# Every component was confirmed on the real provider separately:
+#   - YouTube TLS: split(at=midsld) -> disorder(at=midsld)      (youtube-best)
+#   - SoundCloud TLS: fake + multisplit/disorder                    (sc-fake-multisplit)
+#   - Discord TLS: multisplit(at=midsld, repeats=3) -> disorder  (discord-best)
+#   - Discord voice: udp-fake(active_discord x6) on 19294-19344/50000-50100
+#   - Discord STUN:  udp-fake(stun2 x6) on UDP/443 STUN
+# QUIC is intentionally untouched (it is the reason YouTube stays fast).
+# The combination itself still needs one real-world check.
+
+schema_version = 2
+table = "kestrel"
+fail_open = true
+fake_ttl = 8
+voice_guard = true
+log_level = "info"
+
+[lists]
+youtube      = { file = "../lists/youtube.txt" }
+googlevideo  = { file = "../lists/googlevideo.txt" }
+youtube_user = { file = "../lists/youtube-user.txt" }
+soundcloud   = { file = "../lists/soundcloud.txt" }
+discord      = { file = "../lists/discord-full.txt" }
+discord_nets = { file = "../lists/discord-ips.txt" }
+
+[blob_pool.voice_pool]
+blobs = ["../blobs/active_discord.bin", "../blobs/stun2.bin"]
+weights = [5, 3]
+repeats = [4, 8]
+udplen = [1180, 1320]
+ttl = [5, 8]
+
+# Proven YouTube recipe (do not change: this is the reference).
+[strategy.youtube_tls]
+lists = ["youtube", "googlevideo", "youtube_user"]
+l7 = "tls"
+dports = [443]
+do = "split(at=midsld) -> disorder(at=midsld)"
+
+# SoundCloud: fake + 3-way multisplit + disorder (sc-fake-multisplit).
+[strategy.soundcloud_tls]
+lists = ["soundcloud"]
+l7 = "tls"
+dports = [443]
+do = "fake(ttl=8, fool=badsum+badseq+badack+ts+ipid, repeats=8) -> multisplit(at=sld, repeats=3) -> disorder(at=sld)"
+
+# Discord TLS: exact RawVeil best.conf recipe (3 segments, reversed).
+[strategy.discord_tls]
+lists = ["discord"]
+l7 = "tls"
+dports = [443, 2053, 2083, 2087, 2096, 8443]
+do = "multisplit(at=midsld, repeats=3) -> disorder"
+
+# Discord RTC: fake STUN/RTP datagrams (low TTL) + the real datagram.
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)"
+
+[strategy.discord_stun]
+lists = ["discord_nets"]
+l7 = "stun"
+dports = [443]
+do = "udp-fake(blob=../blobs/stun2.bin, repeats=6)"

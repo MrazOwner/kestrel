@@ -659,4 +659,99 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
   return true;
 }
 
+UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const cfg::Config& config,
+                                     std::uint32_t& cursor, bool rearm) {
+  UdpMorphResolution result;
+  result.steps.reserve(steps.size());
+
+  const auto pick = [](std::uint32_t low, std::uint32_t high) -> std::uint32_t {
+    if (high <= low) {
+      return low;
+    }
+    return low + rand::u32() % (high - low + 1);
+  };
+
+  for (const cfg::Step& step : steps) {
+    if (step.kind != cfg::StepKind::udp_morph) {
+      result.steps.push_back(step);
+      continue;
+    }
+    const cfg::BlobPool* pool = nullptr;
+    for (const cfg::BlobPool& candidate : config.blob_pools) {
+      if (candidate.name == step.pool) {
+        pool = &candidate;
+        break;
+      }
+    }
+    if (pool == nullptr || pool->blobs.empty()) {
+      result.steps.push_back(step);
+      continue;
+    }
+    const std::size_t count = pool->blobs.size();
+    std::size_t index = 0;
+    const bool forced_rotate = step.on_guard_rotate && rearm;
+    if (forced_rotate || step.morph_mode == cfg::UdpMorphMode::sequence) {
+      index = static_cast<std::size_t>(cursor % count);
+    } else if (step.morph_mode == cfg::UdpMorphMode::weighted && !pool->weights.empty()) {
+      std::uint64_t total = 0;
+      for (const std::uint32_t weight : pool->weights) {
+        total += weight;
+      }
+      std::uint64_t target = rand::u32() % (total == 0 ? 1 : total);
+      for (std::size_t i = 0; i < count; ++i) {
+        const std::uint64_t weight = i < pool->weights.size() ? pool->weights[i] : 0;
+        if (target < weight) {
+          index = i;
+          break;
+        }
+        target -= weight;
+      }
+    } else {
+      index = static_cast<std::size_t>(rand::u32() % count);
+    }
+    cursor = static_cast<std::uint32_t>((index + 1) % count);
+
+    const auto choose_range = [&](std::uint32_t step_low, std::uint32_t step_high,
+                                  std::uint32_t pool_low, std::uint32_t pool_high) {
+      if (step_low != 0 || step_high != 0) {
+        return pick(step_low, step_high);
+      }
+      return pick(pool_low, pool_high);
+    };
+    const std::uint32_t repeats =
+        choose_range(step.repeats_min, step.repeats_max, pool->repeats_min, pool->repeats_max);
+    const std::uint32_t udp_len =
+        choose_range(step.udp_len_min, step.udp_len_max, pool->udp_len_min, pool->udp_len_max);
+    const std::uint32_t ttl =
+        choose_range(step.ttl_min, step.ttl_max, pool->ttl_min, pool->ttl_max);
+
+    cfg::Step fake = step;
+    fake.kind = cfg::StepKind::udp_fake;
+    fake.pool.clear();
+    fake.blob.clear();
+    fake.pattern.clear();
+    fake.blob_data = pool->blobs[index];
+    fake.repeats = static_cast<std::uint8_t>(repeats);
+    fake.udp_len = static_cast<std::uint16_t>(udp_len);
+    fake.fake_ttl = static_cast<std::uint8_t>(ttl);
+    fake.repeats_min = 0;
+    fake.repeats_max = 0;
+    fake.udp_len_min = 0;
+    fake.udp_len_max = 0;
+    fake.ttl_min = 0;
+    fake.ttl_max = 0;
+    fake.morph_mode = cfg::UdpMorphMode::random;
+    fake.on_guard_rotate = false;
+    result.steps.push_back(std::move(fake));
+
+    if (!result.description.empty()) {
+      result.description += ";";
+    }
+    result.description += "udp-morph pool=" + pool->name + " blob=" + str::from_u64(index) +
+                          " repeats=" + str::from_u64(repeats) + " len=" + str::from_u64(udp_len) +
+                          " ttl=" + str::from_u64(ttl);
+  }
+  return result;
+}
+
 }  // namespace kestrel::engine

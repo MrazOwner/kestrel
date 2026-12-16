@@ -133,6 +133,7 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 | `multisplit` | `at=POSITION`, `repeats=N` | первый разрез по позиции, остаток на N частей (2..8) |
 | `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern=HEX` | decoy-пакет перед реальными сегментами; несколько `fake` в цепочке отправляются подряд, `pattern` задаёт произвольный TLS-подобный payload |
 | `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX`, `udplen=N`, `first` | UDP: N fake-датаграмм с низким TTL, затем настоящая; `udplen` выравнивает длину fake-датаграммы; `first` включает fake только на первом пакете UDP-потока, остальные пакеты идут без изменений |
+| `udp-morph` | `pool=NAME`, `mode=random\|sequence\|weighted`, `on_guard=rotate`, `repeats=lo..hi`, `udplen=lo..hi`, `ttl=lo..hi`, `first` | пул blob'ов из `[blob_pool.NAME]`; выбор варианта на burst, диапазоны длины/TTL/repeats; `on_guard` меняет вариант при перевзводе voice_guard |
 | `ipfrag` | `abs:N` | IP-фрагментация пакета (TCP и UDP) |
 | `seqovl` | `overlap=N`, `pattern=HEX` | decoy-сегмент с seq ниже реального |
 | `ttl` | `N` или без аргумента | переписать hop limit реального пакета |
@@ -171,6 +172,39 @@ long-run рецепт `udp-fake(active_discord, repeats=6, ttl=6)` на кажд
 очередь `queue_in`. Порты берутся из `dports`/`dport_ranges` таких стратегий;
 если у стратегии не заданы порты, входящий поток не наблюдается. Без
 `voice_guard` входящий UDP в очередь не попадает.
+
+## udp-morph: пул blob'ов
+
+`udp-morph` — экспериментальная замена `udp-fake` с пулом blob'ов и
+рандомизацией параметров. Пул описывается отдельной таблицей, файлы
+загружаются при разборе конфига:
+
+```toml
+[blob_pool.voice_pool]
+blobs = ["../blobs/active_discord.bin", "../blobs/stun2.bin"]
+weights = [5, 3]          # нужно для mode=weighted
+repeats = [4, 8]          # на один burst
+udplen = [1180, 1320]     # цель; blob короче добивается, длиннее не режется
+ttl = [5, 8]
+
+[strategy.discord_voice]
+lists = ["discord_nets"]
+l7 = "udp"
+dports = ["19294-19344", "50000-50100"]
+do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)"
+```
+
+- `mode=random` — равномерный выбор blob на burst;
+- `mode=sequence` — круговая последовательность на flow;
+- `mode=weighted` — веса из пула;
+- `on_guard=rotate` — при срабатывании voice_guard (перевзвод `first`-fake)
+  выбрать следующий элемент пула;
+- диапазоны `repeats`, `udplen`, `ttl` — в шаге или в пуле; шаг переопределяет пул;
+- `first` работает как у `udp-fake`; voice_guard понимает `udp-morph` так же.
+
+Выбор blob'а и параметров пишется в `plan.reason`/`kestrel dump`
+(`udp-morph pool=... blob=... repeats=... len=... ttl=...`). В `all-best`
+пока не включено; экспериментальный профиль — `examples/ab/udp-morph-voice.toml`.
 
 ## 6. Fooling-слои
 

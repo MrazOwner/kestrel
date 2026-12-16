@@ -137,3 +137,25 @@ TEST(nft_rules_queues_inbound_tcp_for_tlsrec) {
   CHECK(rules.find("in_pre ip6 daddr . tcp dport @tlsrec_flows6 tcp sport { 443 }") !=
         std::string::npos);
 }
+
+TEST(nft_rules_queues_inbound_udp_for_morph_first) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  kestrel::cfg::BlobPool pool;
+  pool.name = "voice";
+  pool.blob_paths = {"a.bin"};
+  pool.blobs = {std::vector<std::uint8_t>(10, 1)};
+  config.blob_pools.push_back(pool);
+  kestrel::cfg::Strategy voice;
+  voice.name = "voice";
+  voice.l7 = kestrel::cfg::L7::udp;
+  voice.dports = {50000};
+  kestrel::cfg::Step step;
+  step.kind = kestrel::cfg::StepKind::udp_morph;
+  step.pool = "voice";
+  step.first = true;
+  voice.steps = {step};
+  config.strategies.push_back(voice);
+  config.voice_guard.enabled = true;
+  const std::string rules = kestrel::nfq::render_ruleset(config);
+  CHECK(rules.find("in udp sport { 50000 } counter queue num 1 bypass") != std::string::npos);
+}
