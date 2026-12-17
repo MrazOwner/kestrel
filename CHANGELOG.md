@@ -14,6 +14,9 @@
 
 ## Unreleased
 
+## 0.29.1
+- kestrel-menu: пути blob_pool переписываются и копируются в /etc/kestrel/files при применении конфига
+
 ## 0.29.0
 - udp-morph: пул blob'ов для UDP-fake с режимами random/sequence/weighted, диапазонами repeats/udplen/ttl и ротацией по voice_guard
 - udp-morph: экспериментальный профиль examples/ab/udp-morph-voice.toml

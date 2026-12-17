@@ -975,7 +975,8 @@ def key_hints(theme, hints, width):
 # ---------------------------------------------------------------------------
 
 VERSIONS = [
-    ("v0.29.0", "2026-12-16", "HEAD", "current", "udp-morph experimental"),
+    ("v0.29.1", "2026-12-17", "HEAD", "current", "blob_pool apply fix"),
+    ("v0.29.0", "2026-12-16", "ba8b74c", "stable", "udp-morph experimental"),
     ("v0.28.0", "2026-12-16", "1f4ac0b", "stable", "tlsrec experimental"),
     ("v0.27.1", "2026-12-15", "ed1c24b", "stable", "stable voice recipe"),
     ("v0.27.0", "2026-12-15", "22e45e1", "stable", "voice guard + first"),
@@ -1133,7 +1134,7 @@ class App:
                 first = proc.stdout.strip().splitlines()[0].split()
                 if len(first) >= 2 and version_tuple(first[1]):
                     return "v" + first[1].lstrip("v")
-        return "v0.29.0"
+        return "v0.29.1"
 
     def _run(self, argv, timeout=6):
         try:
@@ -1313,6 +1314,17 @@ class App:
                       lambda m: m.group(1) + install_path(m.group(2)) + m.group(3), text)
         text = re.sub(r'(blob\s*=\s*)([^",)\s]+)',
                       lambda m: m.group(1) + install_path(m.group(2)), text)
+        # udp-morph pools reference blob files in an array; rewrite and stage
+        # them just like the scalar `blob=` paths.
+        def rewrite_blobs(match):
+            prefix, body, suffix = match.group(1), match.group(2), match.group(3)
+            names = re.findall(r'"([^"]+)"', body)
+            if not names:
+                return match.group(0)
+            rewritten = ", ".join('"' + install_path(name) + '"' for name in names)
+            return prefix + "[" + rewritten + "]" + suffix
+
+        text = re.sub(r'(?m)^(\s*blobs\s*=\s*)\[([^\]]*)\](\s*)$', rewrite_blobs, text)
 
         import tempfile
         handle = tempfile.NamedTemporaryFile("w", suffix=".toml", prefix="kestrel-menu-",

@@ -11,6 +11,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import pathlib
 import pty
 import select
 import signal
@@ -111,6 +112,18 @@ def action_checks(module):
         errors.append("prepare_config did not rewrite list/blob paths for /etc")
     if not files:
         errors.append("prepare_config did not collect referenced files")
+    morph = pathlib.Path(module.__file__).resolve().parent.parent / "examples" / "ab" / "udp-morph-voice.toml"
+    if morph.is_file():
+        m_prepared, m_files = app.prepare_config(str(morph))
+        m_text = open(m_prepared, encoding="utf-8").read()
+        if "../" in m_text or "/etc/kestrel/files/active_discord.bin" not in m_text:
+            errors.append("prepare_config did not rewrite blob_pool blobs paths")
+        if not any(name.endswith("active_discord.bin") for name in m_files):
+            errors.append("prepare_config did not collect blob_pool files")
+        try:
+            os.unlink(m_prepared)
+        except OSError:
+            pass
     # the config check in apply_config uses the real binary; stub it via _run
     real_run = app._run
 
