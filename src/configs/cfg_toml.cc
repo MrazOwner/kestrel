@@ -451,6 +451,28 @@ struct Parser {
       }
       return {};
     }
+    if (key == "blobs_hex") {
+      std::size_t used = 0;
+      const auto items = parse_array(value, used);
+      if (!items.has_value() || !trim(value.substr(used)).empty()) {
+        return fail_at(column, "blob_pool.blobs_hex must be an array of hex strings");
+      }
+      if (items->empty() || items->size() > 32) {
+        return fail_at(column, "blob_pool.blobs_hex must contain 1..32 blobs");
+      }
+      if (!pool.blob_paths.empty()) {
+        return fail_at(column, "blob_pool: use either blobs or blobs_hex, not both");
+      }
+      for (const std::string& item : *items) {
+        const auto bytes = str::parse_hex(trim(item));
+        if (!bytes.has_value() || bytes->empty() || bytes->size() > 65535) {
+          return fail_at(column, "blob_pool.blobs_hex contains an invalid hex blob");
+        }
+        pool.blobs.push_back(*bytes);
+      }
+      pool.inline_blobs = true;
+      return {};
+    }
     if (key == "weights" || key == "repeats" || key == "udplen" || key == "ttl") {
       std::size_t used = 0;
       const auto items = parse_array(value, used);
@@ -519,10 +541,14 @@ struct Parser {
     if (pool.name.empty()) {
       return fail_at(1, "blob_pool name is empty");
     }
-    if (pool.blob_paths.empty()) {
+    if (pool.blob_paths.empty() && pool.blobs.empty()) {
       return fail_at(1, "blob_pool '" + pool.name + "' has no blobs");
     }
-    if (!pool.weights.empty() && pool.weights.size() != pool.blob_paths.size()) {
+    if (pool.inline_blobs && !pool.blob_paths.empty()) {
+      return fail_at(1, "blob_pool '" + pool.name + "': use either blobs or blobs_hex");
+    }
+    const std::size_t blob_count = pool.inline_blobs ? pool.blobs.size() : pool.blob_paths.size();
+    if (!pool.weights.empty() && pool.weights.size() != blob_count) {
       return fail_at(1, "blob_pool '" + pool.name + "': weights must match blobs length");
     }
     if (!pool.weights.empty()) {
@@ -904,6 +930,9 @@ Result<Config> parse_config(std::string_view text, std::string_view path) {
   }
   // Load udp-morph pool blobs at config time for the same hot-path reason.
   for (BlobPool& pool : parser.config.blob_pools) {
+    if (pool.inline_blobs) {
+      continue;
+    }
     for (const std::string& blob_path : pool.blob_paths) {
       std::string resolved = blob_path;
       if (!is_absolute_path(resolved)) {

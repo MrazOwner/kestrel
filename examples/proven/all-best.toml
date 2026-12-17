@@ -13,6 +13,7 @@ schema_version = 2
 table = "kestrel"
 fail_open = true
 fake_ttl = 8
+voice_guard = true
 log_level = "info"
 
 [lists]
@@ -22,6 +23,15 @@ youtube_user = { file = "../lists/youtube-user.txt" }
 soundcloud   = { file = "../lists/soundcloud.txt" }
 discord      = { file = "../lists/discord-full.txt" }
 discord_nets = { file = "../lists/discord-ips.txt" }
+
+# Discord voice uses a blob pool: weighted choice per burst and rotation on
+# voice_guard rearm. active_discord is the RTP-like blob, stun2 a lighter one.
+[blob_pool.voice_pool]
+blobs = ["../blobs/active_discord.bin", "../blobs/stun2.bin"]
+weights = [5, 3]
+repeats = [4, 8]
+udplen = [1180, 1320]
+ttl = [5, 8]
 
 # Proven YouTube recipe (do not change: this is the reference).
 [strategy.youtube_tls]
@@ -44,12 +54,13 @@ l7 = "tls"
 dports = [443, 2053, 2083, 2087, 2096, 8443]
 do = "multisplit(at=midsld, repeats=3) -> disorder"
 
-# Discord RTC: fake STUN/RTP datagrams (low TTL) + the real datagram.
+# Discord RTC: pooled RTP/STUN-like fake datagrams, weighted and rotated on
+# voice_guard rearm; the real datagram is re-emitted after them.
 [strategy.discord_voice]
 lists = ["discord_nets"]
 l7 = "udp"
 dports = ["19294-19344", "50000-50100"]
-do = "udp-fake(blob=../blobs/active_discord.bin, repeats=6, ttl=6)"
+do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)"
 
 [strategy.discord_stun]
 lists = ["discord_nets"]

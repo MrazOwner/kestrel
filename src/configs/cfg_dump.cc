@@ -44,6 +44,17 @@ std::string toml_array(const std::vector<std::string>& items) {
   return out;
 }
 
+std::string hex_text(const std::vector<std::uint8_t>& data) {
+  static constexpr char k_hex[] = "0123456789abcdef";
+  std::string out;
+  out.reserve(data.size() * 2);
+  for (const std::uint8_t byte : data) {
+    out.push_back(k_hex[byte >> 4u]);
+    out.push_back(k_hex[byte & 0x0Fu]);
+  }
+  return out;
+}
+
 std::string toml_uint_array(const std::vector<std::uint32_t>& items) {
   std::string out = "[";
   for (std::size_t i = 0; i < items.size(); ++i) {
@@ -107,7 +118,16 @@ std::string dump_text(const Config& config) {
     out.append("[blob_pool.");
     out.append(pool.name);
     out.append("]\n");
-    append_key(out, "blobs", toml_array(pool.blob_paths));
+    if (pool.inline_blobs) {
+      std::vector<std::string> hex;
+      hex.reserve(pool.blobs.size());
+      for (const auto& blob : pool.blobs) {
+        hex.push_back(hex_text(blob));
+      }
+      append_key(out, "blobs_hex", toml_array(hex));
+    } else {
+      append_key(out, "blobs", toml_array(pool.blob_paths));
+    }
     if (!pool.weights.empty()) {
       append_key(out, "weights", toml_uint_array(pool.weights));
     }
@@ -189,13 +209,15 @@ std::string dump_json(const Config& config) {
     out.append("\n    \"");
     out.append(log::json_escape(pool.name));
     out.append("\": {\"blobs\": [");
-    for (std::size_t b = 0; b < pool.blob_paths.size(); ++b) {
-      if (b != 0) {
-        out.append(", ");
+    if (!pool.inline_blobs) {
+      for (std::size_t b = 0; b < pool.blob_paths.size(); ++b) {
+        if (b != 0) {
+          out.append(", ");
+        }
+        out.push_back('"');
+        out.append(log::json_escape(pool.blob_paths[b]));
+        out.push_back('"');
       }
-      out.push_back('"');
-      out.append(log::json_escape(pool.blob_paths[b]));
-      out.push_back('"');
     }
     out.append("], \"repeats\": [");
     out.append(str::from_u64(pool.repeats_min));
@@ -305,6 +327,7 @@ std::string schema_json() {
   },
   "blob_pool_fields": {
     "blobs": "array of 1..32 blob paths (loaded at config time)",
+    "blobs_hex": "inline array of 1..32 hex-encoded blobs instead of paths",
     "weights": "optional array of non-negative integers, same length as blobs",
     "repeats": "[min, max], 1..16, default [4, 4]",
     "udplen": "optional [min, max], 64..1400",

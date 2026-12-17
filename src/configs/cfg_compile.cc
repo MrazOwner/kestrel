@@ -94,10 +94,14 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, where + ": duplicate blob_pool '" + pool.name + "'");
       }
     }
-    if (pool.blob_paths.empty()) {
+    if (pool.blob_paths.empty() && pool.blobs.empty()) {
       return fail(Err::config, where + ".blobs: must contain at least one blob");
     }
-    if (pool.blobs.size() != pool.blob_paths.size()) {
+    if (pool.inline_blobs) {
+      if (!pool.blob_paths.empty()) {
+        return fail(Err::config, where + ": use either blobs or blobs_hex");
+      }
+    } else if (pool.blobs.size() != pool.blob_paths.size()) {
       return fail(Err::config, where + ".blobs: blob files were not loaded");
     }
     for (std::size_t b = 0; b < pool.blobs.size(); ++b) {

@@ -14,6 +14,11 @@
 
 ## Unreleased
 
+## 0.30.0
+- all-best: Discord voice переведён на udp-morph с пулом voice_pool и voice_guard
+- blob_pool: поддержка blobs_hex для полностью встроенных пулов
+- all-best-inline: пул blob'ов встроен в конфиг
+
 ## 0.29.1
 - kestrel-menu: пути blob_pool переписываются и копируются в /etc/kestrel/files при применении конфига
 

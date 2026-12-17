@@ -154,10 +154,10 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 
 ## Voice guard (rtc_watchdog)
 
-Включается ключом `voice_guard = true` и работает вместе с `udp-fake(..., first)`.
-Это экспериментальная опция: в `all-best` сейчас используется проверенный
-long-run рецепт `udp-fake(active_discord, repeats=6, ttl=6)` на каждом пакете,
-без `first` и без voice_guard.
+Включается ключом `voice_guard = true` и работает вместе с `udp-fake(..., first)`
+или `udp-morph(..., first)`. В `all-best` включён `voice_guard` с `udp-morph`:
+пул `voice_pool`, `first`, `on_guard=rotate`. Статичный `udp-fake` остаётся
+в `discord-best.toml` как запасной профиль.
 Для каждого UDP-потока, где сработала стратегия с `first`, движок хранит
 время последнего исходящего и входящего пакета. Если исходящие пакеты
 продолжают идти, а входящих нет дольше `voice_guard_silence_ms` (и уже
@@ -200,7 +200,9 @@ do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)"
 - `on_guard=rotate` — при срабатывании voice_guard (перевзвод `first`-fake)
   выбрать следующий элемент пула;
 - диапазоны `repeats`, `udplen`, `ttl` — в шаге или в пуле; шаг переопределяет пул;
-- `first` работает как у `udp-fake`; voice_guard понимает `udp-morph` так же.
+- `first` работает как у `udp-fake`; voice_guard понимает `udp-morph` так же;
+- вместо `blobs = [пути]` можно задать `blobs_hex = ["hex", ...]` — тогда
+  пул полностью встроен в конфиг (так устроен `all-best-inline.toml`).
 
 Выбор blob'а и параметров пишется в `plan.reason`/`kestrel dump`
 (`udp-morph pool=... blob=... repeats=... len=... ttl=...`). В `all-best`

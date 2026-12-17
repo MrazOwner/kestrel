@@ -271,3 +271,28 @@ TEST(config_toml_rejects_bad_udp_morph_pool) {
       "morph.toml");
   CHECK(!bad_mode.has_value());
 }
+
+TEST(config_toml_parses_inline_blob_pool) {
+  const std::string text = R"CFG(
+schema_version = 2
+
+[blob_pool.inline]
+blobs_hex = ["00112233", "aabbcc"]
+weights = [1, 2]
+repeats = [2, 3]
+ttl = [5, 7]
+
+[strategy.voice]
+l7 = "udp"
+dports = [50000]
+do = "udp-morph(pool=inline, mode=weighted, first)"
+)CFG";
+  const auto parsed = kestrel::cfg::parse_config(text, "inline-pool.toml");
+  CHECK(parsed.has_value());
+  CHECK_EQ(parsed->blob_pools.size(), 1u);
+  CHECK(parsed->blob_pools[0].inline_blobs);
+  CHECK_EQ(parsed->blob_pools[0].blobs.size(), 2u);
+  CHECK_EQ(parsed->blob_pools[0].blobs[0].size(), 4u);
+  CHECK_EQ(parsed->blob_pools[0].blobs[1].size(), 3u);
+  CHECK(kestrel::cfg::compile(*parsed).has_value());
+}

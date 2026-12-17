@@ -160,6 +160,7 @@ struct BlobPool {
   std::string name;
   std::vector<std::string> blob_paths;
   std::vector<std::vector<std::uint8_t>> blobs;
+  bool inline_blobs{false};  // blobs came from blobs_hex instead of files
   std::vector<std::uint32_t> weights;
   std::uint8_t repeats_min{4};
   std::uint8_t repeats_max{4};

@@ -26,7 +26,7 @@ fake-пакеты с защитой и UDP-fake для голоса. Никак�
 - split, order/disorder, multisplit, seqovl, IP-фрагментация;
 - fake-пакеты, которые не должны приниматься сервером, с обязательным
   защитным слоем и детектором утечки;
-- UDP-fake для голоса (в all-best — repeats=6, ttl=6 на каждом пакете), экспериментальные first, voice_guard и udp-morph (пул blob'ов), детект STUN/RTP, QUIC можно не трогать;
+- UDP-fake и udp-morph для голоса (в all-best — пул blob'ов + voice_guard), детект STUN/RTP, QUIC можно не трогать;
 - конфиг TOML `schema_version = 2` с доменными и IP-списками;
 - CLI, systemd-юнит, диагностика, локальная DPI-лаборатория и тесты;
 - kestrel-menu: интерактивное меню для установки, запуска, конфигов,
@@ -147,7 +147,7 @@ Enter — выбранный домен, `a` — все, `e` — редакти�
 | YouTube, TLS | `split(at=midsld) -> disorder(at=midsld)` | `youtube-best.toml` |
 | SoundCloud, TLS | `ipfrag(abs:64)` | `soundcloud-best.toml` |
 | Discord, TLS | `multisplit(at=midsld, repeats=3) -> disorder` | `discord-best.toml` |
-| Discord, голос | `udp-fake(active_discord, repeats=6, ttl=6)` на 19294-19344, 50000-50100; fake идёт на каждом пакете с TTL 6; `first` и voice_guard доступны как экспериментальные опции; в списке также Google-диапазоны голосовых серверов (34.x/35.x), а TCP voice-порты 2087/2053/2083/2096/8443 добавлены в `discord_tls` | `all-best.toml` |
+| Discord, голос | `udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)` на 19294-19344, 50000-50100: пул `active_discord`/`stun2`, веса 5/3, диапазоны repeats/udplen/ttl; fake только на первом пакете и перевзвод по voice_guard; `discord-best.toml` остаётся статичным `udp-fake` | `all-best.toml` |
 | Discord, STUN | `udp-fake(stun2, repeats=6)` на UDP/443 | `discord-best.toml` |
 | Всё сразу | все профили вместе | `examples/proven/all-best.toml` |
 
