@@ -31,7 +31,7 @@ struct UdpMorphResolution {
 
 [[nodiscard]] UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps,
                                                    const cfg::Config& config, std::uint32_t& cursor,
-                                                   bool rearm);
+                                                   bool rearm, std::uint8_t pulse_repeats = 0);
 
 // Multi-split: one plan over the whole reassembled ClientHello.
 [[nodiscard]] bool build_stream_plan(const std::vector<cfg::Step>& steps,

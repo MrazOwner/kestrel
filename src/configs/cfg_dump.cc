@@ -331,7 +331,8 @@ std::string schema_json() {
     "weights": "optional array of non-negative integers, same length as blobs",
     "repeats": "[min, max], 1..16, default [4, 4]",
     "udplen": "optional [min, max], 64..1400",
-    "ttl": "optional [min, max], 1..32"
+    "ttl": "optional [min, max], 1..32",
+    "mutate": "optional string 'offset:length, ...' for random in-place bytes per fake copy"
   },
   "strategy_fields": {
     "name": "table suffix, unique, non-empty",
@@ -355,6 +356,9 @@ std::string schema_json() {
     "repeats": "udp-fake: N copies; udp-morph: range lo..hi (1..16)",
     "udplen": "udp-fake: pad target; udp-morph: range lo..hi (64..1400)",
     "ttl": "udp-fake/udp-morph: hop limit; udp-morph: range lo..hi (1..32)",
+    "mutate": "udp-morph/udp-fake: random byte spans 'offset:length, ...' per fake copy",
+    "pulse": "udp-morph: proactive pulse interval (10s, 500ms, 1m); requires first",
+    "pulse_count": "udp-morph: fake copies in one pulse burst, 1..16 (default 1)",
     "sni": "fake SNI override (source=real-ch, stage 2)",
     "source": "blob | real-ch",
     "dupsid": "keep the real SessionID (source=real-ch)"
@@ -362,6 +366,7 @@ std::string schema_json() {
   "do_examples": [
     "fake(ttl=4, sni='google.com', fool=badsum+md5sig) -> disorder(at=sni+1)",
     "split(sni) -> fake(fool=ttl+badseq)",
+    "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3)",
     "seqovl(overlap=8, pattern=0011223344556677)"
   ]
 }

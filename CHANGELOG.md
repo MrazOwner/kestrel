@@ -14,6 +14,11 @@
 
 ## Unreleased
 
+## 0.31.0
+- udp-morph: периодический pulse=... и pulse_count=... (упреждающий перевзвод без ожидания voice_guard)
+- udp-morph: mutate="offset:length, ..." — случайная мутация байт в каждой fake-копии (STUN Transaction ID и payload)
+- all-best: voice_pool получил mutate, pulse и ttl [4, 6]; all-best-inline обновлён
+
 ## 0.30.0
 - all-best: Discord voice переведён на udp-morph с пулом voice_pool и voice_guard
 - blob_pool: поддержка blobs_hex для полностью встроенных пулов

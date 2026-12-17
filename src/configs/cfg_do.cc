@@ -159,6 +159,66 @@ Result<std::pair<std::uint32_t, std::uint32_t>> parse_range(std::string_view tex
   return std::make_pair(*low_value, *high_value);
 }
 
+std::optional<std::vector<std::pair<std::uint16_t, std::uint16_t>>> parse_mutate_ranges_impl(
+    std::string_view text) {
+  std::vector<std::pair<std::uint16_t, std::uint16_t>> ranges;
+  std::size_t position = 0;
+  while (position <= text.size()) {
+    const std::size_t comma = text.find(',', position);
+    const std::string_view token = str::trim(text.substr(
+        position, comma == std::string_view::npos ? std::string_view::npos : comma - position));
+    if (!token.empty()) {
+      const std::size_t colon = token.find(':');
+      if (colon == std::string_view::npos) {
+        return std::nullopt;
+      }
+      const auto offset = str::parse_u64(str::trim(token.substr(0, colon)));
+      const auto length = str::parse_u64(str::trim(token.substr(colon + 1)));
+      if (!offset.has_value() || !length.has_value() || *offset > 65535 || *length == 0 ||
+          *length > 4096) {
+        return std::nullopt;
+      }
+      ranges.emplace_back(static_cast<std::uint16_t>(*offset), static_cast<std::uint16_t>(*length));
+    }
+    if (comma == std::string_view::npos) {
+      break;
+    }
+    position = comma + 1;
+  }
+  if (ranges.empty()) {
+    return std::nullopt;
+  }
+  return ranges;
+}
+
+std::optional<std::uint32_t> parse_duration_ms_impl(std::string_view text) {
+  const std::string_view value = str::trim(text);
+  if (value.empty()) {
+    return std::nullopt;
+  }
+  std::uint64_t multiplier = 1000;
+  std::string_view number = value;
+  if (value.size() > 2 && value.substr(value.size() - 2) == "ms") {
+    multiplier = 1;
+    number = value.substr(0, value.size() - 2);
+  } else if (value.size() > 1 && value.back() == 's') {
+    multiplier = 1000;
+    number = value.substr(0, value.size() - 1);
+  } else if (value.size() > 1 && value.back() == 'm') {
+    multiplier = 60'000;
+    number = value.substr(0, value.size() - 1);
+  }
+  const auto parsed = str::parse_u64(str::trim(number));
+  if (!parsed.has_value() || *parsed == 0) {
+    return std::nullopt;
+  }
+  const std::uint64_t ms = *parsed * multiplier;
+  if (ms > 3'600'000) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint32_t>(ms);
+}
+
 Result<std::uint16_t> parse_flags(std::string_view value, std::size_t offset, DoError& error) {
   std::uint16_t flags = 0;
   std::size_t position = 0;
@@ -281,6 +341,35 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
         error = DoError{value_offset, "on_guard: expected rotate|none"};
         return fail(Err::config, error.message);
       }
+    } else if (key == "pulse") {
+      if (step.kind != StepKind::udp_morph) {
+        error = DoError{value_offset, "pulse: only used by 'udp-morph'"};
+        return fail(Err::config, error.message);
+      }
+      const auto duration = parse_duration_ms_impl(*value);
+      if (!duration.has_value()) {
+        error = DoError{value_offset, "pulse: expected duration like 10s, 500ms or 1m"};
+        return fail(Err::config, error.message);
+      }
+      step.pulse_ms = *duration;
+    } else if (key == "pulse_count") {
+      if (step.kind != StepKind::udp_morph) {
+        error = DoError{value_offset, "pulse_count: only used by 'udp-morph'"};
+        return fail(Err::config, error.message);
+      }
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number || *number < 1 || *number > 16) {
+        error = DoError{value_offset, "pulse_count: expected 1..16"};
+        return fail(Err::config, error.message);
+      }
+      step.pulse_count = static_cast<std::uint8_t>(*number);
+    } else if (key == "mutate") {
+      const auto ranges = parse_mutate_ranges_impl(*value);
+      if (!ranges.has_value()) {
+        error = DoError{value_offset, "mutate: expected offset:length, ..."};
+        return fail(Err::config, error.message);
+      }
+      step.mutate_ranges = *ranges;
     } else if (key == "sni") {
       step.sni = *value;
     } else if (key == "alpn") {
@@ -535,6 +624,15 @@ std::string quote_value(std::string_view value) {
 
 }  // namespace
 
+std::optional<std::vector<std::pair<std::uint16_t, std::uint16_t>>> parse_mutate_ranges(
+    std::string_view text) {
+  return parse_mutate_ranges_impl(text);
+}
+
+std::optional<std::uint32_t> parse_duration_ms(std::string_view text) {
+  return parse_duration_ms_impl(text);
+}
+
 Result<std::vector<Step>> parse_do(std::string_view text, DoError& error) {
   Cursor cursor{text, 0};
   std::vector<Step> steps;
@@ -602,6 +700,22 @@ std::string serialize_do(const std::vector<Step>& steps) {
                : (step.morph_mode == UdpMorphMode::weighted ? "weighted" : "random")));
       if (step.on_guard_rotate) {
         arguments.push_back("on_guard=rotate");
+      }
+      if (step.pulse_ms != 0) {
+        arguments.push_back("pulse=" + str::from_u64(step.pulse_ms) + "ms");
+      }
+      if (step.pulse_count != 0) {
+        arguments.push_back("pulse_count=" + str::from_u64(step.pulse_count));
+      }
+      if (!step.mutate_ranges.empty()) {
+        std::string spans;
+        for (const auto& [offset, length] : step.mutate_ranges) {
+          if (!spans.empty()) {
+            spans += ", ";
+          }
+          spans += str::from_u64(offset) + ":" + str::from_u64(length);
+        }
+        arguments.push_back("mutate=" + quote_value(spans));
       }
       if (step.repeats_min != 0 || step.repeats_max != 0) {
         arguments.push_back("repeats=" + str::from_u64(step.repeats_min) + ".." +

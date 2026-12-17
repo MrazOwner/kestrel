@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "log/log.h"
@@ -83,6 +84,11 @@ struct Step {
   std::uint16_t udp_len_max{0};
   std::uint8_t ttl_min{0};
   std::uint8_t ttl_max{0};
+  // 'udp-morph'/'udp-fake': random in-place mutation spans [offset, length].
+  std::vector<std::pair<std::uint16_t, std::uint16_t>> mutate_ranges;
+  // 'udp-morph': proactive pulse while the flow is active.
+  std::uint32_t pulse_ms{0};
+  std::uint8_t pulse_count{0};
   // 'seqovl': prefix payload as hex ("00ff..."); empty means zero-filled.
   std::string pattern;
   // 'fake': SNI to put into the fake ClientHello (source=real-ch).
@@ -168,6 +174,9 @@ struct BlobPool {
   std::uint16_t udp_len_max{0};
   std::uint8_t ttl_min{0};
   std::uint8_t ttl_max{0};
+  // Random in-place mutation ranges: [offset, length] pairs applied to every
+  // generated fake copy (e.g. STUN transaction ID and payload bytes).
+  std::vector<std::pair<std::uint16_t, std::uint16_t>> mutate;
 };
 
 struct Config {

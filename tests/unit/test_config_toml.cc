@@ -296,3 +296,35 @@ do = "udp-morph(pool=inline, mode=weighted, first)"
   CHECK_EQ(parsed->blob_pools[0].blobs[1].size(), 3u);
   CHECK(kestrel::cfg::compile(*parsed).has_value());
 }
+
+TEST(config_toml_parses_morph_pulse_and_mutate) {
+  const std::string text = R"CFG(
+schema_version = 2
+
+[blob_pool.voice]
+blobs_hex = ["00112233445566778899aabbccddeeff"]
+mutate = "8:4, 12:2"
+repeats = [2, 2]
+ttl = [5, 6]
+
+[strategy.voice]
+l7 = "udp"
+dports = [50000]
+do = "udp-morph(pool=voice, mode=sequence, pulse=10s, pulse_count=3, first)"
+)CFG";
+  const auto parsed = kestrel::cfg::parse_config(text, "pulse.toml");
+  CHECK(parsed.has_value());
+  CHECK_EQ(parsed->blob_pools[0].mutate.size(), 2u);
+  CHECK_EQ(parsed->blob_pools[0].mutate[0].first, 8u);
+  CHECK_EQ(parsed->blob_pools[0].mutate[0].second, 4u);
+  const auto& step = parsed->strategies[0].steps[0];
+  CHECK_EQ(step.pulse_ms, 10'000u);
+  CHECK_EQ(step.pulse_count, 3u);
+  CHECK(kestrel::cfg::compile(*parsed).has_value());
+
+  const auto rejects = kestrel::cfg::parse_config(
+      "schema_version = 2\n[strategy.v]\nl7=\"udp\"\ndports=[50000]\n"
+      "do=\"udp-morph(pool=x, pulse=10s)\"\n",
+      "badpulse.toml");
+  CHECK(!rejects.has_value() || !kestrel::cfg::compile(*rejects).has_value());
+}

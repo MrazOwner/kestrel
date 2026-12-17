@@ -123,6 +123,11 @@ Result<bool> validate(const Config& config) {
     if (pool.ttl_min > pool.ttl_max || pool.ttl_max > 32) {
       return fail(Err::config, where + ".ttl: expected [min,max] inside 1..32");
     }
+    for (const auto& [offset, length] : pool.mutate) {
+      if (length == 0 || length > 4096) {
+        return fail(Err::config, where + ".mutate: invalid offset:length range");
+      }
+    }
   }
 
   for (std::size_t s = 0; s < config.strategies.size(); ++s) {
@@ -275,6 +280,15 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, where + ".repeats: expected 1..16 for 'udp-fake', got " +
                                      str::from_u64(step.repeats));
       }
+      if (!step.mutate_ranges.empty() && step.kind != StepKind::udp_fake &&
+          step.kind != StepKind::udp_morph) {
+        return fail(Err::config, where + ".mutate: only used by 'udp-fake'/'udp-morph'");
+      }
+      for (const auto& [offset, length] : step.mutate_ranges) {
+        if (length == 0 || length > 4096) {
+          return fail(Err::config, where + ".mutate: invalid offset:length range");
+        }
+      }
       if (!step.pattern.empty() && !str::parse_hex(step.pattern).has_value()) {
         return fail(Err::config, where + ".pattern: invalid hex string");
       }
@@ -329,6 +343,15 @@ Result<bool> validate(const Config& config) {
           if (step.ttl_min == 0 || step.ttl_min > step.ttl_max || step.ttl_max > 32) {
             return fail(Err::config, where + ".ttl: expected range inside 1..32");
           }
+        }
+        if (step.pulse_count != 0 && step.pulse_ms == 0) {
+          return fail(Err::config, where + ".pulse_count: requires pulse=...");
+        }
+        if (step.pulse_ms != 0 && !step.first) {
+          return fail(Err::config, where + ".pulse: requires 'first' for 'udp-morph'");
+        }
+        if (step.pulse_count > 16) {
+          return fail(Err::config, where + ".pulse_count: expected 1..16");
         }
       }
       const bool terminal = step.kind == StepKind::drop || step.kind == StepKind::accept ||

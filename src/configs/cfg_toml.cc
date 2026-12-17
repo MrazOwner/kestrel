@@ -473,6 +473,19 @@ struct Parser {
       pool.inline_blobs = true;
       return {};
     }
+    if (key == "mutate") {
+      std::size_t used = 0;
+      const auto unquoted = parse_string(value, used);
+      if (!unquoted.has_value() || !trim(value.substr(used)).empty()) {
+        return fail_at(column, "blob_pool.mutate must be a quoted string like \"8:12, 20:8\"");
+      }
+      const auto ranges = parse_mutate_ranges(*unquoted);
+      if (!ranges.has_value()) {
+        return fail_at(column, "blob_pool.mutate: expected offset:length, ...");
+      }
+      pool.mutate = *ranges;
+      return {};
+    }
     if (key == "weights" || key == "repeats" || key == "udplen" || key == "ttl") {
       std::size_t used = 0;
       const auto items = parse_array(value, used);

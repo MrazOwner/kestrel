@@ -251,7 +251,15 @@ bool build_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& first_p
             step.fake_ttl == 0 ? default_ttl : desync::resolve_fake_ttl(step.fake_ttl, default_ttl);
         plan.emissions.clear();
         for (unsigned copy = 0; copy < count; ++copy) {
-          const auto fake = build_udp_packet(first_packet, blob, ttl, /*break_checksum=*/false);
+          std::vector<std::uint8_t> payload = blob;
+          for (const auto& [offset, length] : step.mutate_ranges) {
+            if (offset >= payload.size()) {
+              continue;
+            }
+            const std::size_t span = std::min<std::size_t>(length, payload.size() - offset);
+            rand::fill(std::span<std::uint8_t>(payload.data() + offset, span));
+          }
+          const auto fake = build_udp_packet(first_packet, payload, ttl, /*break_checksum=*/false);
           if (!fake) {
             plan.reason = "udp-fake: cannot build the decoy datagram";
             return false;
@@ -660,7 +668,8 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
 }
 
 UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const cfg::Config& config,
-                                     std::uint32_t& cursor, bool rearm) {
+                                     std::uint32_t& cursor, bool rearm,
+                                     std::uint8_t pulse_repeats) {
   UdpMorphResolution result;
   result.steps.reserve(steps.size());
 
@@ -718,8 +727,10 @@ UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const 
       }
       return pick(pool_low, pool_high);
     };
-    const std::uint32_t repeats =
-        choose_range(step.repeats_min, step.repeats_max, pool->repeats_min, pool->repeats_max);
+    const std::uint32_t repeats = pulse_repeats != 0
+                                      ? pulse_repeats
+                                      : choose_range(step.repeats_min, step.repeats_max,
+                                                     pool->repeats_min, pool->repeats_max);
     const std::uint32_t udp_len =
         choose_range(step.udp_len_min, step.udp_len_max, pool->udp_len_min, pool->udp_len_max);
     const std::uint32_t ttl =
@@ -742,6 +753,7 @@ UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const 
     fake.ttl_max = 0;
     fake.morph_mode = cfg::UdpMorphMode::random;
     fake.on_guard_rotate = false;
+    fake.mutate_ranges = step.mutate_ranges.empty() ? pool->mutate : step.mutate_ranges;
     result.steps.push_back(std::move(fake));
 
     if (!result.description.empty()) {

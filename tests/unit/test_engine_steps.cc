@@ -1,10 +1,15 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
+#include <thread>
 #include <vector>
 
+#include "configs/cfg_compile.h"
 #include "configs/cfg_defaults.h"
 #include "configs/cfg_model.h"
+#include "engine/engine_pipeline.h"
 #include "engine/engine_plan.h"
 #include "engine/engine_steps.h"
 #include "l7/l7_tls_rec.h"
@@ -406,4 +411,105 @@ TEST(engine_steps_udp_morph_weighted_and_random_bounds) {
     CHECK(selected.steps[0].repeats >= 3 && selected.steps[0].repeats <= 5);
     CHECK(selected.steps[0].blob_data.size() == 100u || selected.steps[0].blob_data.size() == 200u);
   }
+}
+
+TEST(engine_steps_udp_fake_mutates_each_copy) {
+  auto spec = step_spec(0);
+  spec.dport = 50000;
+  spec.payload = std::vector<std::uint8_t>{1, 2, 3};
+  const auto packet = kestrel::pkt::build_tcp(spec);
+  (void)packet;
+  const auto udp_packet = kestrel::pkt::build_udp(spec);
+  CHECK(udp_packet.has_value());
+  const auto view = kestrel::pkt::parse(*udp_packet);
+  CHECK(view.has_value());
+
+  auto fake = step(kestrel::cfg::StepKind::udp_fake);
+  fake.blob_data = std::vector<std::uint8_t>(32, 0x11);
+  fake.repeats = 4;
+  fake.fake_ttl = 6;
+  fake.mutate_ranges = {{8, 4}};
+  kestrel::engine::PendingPlan plan;
+  CHECK(kestrel::engine::build_plan({fake}, *view, std::nullopt, 8, plan));
+  CHECK_EQ(plan.emissions.size(), 5u);
+  std::vector<std::uint32_t> values;
+  for (std::size_t i = 0; i < 4; ++i) {
+    const auto emission = kestrel::pkt::parse(plan.emissions[i].bytes);
+    CHECK(emission.has_value());
+    const auto payload = emission->payload();
+    CHECK_EQ(payload[0], 0x11u);
+    CHECK_EQ(payload[7], 0x11u);
+    CHECK_EQ(payload[12], 0x11u);
+    values.push_back((static_cast<std::uint32_t>(payload[8]) << 24) |
+                     (static_cast<std::uint32_t>(payload[9]) << 16) |
+                     (static_cast<std::uint32_t>(payload[10]) << 8) | payload[11]);
+  }
+  std::sort(values.begin(), values.end());
+  std::size_t distinct = 0;
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    if (i == 0 || values[i] != values[i - 1]) {
+      ++distinct;
+    }
+  }
+  CHECK(distinct >= 2u);
+}
+
+TEST(pipeline_udp_morph_pulse_rearms_without_guard) {
+  kestrel::cfg::Config config = kestrel::cfg::make_default();
+  config.strategies.clear();
+  kestrel::cfg::BlobPool pool;
+  pool.name = "voice";
+  pool.blob_paths = {"a.bin", "b.bin"};
+  pool.blobs = {std::vector<std::uint8_t>(100, 0xAA), std::vector<std::uint8_t>(120, 0xBB)};
+  pool.weights = {1, 1};
+  pool.repeats_min = 2;
+  pool.repeats_max = 2;
+  pool.ttl_min = 6;
+  pool.ttl_max = 6;
+  config.blob_pools.push_back(pool);
+  kestrel::cfg::Strategy strategy;
+  strategy.name = "voice";
+  strategy.l7 = kestrel::cfg::L7::udp;
+  strategy.dports = {50000};
+  kestrel::cfg::Step morph;
+  morph.kind = kestrel::cfg::StepKind::udp_morph;
+  morph.pool = "voice";
+  morph.morph_mode = kestrel::cfg::UdpMorphMode::sequence;
+  morph.first = true;
+  morph.pulse_ms = 100;
+  morph.pulse_count = 2;
+  strategy.steps = {morph};
+  config.strategies.push_back(strategy);
+
+  const auto compiled = kestrel::cfg::compile(config);
+  CHECK(compiled.has_value());
+  kestrel::engine::Pipeline pipeline(*compiled);
+  kestrel::pkt::BuildSpec spec;
+  spec.version = kestrel::pkt::IpVersion::v4;
+  spec.src = {10, 0, 0, 1};
+  spec.dst = {10, 0, 0, 2};
+  spec.sport = 50000;
+  spec.dport = 50000;
+  spec.payload = std::vector<std::uint8_t>(32, 0x42);
+  const auto bytes = kestrel::pkt::build_udp(spec);
+  CHECK(bytes.has_value());
+  const auto view = kestrel::pkt::parse(*bytes);
+  CHECK(view.has_value());
+
+  CHECK(pipeline.on_packet(*view, 970, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  CHECK(pipeline.take_plans().size() == 1u);
+  CHECK(pipeline.on_packet(*view, 971, /*egress=*/true) == kestrel::engine::Verdict::accept);
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  CHECK(pipeline.on_packet(*view, 972, /*egress=*/true) == kestrel::engine::Verdict::hold);
+  auto first_pulse = pipeline.take_plans();
+  CHECK_EQ(first_pulse.size(), 1u);
+  CHECK(first_pulse[0].reason.find("pulse") != std::string::npos);
+  CHECK(first_pulse[0].reason.find("repeats=2") != std::string::npos);
+  CHECK_EQ(first_pulse[0].emissions.size(), 3u);  // 2 fakes + the real datagram
+  CHECK_EQ(pipeline.stats().morph_pulses, 1u);
+
+  // pulse_count=2 means one pulse burst of two fake copies, then quiet again.
+  CHECK(pipeline.on_packet(*view, 973, /*egress=*/true) == kestrel::engine::Verdict::accept);
+  CHECK_EQ(pipeline.stats().morph_pulses, 1u);
 }

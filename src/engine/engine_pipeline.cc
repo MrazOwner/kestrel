@@ -270,6 +270,16 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       return (step.kind == cfg::StepKind::udp_fake || step.kind == cfg::StepKind::udp_morph) &&
              step.first;
     });
+    std::uint32_t morph_pulse_ms = 0;
+    std::uint8_t morph_pulse_count = 0;
+    for (const cfg::Step& step : steps) {
+      if (step.kind == cfg::StepKind::udp_morph && step.pulse_ms != 0) {
+        if (morph_pulse_ms == 0 || step.pulse_ms < morph_pulse_ms) {
+          morph_pulse_ms = step.pulse_ms;
+          morph_pulse_count = step.pulse_count == 0 ? 1 : step.pulse_count;
+        }
+      }
+    }
     const auto flow_key = pkt::flow_key(view);
     const std::uint64_t now_ms = time::monotonic_ms();
     const bool watch_voice = first_only && config_->voice_guard.enabled;
@@ -305,6 +315,7 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
             existing->udp_rearm_pending = true;
             ++existing->udp_rearms;
             existing->udp_last_rearm_ms = now_ms;
+            existing->udp_last_pulse_ms = now_ms;
             ++stats_.voice_rearms;
             rearm = true;
             record_udp(Reason::voice_rearm, *strategy, quic_sni,
@@ -315,11 +326,21 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         }
       }
     }
+    bool pulse_fired = false;
+    if (!rearm && existing != nullptr && has_morph && morph_pulse_ms != 0 &&
+        now_ms >= existing->udp_last_pulse_ms &&
+        now_ms - existing->udp_last_pulse_ms >= morph_pulse_ms) {
+      existing->udp_last_pulse_ms = now_ms;
+      pulse_fired = true;
+      ++stats_.morph_pulses;
+      rearm = true;
+    }
     const bool suppress_first = first_only && flow_seen && !rearm;
     std::uint32_t morph_cursor = existing != nullptr ? existing->udp_morph_cursor : 0;
     std::string morph_description;
     if (has_morph && !suppress_first) {
-      auto resolved = resolve_udp_morph(steps, *config_, morph_cursor, rearm);
+      auto resolved = resolve_udp_morph(steps, *config_, morph_cursor, rearm,
+                                        pulse_fired ? morph_pulse_count : 0);
       steps = std::move(resolved.steps);
       morph_description = std::move(resolved.description);
     }
@@ -359,11 +380,15 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         flow.udp_rearm_pending = false;
         flow.udp_stall_seen = false;
         flow.udp_morph_cursor = morph_cursor;
+        flow.udp_last_pulse_ms = now_ms;
       } else if (existing != nullptr && !suppress_first) {
         existing->udp_morph_cursor = morph_cursor;
       }
       if (!morph_description.empty()) {
         plan.reason += ", " + morph_description;
+      }
+      if (pulse_fired) {
+        plan.reason += ", pulse";
       }
       plan.drop_ids.push_back(id);
       stats_.fakes_armed += plan.fakes;

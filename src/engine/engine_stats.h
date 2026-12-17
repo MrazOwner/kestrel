@@ -31,6 +31,7 @@ struct Stats {
   std::uint64_t tlsrec_flows{0};
   std::uint64_t tlsrec_seq_rewrites{0};
   std::uint64_t tlsrec_ack_rewrites{0};
+  std::uint64_t morph_pulses{0};
   std::uint64_t explanations{0};
 };
 

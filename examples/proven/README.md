@@ -18,9 +18,10 @@ set every future change is compared against.
 ## discord-best.toml (proven 2026-12-12)
 
 - TLS: `multisplit(at=midsld, repeats=3) -> disorder` (RawVeil best.conf recipe).
-- Voice: `udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)` on
-  UDP 19294-19344 / 50000-50100, choosing between `active_discord` and `stun2`
-  with random repeats/len/ttl and rotating on voice_guard rearm; the list includes
+- Voice: `udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first,
+  pulse=10s, pulse_count=3)` on UDP 19294-19344 / 50000-50100, choosing between
+  `active_discord` and `stun2` with random repeats/len/ttl and per-copy byte
+  mutation; pulse re-arms proactively and guard rotates the pool; the list includes
   Cloudflare and Google Cloud voice ranges (34.x/35.x).
 - STUN: `udp-fake(stun2 x6)` on UDP/443 STUN.
 - Voice TCP: `discord_tls` also covers ports 2053, 2083, 2087, 2096, 8443
