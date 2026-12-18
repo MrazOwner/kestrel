@@ -359,6 +359,8 @@ std::string schema_json() {
     "mutate": "udp-morph/udp-fake: random byte spans 'offset:length, ...' per fake copy",
     "pulse": "udp-morph: proactive pulse interval (10s, 500ms, 1m); requires first",
     "pulse_count": "udp-morph: fake copies in one pulse burst, 1..16 (default 1)",
+    "auto_ttl": "udp-morph: probe ICMP Time Exceeded and learn provider TTL; fallback is ttl range",
+    "auto_ttl_max": "udp-morph: highest probe TTL, 2..12 (default 7)",
     "sni": "fake SNI override (source=real-ch, stage 2)",
     "source": "blob | real-ch",
     "dupsid": "keep the real SessionID (source=real-ch)"
@@ -366,7 +368,7 @@ std::string schema_json() {
   "do_examples": [
     "fake(ttl=4, sni='google.com', fool=badsum+md5sig) -> disorder(at=sni+1)",
     "split(sni) -> fake(fool=ttl+badseq)",
-    "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3)",
+    "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3, auto_ttl)",
     "seqovl(overlap=8, pattern=0011223344556677)"
   ]
 }

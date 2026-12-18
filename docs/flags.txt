@@ -55,7 +55,7 @@ split:positions|done|5|sni, sni_mid, host_mid, sld, midsld, endhost, abs:N, ±N|
 disorder:reverse|done|5|—|disorder без позиции = отправить сегменты в обратном порядке|src/split/split_tcp.cc
 
 step:udp-fake|done|7|blob, repeats, pattern, ttl, first|N fake UDP-датаграмм (blob из файла, низкий TTL) + повтор настоящей: STUN/RTP voice; first = только первый пакет потока|src/engine/engine_steps.cc
-step:udp-morph|done|7|pool, mode, on_guard, repeats, udplen, ttl, mutate, pulse, pulse_count, first|пул blob'ов для UDP-fake: random/sequence/weighted, диапазоны, мутация байт, pulse и ротация по voice_guard|src/engine/engine_steps.cc
+step:udp-morph|done|7|pool, mode, on_guard, repeats, udplen, ttl, mutate, pulse, pulse_count, auto_ttl, auto_ttl_max, first|пул blob'ов для UDP-fake: random/sequence/weighted, диапазоны, мутация байт, pulse, auto TTL по ICMP и ротация по voice_guard|src/engine/engine_steps.cc
 guard:voice|done|7|voice_guard, silence_ms, min_packets, cooldown_ms, max_rearms|voice/rtc watchdog: перевзводит udp-fake(first), если исходящий UDP идёт, а входящий затих|src/engine/engine_pipeline.cc
 l7:stun-rtp|done|7|—|детект STUN (magic cookie) и RTP (version 2) для UDP-стратегий|src/l7/l7_udp.cc
 

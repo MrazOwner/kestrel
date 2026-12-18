@@ -14,6 +14,12 @@
 
 ## Unreleased
 
+## 0.31.1
+- auto_ttl: зонды с разным TTL и разбор ICMP Time Exceeded (v4/v6), привязка по UDP length, кеш на подсеть
+- auto_ttl: расчёт TTL по приватным/CGNAT хопам провайдера; fallback на ttl из пула
+- all-best: включён auto_ttl для Discord voice; nft забирает ICMP time-exceeded
+- счётчики auto_ttl_probes/replies/learned/fallbacks в kestrel status
+
 ## 0.31.0
 - udp-morph: периодический pulse=... и pulse_count=... (упреждающий перевзвод без ожидания voice_guard)
 - udp-morph: mutate="offset:length, ..." — случайная мутация байт в каждой fake-копии (STUN Transaction ID и payload)

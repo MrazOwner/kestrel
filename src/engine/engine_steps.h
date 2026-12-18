@@ -31,7 +31,12 @@ struct UdpMorphResolution {
 
 [[nodiscard]] UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps,
                                                    const cfg::Config& config, std::uint32_t& cursor,
-                                                   bool rearm, std::uint8_t pulse_repeats = 0);
+                                                   bool rearm, std::uint8_t pulse_repeats = 0,
+                                                   std::uint8_t auto_ttl = 0);
+
+// Builds one UDP probe datagram (same 5-tuple as `view`, given TTL/payload).
+[[nodiscard]] Result<std::vector<std::uint8_t>> build_udp_probe_packet(
+    const pkt::PktView& view, std::span<const std::uint8_t> payload, std::uint8_t ttl);
 
 // Multi-split: one plan over the whole reassembled ClientHello.
 [[nodiscard]] bool build_stream_plan(const std::vector<cfg::Step>& steps,

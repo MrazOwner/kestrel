@@ -363,6 +363,15 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
         return fail(Err::config, error.message);
       }
       step.pulse_count = static_cast<std::uint8_t>(*number);
+    } else if (key == "auto_ttl") {
+      step.auto_ttl = *value != "false";
+    } else if (key == "auto_ttl_max") {
+      const auto number = parse_number(*value, error, value_offset);
+      if (!number || *number < 2 || *number > 12) {
+        error = DoError{value_offset, "auto_ttl_max: expected 2..12"};
+        return fail(Err::config, error.message);
+      }
+      step.auto_ttl_max = static_cast<std::uint8_t>(*number);
     } else if (key == "mutate") {
       const auto ranges = parse_mutate_ranges_impl(*value);
       if (!ranges.has_value()) {
@@ -468,6 +477,10 @@ Result<void> parse_step_argument(Cursor& cursor, Step& step, DoError& error) {
   }
   if (key == "first") {
     step.first = true;
+    return {};
+  }
+  if (key == "auto_ttl") {
+    step.auto_ttl = true;
     return {};
   }
   // Positional shorthand: split(sni+1), ttl(4), dup(3), seqovl(8).
@@ -700,6 +713,12 @@ std::string serialize_do(const std::vector<Step>& steps) {
                : (step.morph_mode == UdpMorphMode::weighted ? "weighted" : "random")));
       if (step.on_guard_rotate) {
         arguments.push_back("on_guard=rotate");
+      }
+      if (step.auto_ttl) {
+        arguments.push_back("auto_ttl");
+      }
+      if (step.auto_ttl_max != 7) {
+        arguments.push_back("auto_ttl_max=" + str::from_u64(step.auto_ttl_max));
       }
       if (step.pulse_ms != 0) {
         arguments.push_back("pulse=" + str::from_u64(step.pulse_ms) + "ms");

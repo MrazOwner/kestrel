@@ -54,6 +54,7 @@ set(KESTREL_CORE_SOURCES
   desync/desync_seqovl.cc
   desync/desync_fake.cc
   desync/fake_guard.cc
+  engine/engine_auto_ttl.cc
   engine/engine_flow.cc
   engine/engine_match.cc
   engine/engine_pipeline.cc

@@ -41,6 +41,10 @@ std::string format_text(const Stats& stats) {
   add("tlsrec_seq_rewrites", stats.tlsrec_seq_rewrites);
   add("tlsrec_ack_rewrites", stats.tlsrec_ack_rewrites);
   add("morph_pulses", stats.morph_pulses);
+  add("auto_ttl_probes", stats.auto_ttl_probes);
+  add("auto_ttl_replies", stats.auto_ttl_replies);
+  add("auto_ttl_learned", stats.auto_ttl_learned);
+  add("auto_ttl_fallbacks", stats.auto_ttl_fallbacks);
   add("explanations", stats.explanations);
   return out;
 }

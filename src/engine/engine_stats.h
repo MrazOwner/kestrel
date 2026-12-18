@@ -32,6 +32,10 @@ struct Stats {
   std::uint64_t tlsrec_seq_rewrites{0};
   std::uint64_t tlsrec_ack_rewrites{0};
   std::uint64_t morph_pulses{0};
+  std::uint64_t auto_ttl_probes{0};
+  std::uint64_t auto_ttl_replies{0};
+  std::uint64_t auto_ttl_learned{0};
+  std::uint64_t auto_ttl_fallbacks{0};
   std::uint64_t explanations{0};
 };
 

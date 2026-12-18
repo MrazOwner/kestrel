@@ -89,6 +89,9 @@ struct Step {
   // 'udp-morph': proactive pulse while the flow is active.
   std::uint32_t pulse_ms{0};
   std::uint8_t pulse_count{0};
+  // 'udp-morph': probe ICMP Time Exceeded to learn the provider TTL.
+  bool auto_ttl{false};
+  std::uint8_t auto_ttl_max{7};
   // 'seqovl': prefix payload as hex ("00ff..."); empty means zero-filled.
   std::string pattern;
   // 'fake': SNI to put into the fake ClientHello (source=real-ch).

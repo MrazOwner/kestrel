@@ -668,8 +668,8 @@ bool build_stream_plan(const std::vector<cfg::Step>& steps, const pkt::PktView& 
 }
 
 UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const cfg::Config& config,
-                                     std::uint32_t& cursor, bool rearm,
-                                     std::uint8_t pulse_repeats) {
+                                     std::uint32_t& cursor, bool rearm, std::uint8_t pulse_repeats,
+                                     std::uint8_t auto_ttl) {
   UdpMorphResolution result;
   result.steps.reserve(steps.size());
 
@@ -734,7 +734,8 @@ UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const 
     const std::uint32_t udp_len =
         choose_range(step.udp_len_min, step.udp_len_max, pool->udp_len_min, pool->udp_len_max);
     const std::uint32_t ttl =
-        choose_range(step.ttl_min, step.ttl_max, pool->ttl_min, pool->ttl_max);
+        auto_ttl != 0 ? auto_ttl
+                      : choose_range(step.ttl_min, step.ttl_max, pool->ttl_min, pool->ttl_max);
 
     cfg::Step fake = step;
     fake.kind = cfg::StepKind::udp_fake;
@@ -759,11 +760,18 @@ UdpMorphResolution resolve_udp_morph(const std::vector<cfg::Step>& steps, const 
     if (!result.description.empty()) {
       result.description += ";";
     }
-    result.description += "udp-morph pool=" + pool->name + " blob=" + str::from_u64(index) +
-                          " repeats=" + str::from_u64(repeats) + " len=" + str::from_u64(udp_len) +
-                          " ttl=" + str::from_u64(ttl);
+    result.description +=
+        "udp-morph pool=" + pool->name + " blob=" + str::from_u64(index) +
+        " repeats=" + str::from_u64(repeats) + " len=" + str::from_u64(udp_len) +
+        " ttl=" + (auto_ttl != 0 ? "auto(" + str::from_u64(auto_ttl) + ")" : str::from_u64(ttl));
   }
   return result;
+}
+
+Result<std::vector<std::uint8_t>> build_udp_probe_packet(const pkt::PktView& view,
+                                                         std::span<const std::uint8_t> payload,
+                                                         std::uint8_t ttl) {
+  return build_udp_packet(view, payload, ttl, /*break_checksum=*/false);
 }
 
 }  // namespace kestrel::engine

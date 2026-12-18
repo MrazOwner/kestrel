@@ -266,6 +266,12 @@ std::string render_ruleset(const cfg::Config& config) {
 
   out.append("add rule inet ");
   out.append(table);
+  out.append(" in icmp type time-exceeded counter queue num ");
+  out.append(queue_in);
+  out.append(" bypass\n");
+
+  out.append("add rule inet ");
+  out.append(table);
   out.append(" in icmp type redirect counter queue num ");
   out.append(queue_in);
   out.append(" bypass\n");
@@ -278,7 +284,9 @@ std::string render_ruleset(const cfg::Config& config) {
 
   out.append("add rule inet ");
   out.append(table);
-  out.append(" in icmpv6 type { destination-unreachable, packet-too-big } counter queue num ");
+  out.append(
+      " in icmpv6 type { destination-unreachable, packet-too-big, time-exceeded } counter queue "
+      "num ");
   out.append(queue_in);
   out.append(" bypass\n");
 

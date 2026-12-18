@@ -328,3 +328,29 @@ do = "udp-morph(pool=voice, mode=sequence, pulse=10s, pulse_count=3, first)"
       "badpulse.toml");
   CHECK(!rejects.has_value() || !kestrel::cfg::compile(*rejects).has_value());
 }
+
+TEST(config_toml_parses_auto_ttl) {
+  const std::string text = R"CFG(
+schema_version = 2
+
+[blob_pool.voice]
+blobs_hex = ["00112233"]
+repeats = [2, 2]
+ttl = [4, 6]
+
+[strategy.voice]
+l7 = "udp"
+dports = [50000]
+do = "udp-morph(pool=voice, first, auto_ttl, auto_ttl_max=8)"
+)CFG";
+  const auto parsed = kestrel::cfg::parse_config(text, "auto-ttl.toml");
+  CHECK(parsed.has_value());
+  const auto& step = parsed->strategies[0].steps[0];
+  CHECK(step.auto_ttl);
+  CHECK_EQ(step.auto_ttl_max, 8u);
+  CHECK(kestrel::cfg::compile(*parsed).has_value());
+
+  const std::string roundtrip = kestrel::cfg::serialize_do(parsed->strategies[0].steps);
+  CHECK(roundtrip.find("auto_ttl") != std::string::npos);
+  CHECK(roundtrip.find("auto_ttl_max=8") != std::string::npos);
+}

@@ -133,7 +133,7 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 | `multisplit` | `at=POSITION`, `repeats=N` | первый разрез по позиции, остаток на N частей (2..8) |
 | `fake` | `ttl`, `fool`, `source`, `sni`, `dupsid`, `repeats`, `delay`, `padencap`, `set`, `unset`, `pattern=HEX` | decoy-пакет перед реальными сегментами; несколько `fake` в цепочке отправляются подряд, `pattern` задаёт произвольный TLS-подобный payload |
 | `udp-fake` | `blob=FILE`, `repeats=N`, `pattern=HEX`, `udplen=N`, `first` | UDP: N fake-датаграмм с низким TTL, затем настоящая; `udplen` выравнивает длину fake-датаграммы; `first` включает fake только на первом пакете UDP-потока, остальные пакеты идут без изменений |
-| `udp-morph` | `pool=NAME`, `mode=random\|sequence\|weighted`, `on_guard=rotate`, `repeats=lo..hi`, `udplen=lo..hi`, `ttl=lo..hi`, `mutate=off:len,...`, `pulse=10s`, `pulse_count=N`, `first` | пул blob'ов из `[blob_pool.NAME]`; выбор варианта на burst, диапазоны длины/TTL/repeats, мутация случайных байт в каждой копии, периодический pulse; `on_guard` меняет вариант при перевзводе voice_guard |
+| `udp-morph` | `pool=NAME`, `mode=random\|sequence\|weighted`, `on_guard=rotate`, `repeats=lo..hi`, `udplen=lo..hi`, `ttl=lo..hi`, `mutate=off:len,...`, `pulse=10s`, `pulse_count=N`, `auto_ttl`, `auto_ttl_max=N`, `first` | пул blob'ов из `[blob_pool.NAME]`; выбор варианта на burst, диапазоны длины/TTL/repeats, мутация случайных байт в каждой копии, периодический pulse; `on_guard` меняет вариант при перевзводе voice_guard |
 | `ipfrag` | `abs:N` | IP-фрагментация пакета (TCP и UDP) |
 | `seqovl` | `overlap=N`, `pattern=HEX` | decoy-сегмент с seq ниже реального |
 | `ttl` | `N` или без аргумента | переписать hop limit реального пакета |
@@ -192,7 +192,7 @@ mutate = "8:12, 20:8"
 lists = ["discord_nets"]
 l7 = "udp"
 dports = ["19294-19344", "50000-50100"]
-do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3)"
+do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3, auto_ttl)"
 ```
 
 - `mode=random` — равномерный выбор blob на burst;
@@ -209,8 +209,21 @@ do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10
   принудительно отправляется один burst fake-копий, не дожидаясь `voice_guard`;
   `pulse_count=3` — сколько fake-копий в этом импульсе (1..16, по умолчанию 1);
   при `on_guard=rotate` каждый pulse тоже берёт следующий blob;
-- `ttl` в all-best ограничен `[4, 6]`: fake должен умереть до сервера Discord,
-  но дойти до ТСПУ; точный потолок стоит проверить через `mtr`;
+- `ttl` в all-best ограничен `[4, 6]` как fallback; при `auto_ttl` он заменяется
+  на выученный TTL (см. ниже); точный потолок всё равно полезно проверить `mtr`;
+- `auto_ttl` — best-effort: при первом плане (и повторно, если ответов нет)
+  отправляются короткие STUN-подобные UDP-зонды с TTL `2..auto_ttl_max`
+  (по умолчанию `7`) на тот же 5-tuple, что и голосовой flow. Входящие
+  ICMP Time Exceeded (v4 type 11, v6 type 3) разбираются в
+  `engine_auto_ttl`: зонд опознаётся по уникальной длине UDP в цитате
+  (payload ICMP не цитирует, IP ID может переписать NAT, а уникальный
+  source port сломал бы NAT-mapping). Маршрутизатор с приватным/CGNAT
+  адресом на хопе `>= 3` считается частью сети провайдера; итоговый
+  `auto_ttl = максимальный такой хоп + 1`. Кеш — на `/24` (v6 `/64`),
+  5 минут; при отсутствии приватных ответов остаётся `ttl` из пула.
+  Счётчики: `auto_ttl_probes`, `auto_ttl_replies`, `auto_ttl_learned`,
+  `auto_ttl_fallbacks`. Автоматика не сработает через прозрачный ТСПУ без
+  ICMP или провайдера с публичными адресами — тогда работает fallback;
 - вместо `blobs = [пути]` можно задать `blobs_hex = ["hex", ...]` — тогда
   пул полностью встроен в конфиг (так устроен `all-best-inline.toml`).
 

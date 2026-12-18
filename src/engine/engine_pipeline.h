@@ -10,6 +10,7 @@
 #include <string_view>
 #include "configs/cfg_compile.h"
 #include "configs/cfg_model.h"
+#include "engine/engine_auto_ttl.h"
 #include "engine/engine_explain.h"
 #include "engine/engine_fallback.h"
 #include "engine/engine_flow.h"
@@ -96,6 +97,7 @@ class Pipeline {
   std::optional<Profile> profile_;
   FlowTable flows_;
   Shield shield_;
+  AutoTtl auto_ttl_;
   Fallback fallback_;
   ExplainLog explain_;
   std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> replacements_;

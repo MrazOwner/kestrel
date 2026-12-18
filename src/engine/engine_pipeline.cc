@@ -152,6 +152,22 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
     const std::uint64_t now_ms = time::monotonic_ms();
     FlowState* flow = find_flow_by_inbound(view);
 
+    if (view.protocol == 1 || view.protocol == 58) {
+      AutoTtl::Learn learned;
+      if (auto_ttl_.on_icmp(view, now_ms, &learned)) {
+        ++stats_.auto_ttl_replies;
+        if (learned.learned_ttl != 0) {
+          ++stats_.auto_ttl_learned;
+        }
+        record(Reason::auto_ttl, nullptr, nullptr,
+               "auto_ttl: hop=" + str::from_u64(learned.hop) + " router=" + learned.router +
+                   " learned_ttl=" +
+                   (learned.learned_ttl == 0 ? std::string("fallback")
+                                             : str::from_u64(learned.learned_ttl)));
+        return Verdict::accept;
+      }
+    }
+
     if (shield_.should_drop(view, now_ms)) {
       ++stats_.shield_drops;
       if (flow != nullptr) {
@@ -280,6 +296,14 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
         }
       }
     }
+    bool auto_ttl_enabled = false;
+    std::uint8_t auto_ttl_max = 7;
+    for (const cfg::Step& step : steps) {
+      if (step.kind == cfg::StepKind::udp_morph && step.auto_ttl) {
+        auto_ttl_enabled = true;
+        auto_ttl_max = step.auto_ttl_max;
+      }
+    }
     const auto flow_key = pkt::flow_key(view);
     const std::uint64_t now_ms = time::monotonic_ms();
     const bool watch_voice = first_only && config_->voice_guard.enabled;
@@ -336,11 +360,18 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       rearm = true;
     }
     const bool suppress_first = first_only && flow_seen && !rearm;
+    const std::optional<std::uint8_t> learned_ttl =
+        auto_ttl_enabled ? auto_ttl_.learned(view, now_ms) : std::nullopt;
+    std::vector<AutoTtl::Probe> probes;
+    if (auto_ttl_enabled && has_morph && !suppress_first) {
+      (void)auto_ttl_.plan(view, now_ms, auto_ttl_max, probes);
+    }
     std::uint32_t morph_cursor = existing != nullptr ? existing->udp_morph_cursor : 0;
     std::string morph_description;
     if (has_morph && !suppress_first) {
-      auto resolved = resolve_udp_morph(steps, *config_, morph_cursor, rearm,
-                                        pulse_fired ? morph_pulse_count : 0);
+      auto resolved =
+          resolve_udp_morph(steps, *config_, morph_cursor, rearm,
+                            pulse_fired ? morph_pulse_count : 0, learned_ttl.value_or(0));
       steps = std::move(resolved.steps);
       morph_description = std::move(resolved.description);
     }
@@ -389,6 +420,24 @@ Verdict Pipeline::on_packet(const pkt::PktView& view, std::uint32_t id, bool egr
       }
       if (pulse_fired) {
         plan.reason += ", pulse";
+      }
+      if (!probes.empty()) {
+        std::size_t emitted = 0;
+        for (const AutoTtl::Probe& probe : probes) {
+          const auto packet = build_udp_probe_packet(view, probe.payload, probe.ttl);
+          if (packet.has_value()) {
+            plan.emissions.push_back(Emission{*packet});
+            ++emitted;
+          }
+        }
+        if (emitted != 0) {
+          auto_ttl_.arm(view, probes, now_ms);
+          stats_.auto_ttl_probes += emitted;
+          plan.reason += ", auto_ttl probes=" + str::from_u64(emitted);
+        }
+      }
+      if (auto_ttl_enabled && !learned_ttl.has_value()) {
+        ++stats_.auto_ttl_fallbacks;
       }
       plan.drop_ids.push_back(id);
       stats_.fakes_armed += plan.fakes;

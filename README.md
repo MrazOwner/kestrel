@@ -147,7 +147,7 @@ Enter — выбранный домен, `a` — все, `e` — редакти�
 | YouTube, TLS | `split(at=midsld) -> disorder(at=midsld)` | `youtube-best.toml` |
 | SoundCloud, TLS | `ipfrag(abs:64)` | `soundcloud-best.toml` |
 | Discord, TLS | `multisplit(at=midsld, repeats=3) -> disorder` | `discord-best.toml` |
-| Discord, голос | `udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3)` на 19294-19344, 50000-50100: пул `active_discord`/`stun2`, веса 5/3, диапазоны repeats/udplen/ttl, мутация байт; fake на первом пакете, перевзвод по voice_guard и упреждающий pulse; `discord-best.toml` остаётся статичным `udp-fake` | `all-best.toml` |
+| Discord, голос | `udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3, auto_ttl)` на 19294-19344, 50000-50100: пул `active_discord`/`stun2`, веса 5/3, диапазоны repeats/udplen/ttl, мутация байт; fake на первом пакете, перевзвод по voice_guard, упреждающий pulse и auto_ttl по ICMP Time Exceeded; `discord-best.toml` остаётся статичным `udp-fake` | `all-best.toml` |
 | Discord, STUN | `udp-fake(stun2, repeats=6)` на UDP/443 | `discord-best.toml` |
 | Всё сразу | все профили вместе | `examples/proven/all-best.toml` |
 

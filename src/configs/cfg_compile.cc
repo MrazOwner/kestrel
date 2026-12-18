@@ -280,6 +280,12 @@ Result<bool> validate(const Config& config) {
         return fail(Err::config, where + ".repeats: expected 1..16 for 'udp-fake', got " +
                                      str::from_u64(step.repeats));
       }
+      if (step.auto_ttl && step.kind != StepKind::udp_morph) {
+        return fail(Err::config, where + ".auto_ttl: only used by 'udp-morph'");
+      }
+      if (step.auto_ttl_max != 7 && step.kind != StepKind::udp_morph) {
+        return fail(Err::config, where + ".auto_ttl_max: only used by 'udp-morph'");
+      }
       if (!step.mutate_ranges.empty() && step.kind != StepKind::udp_fake &&
           step.kind != StepKind::udp_morph) {
         return fail(Err::config, where + ".mutate: only used by 'udp-fake'/'udp-morph'");
@@ -349,6 +355,9 @@ Result<bool> validate(const Config& config) {
         }
         if (step.pulse_ms != 0 && !step.first) {
           return fail(Err::config, where + ".pulse: requires 'first' for 'udp-morph'");
+        }
+        if (step.auto_ttl_max < 2 || step.auto_ttl_max > 12) {
+          return fail(Err::config, where + ".auto_ttl_max: expected 2..12");
         }
         if (step.pulse_count > 16) {
           return fail(Err::config, where + ".pulse_count: expected 1..16");

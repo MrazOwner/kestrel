@@ -39,7 +39,10 @@ TEST(nft_rules_includes_ingress_observations) {
   const std::string rules = kestrel::nfq::render_ruleset(default_config());
   CHECK(rules.find("tcp flags & (rst) != 0 counter queue num 1 bypass") != std::string::npos);
   CHECK(rules.find("icmp type destination-unreachable") != std::string::npos);
-  CHECK(rules.find("icmpv6 type { destination-unreachable, packet-too-big }") != std::string::npos);
+  CHECK(rules.find("icmp type time-exceeded") != std::string::npos);
+  CHECK(rules.find("packet-too-big, time-exceeded") != std::string::npos);
+  CHECK(rules.find("icmpv6 type { destination-unreachable, packet-too-big, time-exceeded }") !=
+        std::string::npos);
 }
 
 TEST(nft_rules_honours_custom_table_and_queues) {

@@ -25,6 +25,7 @@ add_executable(
   unit/test_crypto.cc
   unit/test_l7_udp.cc
   unit/test_quic.cc
+  unit/test_engine_auto_ttl.cc
   unit/test_engine_steps.cc
   unit/test_engine_strategy.cc
   unit/test_engine_fallback.cc

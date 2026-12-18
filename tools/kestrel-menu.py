@@ -975,7 +975,8 @@ def key_hints(theme, hints, width):
 # ---------------------------------------------------------------------------
 
 VERSIONS = [
-    ("v0.31.0", "2026-12-17", "HEAD", "current", "udp-morph pulse+mutate"),
+    ("v0.31.1", "2026-12-18", "HEAD", "current", "auto_ttl probes"),
+    ("v0.31.0", "2026-12-17", "db5f9ee", "stable", "udp-morph pulse+mutate"),
     ("v0.30.0", "2026-12-17", "c12e8c8", "stable", "all-best udp-morph"),
     ("v0.29.1", "2026-12-17", "66961cc", "stable", "blob_pool apply fix"),
     ("v0.29.0", "2026-12-16", "ba8b74c", "stable", "udp-morph experimental"),
@@ -1136,7 +1137,7 @@ class App:
                 first = proc.stdout.strip().splitlines()[0].split()
                 if len(first) >= 2 and version_tuple(first[1]):
                     return "v" + first[1].lstrip("v")
-        return "v0.31.0"
+        return "v0.31.1"
 
     def _run(self, argv, timeout=6):
         try:
