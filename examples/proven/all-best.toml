@@ -14,6 +14,10 @@ table = "kestrel"
 fail_open = true
 fake_ttl = 8
 voice_guard = true
+voice_guard_silence_ms = 800
+voice_guard_min_packets = 6
+voice_guard_cooldown_ms = 2000
+voice_guard_max_rearms = 20
 log_level = "info"
 
 [lists]
@@ -31,7 +35,7 @@ blobs = ["../blobs/active_discord.bin", "../blobs/stun2.bin"]
 weights = [5, 3]
 repeats = [4, 8]
 udplen = [1180, 1320]
-ttl = [4, 6]
+ttl = [5, 7]
 mutate = "8:12, 20:8"
 
 # Proven YouTube recipe (do not change: this is the reference).

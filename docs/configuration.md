@@ -156,8 +156,9 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 
 Включается ключом `voice_guard = true` и работает вместе с `udp-fake(..., first)`
 или `udp-morph(..., first)`. В `all-best` включён `voice_guard` с `udp-morph`:
-пул `voice_pool`, `first`, `on_guard=rotate`. Статичный `udp-fake` остаётся
-в `discord-best.toml` как запасной профиль.
+пул `voice_pool`, `first`, `on_guard=rotate`, `auto_ttl`; пороги
+`silence=800ms`, `min_packets=6`, `cooldown=2s`, `max_rearms=20`. Статичный
+`udp-fake` остаётся в `discord-best.toml` как запасной профиль.
 Для каждого UDP-потока, где сработала стратегия с `first`, движок хранит
 время последнего исходящего и входящего пакета. Если исходящие пакеты
 продолжают идти, а входящих нет дольше `voice_guard_silence_ms` (и уже
@@ -209,8 +210,10 @@ do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10
   принудительно отправляется один burst fake-копий, не дожидаясь `voice_guard`;
   `pulse_count=3` — сколько fake-копий в этом импульсе (1..16, по умолчанию 1);
   при `on_guard=rotate` каждый pulse тоже берёт следующий blob;
-- `ttl` в all-best ограничен `[4, 6]` как fallback; при `auto_ttl` он заменяется
-  на выученный TTL (см. ниже); точный потолок всё равно полезно проверить `mtr`;
+- `ttl` в all-best ограничен `[5, 7]` как fallback; при `auto_ttl` он заменяется
+  на выученный TTL (см. ниже); на пути к Discord голосовому серверу в ЭК
+  провайдера серый хоп виден на 3-м хопе, Cloudflare — на 7-м, поэтому
+  fallback снизу поднят с 4 до 5, чтобы не умирать раньше ТСПУ;
 - `auto_ttl` — best-effort: при первом плане (и повторно, если ответов нет)
   отправляются короткие STUN-подобные UDP-зонды с TTL `2..auto_ttl_max`
   (по умолчанию `7`) на тот же 5-tuple, что и голосовой flow. Входящие
