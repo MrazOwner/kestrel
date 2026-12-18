@@ -39,8 +39,7 @@ blobs_hex = ["c50000000114561f770d1828d2ed971aac854b64ca2daa9dfacc144484e29d5711
 weights = [5, 3]
 repeats = [4, 8]
 udplen = [1180, 1320]
-ttl = [5, 6]
-mutate = "8:12, 20:8"
+ttl = [5, 8]
 
 # Proven YouTube recipe (do not change: this is the reference).
 [strategy.youtube_tls]
@@ -69,7 +68,7 @@ do = "multisplit(at=midsld, repeats=3) -> disorder"
 lists = ["discord_nets"]
 l7 = "udp"
 dports = ["19294-19344", "50000-50100"]
-do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first, pulse=10s, pulse_count=3, auto_ttl)"
+do = "udp-morph(pool=voice_pool, mode=weighted, on_guard=rotate, first)"
 
 [strategy.discord_stun]
 lists = ["discord_nets"]

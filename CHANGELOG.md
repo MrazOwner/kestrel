@@ -13,7 +13,8 @@
   делается, когда набирается что-то значимое.
 
 ## Unreleased
-- all-best: voice guard ускорен (silence 800ms, cooldown 2s, max_rearms 20), fallback ttl [5, 6]
+- all-best: возвращена проверенная база udp-morph (ttl [5, 8], без pulse/mutate/auto_ttl) и ускорен voice guard (800ms / 2s / 20)
+- pulse, mutate и auto_ttl остаются доступными экспериментально; включать по одному после стабилизации
 
 ## 0.31.1
 - auto_ttl: зонды с разным TTL и разбор ICMP Time Exceeded (v4/v6), привязка по UDP length, кеш на подсеть

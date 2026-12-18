@@ -156,8 +156,10 @@ udp-fake(blob=../blobs/active_discord.bin, repeats=4, first)
 
 Включается ключом `voice_guard = true` и работает вместе с `udp-fake(..., first)`
 или `udp-morph(..., first)`. В `all-best` включён `voice_guard` с `udp-morph`:
-пул `voice_pool`, `first`, `on_guard=rotate`, `auto_ttl`; пороги
-`silence=800ms`, `min_packets=6`, `cooldown=2s`, `max_rearms=20`. Статичный
+пул `voice_pool`, `first`, `on_guard=rotate`; пороги `silence=800ms`,
+`min_packets=6`, `cooldown=2s`, `max_rearms=20`. `pulse`, `mutate` и `auto_ttl`
+остаются экспериментальными и в `all-best` сейчас выключены: после регрессии
+сначала проверяем проверенную базу, затем включаем их по одному. Статичный
 `udp-fake` остаётся в `discord-best.toml` как запасной профиль.
 Для каждого UDP-потока, где сработала стратегия с `first`, движок хранит
 время последнего исходящего и входящего пакета. Если исходящие пакеты
