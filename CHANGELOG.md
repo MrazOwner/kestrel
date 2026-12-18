@@ -13,7 +13,7 @@
   делается, когда набирается что-то значимое.
 
 ## Unreleased
-- all-best: voice guard ускорен (silence 800ms, cooldown 2s, max_rearms 20), fallback ttl [5, 7]
+- all-best: voice guard ускорен (silence 800ms, cooldown 2s, max_rearms 20), fallback ttl [5, 6]
 
 ## 0.31.1
 - auto_ttl: зонды с разным TTL и разбор ICMP Time Exceeded (v4/v6), привязка по UDP length, кеш на подсеть

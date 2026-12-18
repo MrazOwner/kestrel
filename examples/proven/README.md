@@ -22,7 +22,7 @@ set every future change is compared against.
   pulse=10s, pulse_count=3, auto_ttl)` on UDP 19294-19344 / 50000-50100, choosing between
   `active_discord` and `stun2` with random repeats/len/ttl and per-copy byte
   mutation; pulse re-arms proactively, guard rotates the pool, auto_ttl probes
-  ICMP Time Exceeded (fallback ttl [5, 7]); voice guard tuned to 800ms
+  ICMP Time Exceeded (fallback ttl [5, 6]); voice guard tuned to 800ms
   silence / 2s cooldown / 20 rearms; the list includes
   Cloudflare and Google Cloud voice ranges (34.x/35.x).
 - STUN: `udp-fake(stun2 x6)` on UDP/443 STUN.

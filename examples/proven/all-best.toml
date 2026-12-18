@@ -35,7 +35,7 @@ blobs = ["../blobs/active_discord.bin", "../blobs/stun2.bin"]
 weights = [5, 3]
 repeats = [4, 8]
 udplen = [1180, 1320]
-ttl = [5, 7]
+ttl = [5, 6]
 mutate = "8:12, 20:8"
 
 # Proven YouTube recipe (do not change: this is the reference).
